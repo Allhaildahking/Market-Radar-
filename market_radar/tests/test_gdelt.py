@@ -12,3 +12,11 @@ def test_gdelt_targeted_search_queue_is_non_blocking():
     assert queued["origin_id"] == "post-1"
     assert "Federal" in queued["query"]
     assert discovery.status()["pending_targeted_searches"] == 0
+
+from market_radar.gdelt import parse_retry_after
+
+def test_gdelt_retry_after_is_bounded_and_has_safe_fallback():
+    assert parse_retry_after("120") == 120
+    assert parse_retry_after("2") == 60
+    assert parse_retry_after("99999") == 900
+    assert parse_retry_after("invalid") == 60
