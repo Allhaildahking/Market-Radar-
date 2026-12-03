@@ -60,7 +60,7 @@ def normalize(source: str, entry: dict) -> dict | None:
 
 class Collector:
     def __init__(self, session, store, telegram, feeds, interval, timeout,
-                 min_level="MEDIUM", bootstrap_silent=True):
+                 min_level="MEDIUM", bootstrap_silent=True, hub=None):
         self.session = session
         self.store = store
         self.telegram = telegram
@@ -69,6 +69,7 @@ class Collector:
         self.timeout = aiohttp.ClientTimeout(total=timeout)
         self.min_level = LEVELS.get(min_level, 2)
         self.bootstrap_silent = bootstrap_silent
+        self.hub = hub
         self.bootstrapped = set()
         self.source_health = {}
 
@@ -107,6 +108,9 @@ class Collector:
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     self.store.save_item(item)
+                    item["category"] = "Crypto" if "CRYPTO" in item["assets"] else "Finance"
+                    if self.hub:
+                        await self.hub.publish("news", item)
                     if LEVELS[item["level"]] >= self.min_level:
                         await self.telegram.send(format_alert(item))
             self.source_health[name] = {
