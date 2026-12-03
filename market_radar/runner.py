@@ -31,8 +31,8 @@ async def run():
         collector = Collector(session, store, telegram, FEEDS, config.POLL_INTERVAL_SECONDS,
                               config.REQUEST_TIMEOUT_SECONDS, config.MIN_ALERT_LEVEL,
                               config.BOOTSTRAP_SILENT, hub)
-        xintel = XIntel(session, store, hub)
         gdelt = GDELTDiscovery(session, store, hub)
+        xintel = XIntel(session, store, hub, gdelt)
         app = build_app(hub, store, collector, xintel, gdelt)
         web_runner = web.AppRunner(app)
         await web_runner.setup()
