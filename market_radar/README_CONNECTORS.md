@@ -19,7 +19,7 @@ X does not provide unrestricted free public timeline access. Configure `X_RSS_BR
 
 ## Cross-web discovery
 
-The GDELT DOC API adapter runs free article discovery queries and publishes matching publisher coverage as separate source events. This is a discovery layer, not a guarantee of instant web-wide coverage. Its polling cadence is at least 60 seconds, and publisher indexing can lag the original publication. It never gates X or official-source alerts.
+The GDELT DOC API adapter runs free article discovery queries and publishes matching publisher coverage as separate source events. New X watchlist posts also enqueue a targeted headline search; the queue wakes the discovery worker without delaying the original alert. A one-second spacing guard is used between targeted searches. This is a discovery layer, not a guarantee of instant web-wide coverage: publisher indexing can lag the original publication, and the API may take longer to respond. Static discovery queries run on a slower cadence.
 
 
 ## Cross-source story matching
