@@ -22,6 +22,10 @@ X does not provide unrestricted free public timeline access. Configure `X_RSS_BR
 The GDELT DOC API adapter runs free article discovery queries and publishes matching publisher coverage as separate source events. New X watchlist posts also enqueue a targeted headline search; the queue wakes the discovery worker without delaying the original alert. A one-second spacing guard is used between targeted searches. This is a discovery layer, not a guarantee of instant web-wide coverage: publisher indexing can lag the original publication, and the API may take longer to respond. Static discovery queries run on a slower cadence.
 
 
+## Push ingestion for low-latency sources
+
+`POST /api/ingest` accepts source-attributed JSON events from permitted webhook or bridge integrations. Configure a long random `INGEST_BEARER_TOKEN`; requests must send `Authorization: Bearer <token>`. The endpoint validates title, source and an HTTP(S) original link, deduplicates, publishes immediately, then queues targeted GDELT discovery for X events. This lets a source bridge push events instead of waiting for RSS polling. It does not grant X access by itself; the upstream source must support permitted push delivery.
+
 ## Cross-source story matching
 
 When another publisher reports a similar headline, a lightweight local matcher compares recent titles and links the coverage to the original story. The first source event is emitted before this matching work begins. Later matches arrive as `story_update` events and are visible in the story drawer. Similarity is a discovery hint only: it does not prove that the underlying claim is true, and syndicated copies may not be independent reporting.
