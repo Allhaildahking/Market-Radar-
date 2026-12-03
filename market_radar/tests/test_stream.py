@@ -10,3 +10,18 @@ def test_event_hub_sequences_and_replays_events():
         assert [event["id"] for event in hub.recent] == [1, 2]
         assert hub.status()["replay_buffer"] == 2
     asyncio.run(scenario())
+
+def test_sse_payload_carries_server_emit_timestamp_for_client_measurement():
+    async def scenario():
+        class Capture:
+            body = b""
+            async def write(self, body):
+                self.body += body
+        response = Capture()
+        await EventHub._write(response, {
+            "id": 7, "event": "news", "data": {"id": "evt-7"},
+            "emitted_at": 1764720000.25,
+        })
+        assert b'"_radar_emitted_at":1764720000.25' in response.body
+        assert b'event: news' in response.body
+    asyncio.run(scenario())
