@@ -9,10 +9,40 @@ log = logging.getLogger("market_radar.liquidations")
 URL = "wss://fstream.binance.com/ws/!forceOrder@arr"
 
 
-async def liquidation_stream(session, hub):
+class LiquidationTracker:
+    """Shared rolling 30-minute totals across connected exchange feeds."""
+    def __init__(self):
+        self.window = deque()
+        self.last_summary = 0.0
+        self.sources = set()
+
+    async def record(self, hub, event):
+        stamp = int(event["timestamp"])
+        self.window.append((stamp, event["side"], float(event["notional_usd"]), event["exchange"]))
+        self.sources.add(event["exchange"])
+        cutoff = int(time.time() * 1000) - 1800000
+        while self.window and self.window[0][0] < cutoff:
+            self.window.popleft()
+        now = time.monotonic()
+        if now - self.last_summary >= 2:
+            longs = sum(v for _, side, v, _ in self.window if side == "LONG LIQUIDATED")
+            shorts = sum(v for _, side, v, _ in self.window if side == "SHORT LIQUIDATED")
+            venues = sorted({venue for _, _, _, venue in self.window})
+            await hub.publish("liquidation_summary", {
+                "window_minutes": 30,
+                "exchange": " + ".join(venues) if venues else "CONNECTED VENUES",
+                "sources": venues,
+                "long_usd": round(longs, 2),
+                "short_usd": round(shorts, 2),
+                "total_usd": round(longs + shorts, 2),
+                "events": len(self.window),
+                "timestamp": int(time.time() * 1000),
+            })
+            self.last_summary = now
+
+
+async def liquidation_stream(session, hub, tracker):
     delay = 1
-    window = deque()
-    last_summary = 0.0
     while True:
         try:
             async with session.ws_connect(URL, heartbeat=25, autoping=True, receive_timeout=60) as ws:
@@ -30,20 +60,8 @@ async def liquidation_stream(session, hub):
                             event = {"id": f"binance:{o.get('s')}:{stamp}:{o.get('S')}",
                                 "exchange": "BINANCE", "symbol": o.get("s"), "side": side,
                                 "price": price, "quantity": qty, "notional_usd": notional, "timestamp": stamp}
-                            window.append((stamp, side, notional))
-                            cutoff = int(time.time() * 1000) - 1800000
-                            while window and window[0][0] < cutoff:
-                                window.popleft()
                             await hub.publish("liquidation", event)
-                            now = time.monotonic()
-                            if now - last_summary >= 2:
-                                longs = sum(v for _, s, v in window if s == "LONG LIQUIDATED")
-                                shorts = sum(v for _, s, v in window if s == "SHORT LIQUIDATED")
-                                await hub.publish("liquidation_summary", {"window_minutes": 30,
-                                    "exchange": "BINANCE USD-M", "long_usd": round(longs, 2),
-                                    "short_usd": round(shorts, 2), "total_usd": round(longs + shorts, 2),
-                                    "events": len(window), "timestamp": int(time.time() * 1000)})
-                                last_summary = now
+                            await tracker.record(hub, event)
                         except Exception:
                             log.exception("Invalid liquidation payload")
                     elif msg.type in (2, 3):
@@ -62,7 +80,7 @@ BYBIT_SYMBOLS = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT",
                  "AVAXUSDT", "SUIUSDT")
 
 
-async def bybit_liquidation_stream(session, hub):
+async def bybit_liquidation_stream(session, hub, tracker):
     """Supplement Binance with Bybit's public all-liquidation feed."""
     delay = 1
     topics = [f"allLiquidation.{symbol}" for symbol in BYBIT_SYMBOLS]
@@ -87,13 +105,15 @@ async def bybit_liquidation_stream(session, hub):
                                 if not symbol or qty <= 0 or price <= 0:
                                     continue
                                 side = "LONG LIQUIDATED" if order.get("S") == "Buy" else "SHORT LIQUIDATED"
-                                await hub.publish("liquidation", {
+                                event = {
                                     "id": f"bybit:{symbol}:{stamp}:{order.get('S')}:{qty}",
                                     "exchange": "BYBIT", "symbol": symbol, "side": side,
                                     "price": price, "quantity": qty,
                                     "notional_usd": round(price * qty, 2),
                                     "timestamp": stamp,
-                                })
+                                }
+                                await hub.publish("liquidation", event)
+                                await tracker.record(hub, event)
                         except (TypeError, ValueError, json.JSONDecodeError):
                             log.exception("Invalid Bybit liquidation payload")
                     elif msg.type in (2, 3):
