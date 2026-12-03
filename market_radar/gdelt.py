@@ -5,6 +5,7 @@ from urllib.parse import urlencode
 import feedparser
 from .collector import normalize
 from .intelligence import source_event
+from .cross_source import publish_source_event
 
 log = logging.getLogger("market_radar.gdelt")
 BASE = "https://api.gdeltproject.org/api/v2/doc/doc"
@@ -34,8 +35,7 @@ class GDELTDiscovery:
                             continue
                         item.update({"category": "News", "discovery_source": "GDELT"})
                         enriched = source_event(item, "news_publisher")
-                        self.store.save_item(enriched)
-                        await self.hub.publish("news", enriched)
+                        await publish_source_event(enriched, self.store, self.hub)
                         self.discovered += 1
                 self.last_success = datetime.now(timezone.utc).isoformat()
                 self.last_error = None
