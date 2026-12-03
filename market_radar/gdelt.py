@@ -1,10 +1,12 @@
-"""Free GDELT discovery, with event-triggered searches for newly published source posts."""
+"""Free GDELT discovery, with event-triggered searches for new source posts."""
 import asyncio
 import logging
+import os
 import re
 import time
 from datetime import datetime, timezone
 from urllib.parse import urlencode
+
 import feedparser
 from .collector import normalize
 from .intelligence import source_event
@@ -14,10 +16,25 @@ log = logging.getLogger("market_radar.gdelt")
 BASE = "https://api.gdeltproject.org/api/v2/doc/doc"
 STOP = {"the","and","for","with","from","that","this","after","before","says","said","into","over","will","has","have","are","was","were","its","new","today","about"}
 
+class GDELTRateLimited(Exception):
+    def __init__(self, retry_after=None):
+        super().__init__("GDELT rate limit reached")
+        self.retry_after = retry_after
+
+def parse_retry_after(value, fallback=60):
+    try:
+        return max(60, min(900, int(value)))
+    except (TypeError, ValueError):
+        return max(60, min(900, int(fallback)))
+
 class GDELTDiscovery:
-    def __init__(self, session, store, hub, interval=60, queries=None):
+    def __init__(self, session, store, hub, interval=None, queries=None):
         self.session, self.store, self.hub = session, store, hub
-        self.interval = max(15, int(interval))
+        self.interval = max(60, int(interval or os.getenv("GDELT_POLL_INTERVAL_SECONDS", "300")))
+        self.targeted_interval = max(60, int(os.getenv("GDELT_TARGETED_INTERVAL_SECONDS", "60")))
+        self.backoff_seconds = 60
+        self.cooldown_until = 0.0
+        self.rate_limited = False
         self.queries = queries or [
             "cryptocurrency OR bitcoin OR ethereum",
             "Federal Reserve OR inflation OR interest rates",
@@ -49,6 +66,8 @@ class GDELTDiscovery:
     async def _search(self, query, targeted=False):
         params = urlencode({"query": query, "mode": "ArtList", "format": "rss", "sort": "DateDesc", "maxrecords": 50})
         async with self.session.get(BASE + "?" + params, headers={"User-Agent": "MarketRadar/1.0"}) as response:
+            if response.status == 429:
+                raise GDELTRateLimited(response.headers.get("Retry-After"))
             response.raise_for_status()
             parsed = feedparser.parse(await response.read())
         for entry in reversed(parsed.entries):
@@ -61,6 +80,8 @@ class GDELTDiscovery:
             self.discovered += 1
         self.last_success = datetime.now(timezone.utc).isoformat()
         self.last_error = None
+        self.rate_limited = False
+        self.backoff_seconds = 60
         if targeted:
             self.targeted_searches += 1
 
@@ -68,12 +89,16 @@ class GDELTDiscovery:
         static_index = 0
         while True:
             try:
+                remaining = self.cooldown_until - time.monotonic()
+                if remaining > 0:
+                    await asyncio.sleep(remaining)
+                    continue
                 self.wakeup.clear()
                 try:
                     task = self.pending.get_nowait()
                     await self._search(task["query"], targeted=True)
                     self.pending.task_done()
-                    await asyncio.sleep(1)
+                    await asyncio.sleep(self.targeted_interval)
                     continue
                 except asyncio.QueueEmpty:
                     pass
@@ -86,16 +111,28 @@ class GDELTDiscovery:
                     await self._search(query)
             except asyncio.CancelledError:
                 raise
+            except GDELTRateLimited as exc:
+                delay = parse_retry_after(exc.retry_after, self.backoff_seconds)
+                self.rate_limited = True
+                self.last_error = "HTTP 429; retrying after cooldown"
+                self.cooldown_until = time.monotonic() + delay
+                self.backoff_seconds = min(max(self.backoff_seconds * 2, delay * 2), 900)
+                log.warning("GDELT rate limited; pausing discovery for %ss", delay)
             except Exception as exc:
                 self.last_error = str(exc)[:300]
                 log.warning("GDELT discovery failed: %s", exc)
-                await asyncio.sleep(min(self.interval, 30))
+                await asyncio.sleep(min(self.interval, 60))
 
     def status(self):
         return {
-            "enabled": self.enabled, "last_success": self.last_success,
-            "last_error": self.last_error, "discovered": self.discovered,
+            "enabled": self.enabled,
+            "last_success": self.last_success,
+            "last_error": self.last_error,
+            "discovered": self.discovered,
             "targeted_searches": self.targeted_searches,
             "pending_targeted_searches": self.pending.qsize(),
             "interval_seconds": self.interval,
+            "targeted_interval_seconds": self.targeted_interval,
+            "rate_limited": self.rate_limited,
+            "cooldown_seconds": max(0, round(self.cooldown_until - time.monotonic())),
         }
