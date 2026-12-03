@@ -45,7 +45,7 @@ MARKET_EVENT_PATTERNS = [
     r"\b(tariff|sanction|embargo|export ban|import ban|trade deal|trade agreement|trade war)\b",
     r"\b(earnings|revenue|profit|guidance|forecast|dividend|buyback)\b.{0,80}\b(beats?|misses?|cuts?|raises?|falls?|rises?|record|loss|profit|forecast|guidance)\b",
     r"\b(acquire[sd]?|acquisition|merger|takeover|bankruptcy|default|debt restructuring|layoffs?|job cuts|ipo|public offering)\b",
-    r"\b( etf|ETF)\b.{0,70}\b(approved?|rejected?|launch|inflow|outflow|filing)\b",
+    r"\b(etf)\b.{0,70}\b(approved?|rejected?|launch|inflow|outflow|filing)\b",
     r"\b(SEC|CFTC)\b.{0,80}\b(approve[sd]?|reject[sd]?|sue[sd]?|settle[sd]?|charges?|rule|regulation|investigation)\b",
     r"\b(bitcoin|btc|ethereum|eth|crypto|token)\b.{0,90}\b(etf|liquidat|inflow|outflow|hack|exploit|ban|approval|reserve|treasury|adoption|lawsuit|regulation|transfer|whale)\b",
     r"\b(whale|wallet|exchange)\b.{0,80}\b(transfer|deposit|withdraw|inflow|outflow|liquidat)\w*\b",
