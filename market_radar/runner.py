@@ -10,6 +10,7 @@ from .stream import EventHub
 from .x_intel import XIntel
 from .calendar import bls_calendar
 from .liquidations import liquidation_stream
+from .market_data import market_ticker_stream
 from .gdelt import GDELTDiscovery
 from .api import build_app
 from .public_scraper import PublicAnnouncementScraper
@@ -49,6 +50,7 @@ async def run():
             asyncio.create_task(scraper.run(), name="official-public-scraper"),
             asyncio.create_task(bls_calendar(session, hub), name="bls-calendar"),
             asyncio.create_task(liquidation_stream(session, hub), name="binance-liquidations"),
+            asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
         ]
         try:
             await asyncio.gather(*tasks)
