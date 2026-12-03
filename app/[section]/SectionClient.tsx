@@ -96,7 +96,7 @@ export default function DataSection({ section: rawSection }: { section: string }
   const upcoming = useMemo(() => events.filter(e => e.starts_at && Date.parse(e.starts_at) >= Date.now()).sort((a,b) => Date.parse(a.starts_at)-Date.parse(b.starts_at)), [events]);
   const halving = 210000;
   const nextHeight = height === null ? null : (Math.floor(height / halving) + 1) * halving;
-  const remaining = nextHeight === null ? null : Math.max(0, nextHeight - height);
+  const remaining = height === null || nextHeight === null ? null : Math.max(0, nextHeight - height);
   const estimatedDays = remaining === null ? null : Math.round(remaining * 10 / 60 / 24);
   const isLight = theme === "light";
 
