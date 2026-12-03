@@ -8,7 +8,7 @@ from .storage import Store
 from .telegram import Telegram
 from .stream import EventHub
 from .x_intel import XIntel
-from .calendar import bls_calendar
+from .calendar import economic_calendar
 from .liquidations import liquidation_stream
 from .market_data import market_ticker_stream
 from .gdelt import GDELTDiscovery
@@ -48,7 +48,7 @@ async def run():
             asyncio.create_task(xintel.run(), name="x-watchlist"),
             asyncio.create_task(gdelt.run(), name="gdelt-discovery"),
             asyncio.create_task(scraper.run(), name="official-public-scraper"),
-            asyncio.create_task(bls_calendar(session, hub), name="bls-calendar"),
+            asyncio.create_task(economic_calendar(session, hub), name="economic-calendar"),
             asyncio.create_task(liquidation_stream(session, hub), name="binance-liquidations"),
             asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
         ]
