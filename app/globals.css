@@ -55,3 +55,6 @@
 .calendar-column .empty-event{padding:16px 12px;border:1px dashed #2a382e;border-radius:7px;background:#0e1510}
 .calendar-note{margin:8px 0 16px;padding:9px 10px;background:#101713;border:1px solid #222e26;border-radius:6px}
 @media(max-width:800px){.calendar-column{background:#0a0f0c}.next-event{padding:14px}.market-ticker-panel,.liquidation-summary{padding:13px}}
+
+.x-bridge-state{font:8px 'DM Mono',monospace;letter-spacing:.06em;color:#f0a19a;border:1px solid #59302e;background:#251514;border-radius:4px;padding:5px 7px;white-space:nowrap}.x-bridge-state.enabled{color:#91dba3;border-color:#31563b;background:#142219}
+@media(max-width:800px){.x-bridge-state{display:none}}
