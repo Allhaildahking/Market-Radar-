@@ -1,25 +1,57 @@
-"""X intelligence through user-configured RSS bridges; no X API or login scraping."""
-import asyncio,logging,os,feedparser
+"""Source-first X watchlist ingestion through permitted RSS bridges."""
+import asyncio
+import logging
+import os
+import time
+import feedparser
 from .collector import normalize
-log=logging.getLogger("market_radar.x")
+from .intelligence import source_event
+from .latency import metrics
+
+log = logging.getLogger("market_radar.x")
+
 class XIntel:
- def __init__(self,session,store,hub):
-  self.session=session;self.store=store;self.hub=hub
-  self.template=os.getenv("X_RSS_BRIDGE_URL","").strip()
-  self.handles=[x.strip().lstrip("@") for x in os.getenv("X_WATCHLIST","").split(",") if x.strip()]
-  self.enabled=bool(self.template and self.handles)
- async def run(self):
-  if not self.enabled:
-   log.warning("X bridge disabled; set X_RSS_BRIDGE_URL and X_WATCHLIST.");return
-  while True:
-   for handle in self.handles:
-    try:
-     async with self.session.get(self.template.format(handle=handle),headers={"User-Agent":"MarketRadar RSS reader"}) as r:
-      r.raise_for_status(); parsed=feedparser.parse(await r.read())
-     for entry in reversed(parsed.entries):
-      item=normalize("X @"+handle,entry)
-      if not item or self.store.has_seen(item["id"]):continue
-      item.update({"category":"social","platform":"x","author":handle});self.store.save_item(item)
-      await self.hub.publish("news",item)
-    except Exception as e:log.warning("X bridge %s: %s",handle,e)
-   await asyncio.sleep(30)
+    def __init__(self, session, store, hub):
+        self.session, self.store, self.hub = session, store, hub
+        self.template = os.getenv("X_RSS_BRIDGE_URL", "").strip()
+        self.handles = [x.strip().lstrip("@") for x in os.getenv("X_WATCHLIST", "").split(",") if x.strip()]
+        self.interval = max(5, int(os.getenv("X_POLL_INTERVAL_SECONDS", "15")))
+        self.enabled = bool(self.template and self.handles)
+        self.last_success = None
+        self.last_error = None
+        self.published = 0
+
+    async def run(self):
+        if not self.enabled:
+            log.warning("X bridge disabled; configure X_RSS_BRIDGE_URL and X_WATCHLIST.")
+            return
+        while True:
+            for handle in self.handles:
+                started = time.perf_counter()
+                try:
+                    url = self.template.format(handle=handle)
+                    async with self.session.get(url, headers={"User-Agent": "MarketRadar/1.0 (permitted RSS reader)"}) as response:
+                        response.raise_for_status()
+                        parsed = feedparser.parse(await response.read())
+                    for entry in reversed(parsed.entries):
+                        item = normalize("X @" + handle, entry)
+                        if not item or self.store.has_seen(item["id"]):
+                            continue
+                        item.update({"category": "Social", "platform": "x", "author": handle})
+                        event = source_event(item, "official_social_watchlist")
+                        self.store.save_item(event)
+                        await self.hub.publish("news", event)
+                        self.published += 1
+                    self.last_success = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+                    self.last_error = None
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    self.last_error = str(exc)[:300]
+                    log.warning("X bridge %s failed: %s", handle, exc)
+                finally:
+                    metrics.record("x_source_poll", (time.perf_counter() - started) * 1000)
+            await asyncio.sleep(self.interval)
+
+    def status(self):
+        return {"enabled": self.enabled, "handles": self.handles if self.enabled else [], "interval_seconds": self.interval, "last_success": self.last_success, "last_error": self.last_error, "published": self.published}
