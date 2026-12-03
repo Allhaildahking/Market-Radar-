@@ -1,5 +1,12 @@
+import hashlib
 import os
+import secrets
+from datetime import datetime, timezone
+from urllib.parse import urlparse
 from aiohttp import web
+from .classifier import classify
+from .cross_source import publish_source_event
+from .intelligence import source_event
 from .latency import metrics
 
 _ALLOWED = [value.strip() for value in os.getenv("MARKET_RADAR_CORS_ORIGINS", "*").split(",") if value.strip()]
@@ -15,22 +22,20 @@ async def cors_middleware(request, handler):
     if allowed:
         response.headers["Access-Control-Allow-Origin"] = allowed
         response.headers["Vary"] = "Origin"
-        response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
-        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Last-Event-ID, Cache-Control"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Last-Event-ID, Cache-Control, Authorization"
         response.headers["Access-Control-Max-Age"] = "600"
     return response
 
 def build_app(hub, store, collector, xintel, gdelt=None):
-    app = web.Application(middlewares=[cors_middleware])
+    app = web.Application(middlewares=[cors_middleware], client_max_size=256 * 1024)
 
     async def health(_):
         return web.json_response({
             "status": "ok", "service": "market-radar",
-            "stream": hub.status(),
-            "x_intel": xintel.status(),
+            "stream": hub.status(), "x_intel": xintel.status(),
             "gdelt": gdelt.status() if gdelt else {"enabled": False},
-            "sources": collector.source_health,
-            "latency": metrics.snapshot(),
+            "sources": collector.source_health, "latency": metrics.snapshot(),
         })
 
     async def news(request):
@@ -38,16 +43,14 @@ def build_app(hub, store, collector, xintel, gdelt=None):
             limit = int(request.query.get("limit", 50))
         except (TypeError, ValueError):
             limit = 50
-        limit = min(200, max(1, limit))
-        return web.json_response({"items": store.latest_items(limit)})
+        return web.json_response({"items": store.latest_items(min(200, max(1, limit)))})
 
     async def stream(request):
         return await hub.sse(request)
 
     async def sources(_):
         return web.json_response({
-            "rss": collector.source_health,
-            "x": xintel.status(),
+            "rss": collector.source_health, "x": xintel.status(),
             "gdelt": gdelt.status() if gdelt else {"enabled": False},
         })
 
@@ -57,10 +60,52 @@ def build_app(hub, store, collector, xintel, gdelt=None):
     async def events(_):
         return web.json_response({"events": list(hub.recent)[-200:]})
 
+    async def ingest(request):
+        token = os.getenv("INGEST_BEARER_TOKEN", "").strip()
+        if not token:
+            return web.json_response({"error": "push ingestion is not configured"}, status=503)
+        supplied = request.headers.get("Authorization", "")
+        if not secrets.compare_digest(supplied, "Bearer " + token):
+            return web.json_response({"error": "unauthorized"}, status=401)
+        try:
+            payload = await request.json()
+        except Exception:
+            return web.json_response({"error": "expected JSON"}, status=400)
+        title = str(payload.get("title") or payload.get("text") or "").strip()[:500]
+        source = str(payload.get("source") or "").strip()[:160]
+        link = str(payload.get("link") or payload.get("url") or "").strip()[:2048]
+        if not title or not source or not link or urlparse(link).scheme not in {"http", "https"}:
+            return web.json_response({"error": "title, source and an http(s) link are required"}, status=422)
+        summary = str(payload.get("summary") or "")[:2000]
+        identity = str(payload.get("id") or link)
+        item_id = hashlib.sha256((source + "|" + identity).encode()).hexdigest()
+        if store.has_seen(item_id):
+            return web.json_response({"status": "duplicate", "id": item_id}, status=200)
+        classification = classify(title, summary)
+        item = {
+            "id": item_id, "source": source, "title": title, "summary": summary,
+            "link": link, "published": payload.get("published"),
+            "detected": datetime.now(timezone.utc).isoformat(),
+            "level": classification.level, "score": classification.score,
+            "assets": classification.assets, "reason": classification.reason,
+            "category": payload.get("category") or ("Social" if payload.get("platform") == "x" else "Finance"),
+            "platform": payload.get("platform"), "author": payload.get("author"),
+        }
+        event = source_event(item, str(payload.get("source_type") or "push_webhook"))
+        event["priority_source"] = bool(payload.get("priority_source"))
+        if event["priority_source"]:
+            event["score"] = max(event["score"], 95)
+            event["level"] = "HIGH"
+        await publish_source_event(event, store, hub)
+        if gdelt and event.get("platform") == "x":
+            gdelt.enqueue(event)
+        return web.json_response({"status": "accepted", "id": item_id}, status=202)
+
     app.router.add_get("/health", health)
     app.router.add_get("/api/news", news)
     app.router.add_get("/api/stream", stream)
     app.router.add_get("/api/sources", sources)
     app.router.add_get("/api/latency", latency)
     app.router.add_get("/api/events", events)
+    app.router.add_post("/api/ingest", ingest)
     return app
