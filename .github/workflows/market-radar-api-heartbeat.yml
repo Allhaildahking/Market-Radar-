@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   heartbeat:
+    if: vars.KEEP_MARKET_RADAR_WARM == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
