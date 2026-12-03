@@ -23,7 +23,9 @@ export default function Home(){
   const measureEvent=(raw:any)=>{if(raw?._radar_emitted_at){const ms=Math.max(0,Date.now()-Number(raw._radar_emitted_at)*1000);if(alive)setDeliveryMs(ms);}return raw;};
   const mapStory=(x:any):Story=>({id:Math.abs(String(x.id||x.link||Date.now()).split("").reduce((a:number,c:string)=>a+c.charCodeAt(0),0)),time:new Date(x.detected||Date.now()).toLocaleTimeString("en-GB"),source:x.source||"RSS",category:x.category||"Finance",score:mapScore(x),headline:x.title||"Untitled headline",summary:x.summary||"",tickers:x.assets||[],breaking:x.level==="CRITICAL",source_url:x.source_url||x.link,author:x.author||x.source_author,verification_status:x.verification_status,related_coverage:x.related_coverage||[],coverage_count:x.coverage_count||0});
   fetch(base+"/api/news?limit=100").then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
-  fetch(base+"/api/calendar",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events);}).catch(()=>{});\n  const loadSourceHealth=()=>fetch(base+"/health",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive)setXStatus(data.x_intel||null);}).catch(()=>{});\n  loadSourceHealth(); const sourceHealthTimer=window.setInterval(loadSourceHealth,30000);
+  fetch(base+"/api/calendar",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events);}).catch(()=>{});
+  const loadSourceHealth=()=>fetch(base+"/health",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive)setXStatus(data.x_intel||null);}).catch(()=>{});
+  loadSourceHealth(); const sourceHealthTimer=window.setInterval(loadSourceHealth,30000);
   const es=new EventSource(base+"/api/stream");
   es.onopen=()=>{if(alive)setConnection("LIVE");};
   es.onerror=()=>{if(alive)setConnection("RECONNECTING");};
