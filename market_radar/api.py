@@ -30,6 +30,20 @@ async def cors_middleware(request, handler):
 def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     app = web.Application(middlewares=[cors_middleware], client_max_size=256 * 1024)
 
+    async def cors_prepare(request, response):
+        # aiohttp prepares SSE headers before the stream handler returns.
+        # Add CORS here so EventSource receives the header on the first byte.
+        origin = request.headers.get("Origin", "")
+        allowed = "*" if "*" in _ALLOWED else (origin if origin in _ALLOWED else None)
+        if allowed:
+            response.headers["Access-Control-Allow-Origin"] = allowed
+            response.headers["Vary"] = "Origin"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type, Last-Event-ID, Cache-Control, Authorization"
+            response.headers["Access-Control-Max-Age"] = "600"
+
+    app.on_response_prepare.append(cors_prepare)
+
     async def health(_):
         return web.json_response({
             "status": "ok", "service": "market-radar",
