@@ -3,6 +3,7 @@ import asyncio
 import logging
 import os
 import time
+from datetime import datetime, timezone
 import feedparser
 from .collector import normalize
 from .intelligence import source_event
@@ -15,6 +16,7 @@ class XIntel:
         self.session, self.store, self.hub = session, store, hub
         self.template = os.getenv("X_RSS_BRIDGE_URL", "").strip()
         self.handles = [x.strip().lstrip("@") for x in os.getenv("X_WATCHLIST", "").split(",") if x.strip()]
+        self.official_handles = {x.strip().lstrip("@").lower() for x in os.getenv("X_OFFICIAL_HANDLES", "").split(",") if x.strip()}
         self.interval = max(5, int(os.getenv("X_POLL_INTERVAL_SECONDS", "15")))
         self.enabled = bool(self.template and self.handles)
         self.last_success = None
@@ -38,11 +40,15 @@ class XIntel:
                         if not item or self.store.has_seen(item["id"]):
                             continue
                         item.update({"category": "Social", "platform": "x", "author": handle})
-                        event = source_event(item, "official_social_watchlist")
+                        is_official = handle.lower() in self.official_handles
+                        event = source_event(item, "configured_official_x_account" if is_official else "x_watchlist_account")
+                        event["account_class"] = "configured_official" if is_official else "watchlist"
+                        event["verification_status"] = "ACCOUNT_CONFIGURED_AS_OFFICIAL_SOURCE" if is_official else "SOURCE_ATTRIBUTED_COMMENTARY"
+                        event["priority_source"] = is_official
                         self.store.save_item(event)
                         await self.hub.publish("news", event)
                         self.published += 1
-                    self.last_success = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+                    self.last_success = datetime.now(timezone.utc).isoformat()
                     self.last_error = None
                 except asyncio.CancelledError:
                     raise
@@ -54,4 +60,12 @@ class XIntel:
             await asyncio.sleep(self.interval)
 
     def status(self):
-        return {"enabled": self.enabled, "handles": self.handles if self.enabled else [], "interval_seconds": self.interval, "last_success": self.last_success, "last_error": self.last_error, "published": self.published}
+        return {
+            "enabled": self.enabled,
+            "handles": self.handles if self.enabled else [],
+            "configured_official_handles": sorted(self.official_handles),
+            "interval_seconds": self.interval,
+            "last_success": self.last_success,
+            "last_error": self.last_error,
+            "published": self.published,
+        }
