@@ -53,7 +53,8 @@ class EventHub:
                 try:
                     packet = await asyncio.wait_for(queue.get(), timeout=15)
                 except asyncio.TimeoutError:
-                    await response.write(b": keepalive\n\n")
+                    heartbeat = {"id": None, "event": "heartbeat", "data": {}, "emitted_at": time.time()}
+                    await self._write(response, heartbeat)
                     continue
                 await self._write(response, packet)
         except (ConnectionResetError, asyncio.CancelledError, asyncio.TimeoutError):
@@ -69,7 +70,8 @@ class EventHub:
         if isinstance(payload, dict):
             payload = {**payload, "_radar_emitted_at": packet["emitted_at"]}
         body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-        frame = f"id: {packet['id']}\nevent: {packet['event']}\ndata: {body}\n\n"
+        id_line = f"id: {packet['id']}\n" if packet.get("id") is not None else ""
+        frame = f"{id_line}event: {packet['event']}\ndata: {body}\n\n"
         await response.write(frame.encode("utf-8"))
         metrics.record("sse_publish_to_write", (time.perf_counter() - started) * 1000)
 
