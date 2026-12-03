@@ -27,6 +27,23 @@ async def cors_middleware(request, handler):
         response.headers["Access-Control-Max-Age"] = "600"
     return response
 
+def _is_fresh_news(item, now=None):
+    """Only return timestamped items inside the configured live-news window."""
+    now = now or datetime.now(timezone.utc)
+    raw = item.get("published") or item.get("detected")
+    if not raw:
+        return False
+    try:
+        stamp = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        max_age = max(1, int(os.getenv("NEWS_MAX_AGE_HOURS", "24")))
+        age = (now - stamp.astimezone(timezone.utc)).total_seconds()
+        return -300 <= age <= max_age * 3600
+    except (TypeError, ValueError):
+        return False
+
+
 def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     app = web.Application(middlewares=[cors_middleware], client_max_size=256 * 1024)
 
@@ -58,7 +75,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             limit = int(request.query.get("limit", 50))
         except (TypeError, ValueError):
             limit = 50
-        items = [item for item in store.latest_items(250) if not item.get("historical_seed")]
+        items = [item for item in store.latest_items(500) if not item.get("historical_seed") and not item.get("stale_archive") and _is_fresh_news(item)]
         return web.json_response({"items": items[:min(200, max(1, limit))]})
 
     async def stream(request):
