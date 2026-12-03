@@ -6,6 +6,7 @@ window are published. Discovery time is never substituted for publication time.
 import asyncio
 import logging
 import os
+import re
 import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
