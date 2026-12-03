@@ -176,12 +176,13 @@ class Collector:
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.warning("Feed %s failed: %s", name, exc)
+            error_text = str(exc).strip() or type(exc).__name__
+            log.warning("Feed %s failed: %s", name, error_text)
             delay = min(900, max(30, self.retry_delay.get(name, 15) * 2))
             self.retry_delay[name] = delay
             self.retry_until[name] = time.monotonic() + delay
-            self.store.update_source(name, error=str(exc)[:250])
-            self.source_health[name] = {"status": "error", "last_error": str(exc)[:180],
+            self.store.update_source(name, error=error_text[:250])
+            self.source_health[name] = {"status": "error", "last_error": error_text[:180],
                                         "cooldown_seconds": delay,
                                         "last_success": self.source_health.get(name, {}).get("last_success")}
 
