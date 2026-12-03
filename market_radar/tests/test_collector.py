@@ -13,3 +13,13 @@ def test_normalize_keeps_original_link_and_classification():
     assert item["link"] == "https://example.com/story"
     assert "CRYPTO" in item["assets"]
     assert item["source"] == "Test Publisher"
+
+
+from market_radar.collector import published_is_fresh
+from datetime import datetime, timezone, timedelta
+
+
+def test_published_is_fresh_rejects_missing_and_old_timestamps():
+    assert not published_is_fresh(None)
+    assert not published_is_fresh((datetime.now(timezone.utc) - timedelta(days=3)).isoformat())
+    assert published_is_fresh(datetime.now(timezone.utc).isoformat())
