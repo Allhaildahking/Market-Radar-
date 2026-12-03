@@ -34,7 +34,11 @@ def build_app(hub, store, collector, xintel, gdelt=None):
         })
 
     async def news(request):
-        limit = min(200, max(1, int(request.query.get("limit", 50))))
+        try:
+            limit = int(request.query.get("limit", 50))
+        except (TypeError, ValueError):
+            limit = 50
+        limit = min(200, max(1, limit))
         return web.json_response({"items": store.latest_items(limit)})
 
     async def stream(request):
