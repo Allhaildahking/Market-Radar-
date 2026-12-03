@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Activity, ArrowDownRight, ArrowUpRight, Bell, Bookmark, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Copy, ExternalLink, Filter, Globe2, LayoutGrid, Menu, Moon, MoreHorizontal, Plus, Radio, Search, Share2, Settings, Shield, SlidersHorizontal, Sun, X, Zap } from "lucide-react";
+import { Activity, ArrowDownRight, ArrowUpRight, Bell, Bookmark, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Copy, ExternalLink, Filter, Globe2, LayoutGrid, Menu, Moon, MoreHorizontal, Plus, Radio, Search, Share2, Settings, Shield, SlidersHorizontal, X, Zap } from "lucide-react";
 
 type Story = { id:number; time:string; source:string; category:string; score:number; headline:string; summary:string; tickers:string[]; breaking?:boolean; grouped?:number; source_url?:string; author?:string; platform?:string; verification_status?:string; related_coverage?:{id:string;source:string;title:string;url:string}[]; coverage_count?:number; importance_breakdown?:Record<string,number>; topics?:string[]; };
 const categories=["All","Finance","Crypto","Stocks","Politics","Tech","Social","News"];
