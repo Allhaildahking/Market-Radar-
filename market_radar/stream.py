@@ -64,9 +64,14 @@ class EventHub:
 
     @staticmethod
     async def _write(response, packet):
-        body = json.dumps(packet["data"], separators=(",", ":"), ensure_ascii=False)
+        started = time.perf_counter()
+        payload = packet["data"]
+        if isinstance(payload, dict):
+            payload = {**payload, "_radar_emitted_at": packet["emitted_at"]}
+        body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
         frame = f"id: {packet['id']}\nevent: {packet['event']}\ndata: {body}\n\n"
         await response.write(frame.encode("utf-8"))
+        metrics.record("sse_publish_to_write", (time.perf_counter() - started) * 1000)
 
     def status(self):
         return {"clients": len(self.clients), "replay_buffer": len(self.recent),
