@@ -54,7 +54,7 @@ def normalize(source: str, entry: dict) -> dict | None:
     return {
         "id": item_id, "source": source, "title": title, "summary": summary,
         "link": link, "published": published, "detected": now.isoformat(),
-        "delay": delay, "level": result.level, "assets": result.assets,
+        "delay": delay, "level": result.level, "score": result.score, "assets": result.assets,
         "reason": result.reason,
     }
 
