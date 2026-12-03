@@ -31,7 +31,20 @@ def iso_from_entry(entry):
             pass
     return None
 
-def clean_text(value: str, limit=500) -> str:
+def published_is_fresh(value, max_age_hours=24):
+    if not value:
+        return False
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
+        return -300 <= age <= max_age_hours * 3600
+    except (TypeError, ValueError):
+        return False
+
+
+def clean_text(value: str, limit=500):
     value = re.sub(r"<[^>]+>", " ", value or "")
     return re.sub(r"\s+", " ", unescape(value)).strip()[:limit]
 
@@ -87,6 +100,7 @@ class Collector:
                 for entry in entries:
                     item = normalize(name, entry)
                     if item and not self.store.has_seen(item["id"]):
+                        item["historical_seed"] = True
                         self.store.save_item(item)
                 self.bootstrapped.add(name)
                 log.info("Seeded %s existing items from %s", len(entries), name)
@@ -95,6 +109,11 @@ class Collector:
                 for entry in reversed(entries):
                     item = normalize(name, entry)
                     if not item or self.store.has_seen(item["id"]):
+                        continue
+                    # Undated or older-than-24h RSS entries belong in the archive, not live alerts.
+                    if not published_is_fresh(item.get("published")):
+                        item["historical_seed"] = True
+                        self.store.save_item(item)
                         continue
                     item["category"] = "Crypto" if "CRYPTO" in item["assets"] else "Finance"
                     item["feed_category"] = feed.get("category", "publisher")
