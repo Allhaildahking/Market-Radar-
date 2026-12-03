@@ -75,7 +75,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             limit = int(request.query.get("limit", 50))
         except (TypeError, ValueError):
             limit = 50
-        items = [item for item in store.latest_items(500) if not item.get("historical_seed") and not item.get("stale_archive") and _is_fresh_news(item)]
+        items = [item for item in store.latest_items(2000) if not item.get("historical_seed") and not item.get("stale_archive")]
         items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or item.get("detected") or "", reverse=True)
         return web.json_response({"items": items[:min(200, max(1, limit))]})
 
@@ -99,6 +99,24 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         items = [packet["data"] for packet in hub.recent if packet.get("event") == "calendar"]
         unique = {item.get("id"): item for item in items if item.get("id")}
         return web.json_response({"events": sorted(unique.values(), key=lambda item: item.get("starts_at", ""))})
+
+    async def market_state(_):
+        packets = list(hub.recent)
+        liquidations = [p["data"] for p in packets if p.get("event") == "liquidation"][-100:]
+        summaries = [p["data"] for p in packets if p.get("event") == "liquidation_summary"]
+        calendars = [p["data"] for p in packets if p.get("event") == "calendar"]
+        tickers = {}
+        for packet in packets:
+            if packet.get("event") == "ticker":
+                item = packet["data"]
+                if item.get("symbol"):
+                    tickers[item["symbol"]] = item
+        return web.json_response({
+            "liquidations": list(reversed(liquidations)),
+            "liquidation_summary": summaries[-1] if summaries else None,
+            "tickers": tickers,
+            "calendar": list({item.get("id"): item for item in calendars if item.get("id")}.values()),
+        })
 
     async def ingest(request):
         token = os.getenv("INGEST_BEARER_TOKEN", "").strip()
@@ -149,5 +167,6 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     app.router.add_get("/api/latency", latency)
     app.router.add_get("/api/events", events)
     app.router.add_get("/api/calendar", calendar)
+    app.router.add_get("/api/market-state", market_state)
     app.router.add_post("/api/ingest", ingest)
     return app
