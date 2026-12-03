@@ -1,24 +1,74 @@
-import asyncio,json
+"""Bounded, low-overhead event fanout for browser SSE clients."""
+import asyncio
+import json
+import time
 from collections import deque
 from aiohttp import web
+from .latency import metrics
+
 class EventHub:
- def __init__(self): self.clients=set(); self.recent=deque(maxlen=500)
- async def publish(self,event,data):
-  packet={"event":event,"data":data}; self.recent.append(packet)
-  for q in list(self.clients):
-   try:q.put_nowait(packet)
-   except asyncio.QueueFull:
-    try:q.get_nowait();q.put_nowait(packet)
-    except Exception:self.clients.discard(q)
- async def sse(self,request):
-  res=web.StreamResponse(headers={"Content-Type":"text/event-stream","Cache-Control":"no-cache","Connection":"keep-alive","X-Accel-Buffering":"no"})
-  await res.prepare(request); q=asyncio.Queue(maxsize=100); self.clients.add(q)
-  try:
-   for p in list(self.recent)[-50:]: await res.write(f"event: {p['event']}\ndata: {json.dumps(p['data'])}\n\n".encode())
-   while True:
-    try:p=await asyncio.wait_for(q.get(),timeout=20)
-    except asyncio.TimeoutError: await res.write(b": keepalive\n\n");continue
-    await res.write(f"event: {p['event']}\ndata: {json.dumps(p['data'])}\n\n".encode())
-  except (ConnectionResetError,asyncio.CancelledError):pass
-  finally:self.clients.discard(q)
-  return res
+    def __init__(self, replay_size=1000, client_queue_size=250):
+        self.clients = set()
+        self.recent = deque(maxlen=replay_size)
+        self.client_queue_size = client_queue_size
+        self.sequence = 0
+        self.dropped_packets = 0
+
+    async def publish(self, event, data):
+        started = time.perf_counter()
+        self.sequence += 1
+        packet = {"id": self.sequence, "event": event, "data": data, "emitted_at": time.time()}
+        self.recent.append(packet)
+        for queue in tuple(self.clients):
+            try:
+                queue.put_nowait(packet)
+            except asyncio.QueueFull:
+                self.dropped_packets += 1
+                try:
+                    queue.get_nowait()
+                    queue.put_nowait(packet)
+                except (asyncio.QueueEmpty, asyncio.QueueFull):
+                    self.clients.discard(queue)
+        metrics.record("event_hub_fanout", (time.perf_counter() - started) * 1000)
+
+    async def sse(self, request):
+        response = web.StreamResponse(headers={
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache, no-transform",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        })
+        await response.prepare(request)
+        queue = asyncio.Queue(maxsize=self.client_queue_size)
+        self.clients.add(queue)
+        try:
+            try:
+                last_id = int(request.headers.get("Last-Event-ID", "0"))
+            except ValueError:
+                last_id = 0
+            replay = [packet for packet in self.recent if packet["id"] > last_id]
+            for packet in replay[-100:]:
+                await self._write(response, packet)
+            while True:
+                try:
+                    packet = await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    await response.write(b": keepalive\n\n")
+                    continue
+                await self._write(response, packet)
+        except (ConnectionResetError, asyncio.CancelledError, asyncio.TimeoutError):
+            pass
+        finally:
+            self.clients.discard(queue)
+        return response
+
+    @staticmethod
+    async def _write(response, packet):
+        body = json.dumps(packet["data"], separators=(",", ":"), ensure_ascii=False)
+        frame = f"id: {packet['id']}\nevent: {packet['event']}\ndata: {body}\n\n"
+        await response.write(frame.encode("utf-8"))
+
+    def status(self):
+        return {"clients": len(self.clients), "replay_buffer": len(self.recent),
+                "replay_capacity": self.recent.maxlen, "dropped_packets": self.dropped_packets,
+                "last_event_id": self.sequence}
