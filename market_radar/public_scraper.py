@@ -118,15 +118,11 @@ class PublicAnnouncementScraper:
                 })
                 if not item or self.store.has_seen(item["id"]):
                     continue
-                item.update({
-                    "category": "Macro",
-                    "platform": "official_web",
-                    "account_class": "official_primary_publisher",
-                    "verification_status": "SOURCE_PUBLISHED_ON_OFFICIAL_DOMAIN",
-                })
-                event = source_event(item, "official_primary_publisher")
-                await publish_source_event(event, self.store, self.hub)
-                self.published += 1
+                # Index pages lack a reliable publication timestamp for every link.
+                # Keep newly discovered links archived until a dated detail page is verified.
+                item["historical_seed"] = True
+                item["stale_archive"] = True
+                self.store.save_item(item)
             elapsed = (time.perf_counter() - started) * 1000
             metrics.record("public_announcement_scrape", elapsed)
             self.source_status[name] = {"status": "ok", "last_ms": round(elapsed, 2), "links_seen": len(announcements)}
