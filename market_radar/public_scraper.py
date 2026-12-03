@@ -24,16 +24,6 @@ log = logging.getLogger("market_radar.public_scraper")
 # Public announcement indexes, not user timelines or gated content.
 SOURCES = (
     {
-        "name": "Federal Reserve",
-        "url": "https://www.federalreserve.gov/newsevents/pressreleases.htm",
-        "path": re.compile(r"/newsevents/pressreleases/[^/]+\.htm$", re.I),
-    },
-    {
-        "name": "U.S. SEC",
-        "url": "https://www.sec.gov/newsroom/press-releases",
-        "path": re.compile(r"/newsroom/press-releases/[^/?#]+", re.I),
-    },
-    {
         "name": "U.S. CFTC",
         "url": "https://www.cftc.gov/PressRoom/PressReleases",
         "path": re.compile(r"/PressRoom/PressReleases/[^/?#]+", re.I),
