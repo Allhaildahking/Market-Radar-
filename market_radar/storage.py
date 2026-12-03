@@ -13,6 +13,9 @@ class Store:
  def save_item(self,item):
   self.db.execute("INSERT OR IGNORE INTO seen (item_id,source,title,link,published,detected,alert_level,payload) VALUES (?,?,?,?,?,?,?,?)",(item["id"],item["source"],item["title"],item["link"],item.get("published"),item["detected"],item["level"],json.dumps(item)))
   self.db.commit()
+ def update_item(self,item):
+  self.db.execute("UPDATE seen SET payload=? WHERE item_id=?",(json.dumps(item),item["id"]))
+  self.db.commit()
  def latest_items(self,limit=50):
   rows=self.db.execute("SELECT payload FROM seen WHERE payload IS NOT NULL ORDER BY detected DESC LIMIT ?",(limit,)).fetchall()
   return [json.loads(r[0]) for r in rows]
