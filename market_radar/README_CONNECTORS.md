@@ -21,6 +21,11 @@ X does not provide unrestricted free public timeline access. Configure `X_RSS_BR
 
 The GDELT DOC API adapter runs free article discovery queries and publishes matching publisher coverage as separate source events. This is a discovery layer, not a guarantee of instant web-wide coverage. Its polling cadence is at least 60 seconds, and publisher indexing can lag the original publication. It never gates X or official-source alerts.
 
+
+## Cross-source story matching
+
+When another publisher reports a similar headline, a lightweight local matcher compares recent titles and links the coverage to the original story. The first source event is emitted before this matching work begins. Later matches arrive as `story_update` events and are visible in the story drawer. Similarity is a discovery hint only: it does not prove that the underlying claim is true, and syndicated copies may not be independent reporting.
+
 ## Economic calendar
 
 The initial adapter reads the official BLS release schedule and publishes candidate release events with source attribution. Actual, forecast and previous remain null unless an official release supplies those values. The HTML parser still requires fixture/live markup validation. Add separate official adapters for BEA, Census and central banks.
