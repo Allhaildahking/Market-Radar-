@@ -32,3 +32,21 @@ def test_authenticated_push_ingestion_publishes_source_event(tmp_path, monkeypat
         await client.close()
         store.close()
     asyncio.run(scenario())
+
+def test_sse_response_has_cors_headers_before_stream_starts(tmp_path):
+    async def scenario():
+        store = Store(str(tmp_path / "sse.sqlite3"))
+        hub = EventHub()
+        app = build_app(hub, store, Collector(), XIntel())
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        response = await client.get(
+            "/api/stream",
+            headers={"Origin": "https://market-radar-web.onrender.com"},
+        )
+        assert response.status == 200
+        assert response.headers.get("Access-Control-Allow-Origin") == "*"
+        response.close()
+        await client.close()
+        store.close()
+    asyncio.run(scenario())
