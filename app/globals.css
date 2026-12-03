@@ -16,3 +16,16 @@
 .module-live-list a{display:inline-block;margin-top:7px;color:var(--accent,#d4b16b);font-size:11px;text-decoration:none}
 
 .delivery-ms{font-size:10px;font-variant-numeric:tabular-nums;color:var(--muted);border:1px solid var(--line);border-radius:5px;padding:4px 6px;white-space:nowrap}
+
+.market-ticker-panel,.liquidation-summary{border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:13px;margin-bottom:13px}
+.market-ticker-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:12px}
+.market-ticker{display:grid;grid-template-columns:1fr auto;gap:4px;align-items:center;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.market-ticker span{font-size:9px;color:var(--muted);font-weight:700;letter-spacing:.08em}
+.market-ticker b{font:600 12px 'DM Mono',monospace;color:var(--text);text-align:right}
+.market-ticker small{grid-column:1/-1;font:10px 'DM Mono',monospace;text-align:right}
+.price-up{color:#39c879}.price-down{color:#ef6666}
+.market-ticker-foot{font-size:8px;color:var(--muted);margin-top:9px}
+.liquidation-summary{display:flex;justify-content:space-between;align-items:center;gap:10px;background:linear-gradient(110deg,#21140f,#15120f);border-color:#493025}
+.liquidation-summary b{display:block;font:700 23px 'DM Mono',monospace;color:#ffb47d;margin:8px 0 4px}
+.liquidation-summary small{display:block;color:#b9a397;font-size:9px;line-height:1.5}
+.liquidation-live{font-size:8px;color:#ff9b72;border:1px solid #75452f;border-radius:3px;padding:4px 6px;align-self:flex-start}
