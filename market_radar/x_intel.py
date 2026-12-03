@@ -48,9 +48,7 @@ class XIntel:
                         event["verification_status"] = "ACCOUNT_CONFIGURED_AS_OFFICIAL_SOURCE" if is_official else "SOURCE_ATTRIBUTED_COMMENTARY"
                         event["priority_source"] = is_official
                         if is_official:
-                            event["score"] = max(int(event.get("score", 0)), 95)
-                            event["level"] = "HIGH"
-                            event["reason"] = "Configured official primary-source account"
+                            event["priority_reason"] = "Configured official primary-source account"
                         await publish_source_event(event, self.store, self.hub)
                         if self.discovery:
                             self.discovery.enqueue(event)
