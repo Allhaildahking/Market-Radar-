@@ -34,7 +34,7 @@ def iso_from_entry(entry):
 def published_is_fresh(value, max_age_hours=None):
     if max_age_hours is None:
         import os
-        max_age_hours = max(1, int(os.getenv("NEWS_MAX_AGE_HOURS", "2")))
+        max_age_hours = max(1, int(os.getenv("NEWS_MAX_AGE_HOURS", "1")))
 
     if not value:
         return False
