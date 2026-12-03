@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 import feedparser
 from .collector import normalize
 from .intelligence import source_event
+from .cross_source import publish_source_event
 from .latency import metrics
 
 log = logging.getLogger("market_radar.x")
@@ -49,8 +50,7 @@ class XIntel:
                             event["score"] = max(int(event.get("score", 0)), 95)
                             event["level"] = "HIGH"
                             event["reason"] = "Configured official primary-source account"
-                        self.store.save_item(event)
-                        await self.hub.publish("news", event)
+                        await publish_source_event(event, self.store, self.hub)
                         self.published += 1
                     self.last_success = datetime.now(timezone.utc).isoformat()
                     self.last_error = None
