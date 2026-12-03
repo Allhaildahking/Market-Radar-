@@ -58,7 +58,8 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             limit = int(request.query.get("limit", 50))
         except (TypeError, ValueError):
             limit = 50
-        return web.json_response({"items": store.latest_items(min(200, max(1, limit)))})
+        items = [item for item in store.latest_items(250) if not item.get("historical_seed")]
+        return web.json_response({"items": items[:min(200, max(1, limit))]})
 
     async def stream(request):
         return await hub.sse(request)
