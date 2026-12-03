@@ -33,7 +33,8 @@ export default function Home(){
   const base=process.env.NEXT_PUBLIC_MARKET_RADAR_API_URL;
   if(!base){setConnection("DEMO MODE");return;}
   let alive=true;
-  const mapStory=(x:any):Story=>({id:Math.abs(String(x.id||x.link||Date.now()).split("").reduce((a:number,c:string)=>a+c.charCodeAt(0),0)),time:new Date(x.detected||Date.now()).toLocaleTimeString("en-GB"),source:x.source||"RSS",category:x.category||"Finance",score:x.score||(({CRITICAL:98,HIGH:88,MEDIUM:70,LOW:45} as Record<string,number>)[String(x.level)]||50),headline:x.title||"Untitled headline",summary:x.summary||"",tickers:x.assets||[],breaking:x.level==="CRITICAL"||x.priority_source,source_url:x.source_url||x.link,author:x.author||x.source_author,verification_status:x.verification_status,related_coverage:x.related_coverage||[],coverage_count:x.coverage_count||0});
+  const mapScore=(x:any)=>{const levelScore=(({CRITICAL:98,HIGH:88,MEDIUM:70,LOW:45} as Record<string,number>)[String(x.level)]??Math.min(100,Math.max(0,Number(x.score||50)*25)));return x.priority_source?Math.max(95,levelScore):levelScore;};
+  const mapStory=(x:any):Story=>({id:Math.abs(String(x.id||x.link||Date.now()).split("").reduce((a:number,c:string)=>a+c.charCodeAt(0),0)),time:new Date(x.detected||Date.now()).toLocaleTimeString("en-GB"),source:x.source||"RSS",category:x.category||"Finance",score:mapScore(x),headline:x.title||"Untitled headline",summary:x.summary||"",tickers:x.assets||[],breaking:x.level==="CRITICAL"||x.priority_source,source_url:x.source_url||x.link,author:x.author||x.source_author,verification_status:x.verification_status,related_coverage:x.related_coverage||[],coverage_count:x.coverage_count||0});
   fetch(base+"/api/news?limit=100").then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
   const es=new EventSource(base+"/api/stream");
   es.onopen=()=>{if(alive)setConnection("LIVE");};
