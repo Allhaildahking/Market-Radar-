@@ -11,7 +11,7 @@ def env_bool(name: str, default: bool) -> bool:
 
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
-POLL_INTERVAL_SECONDS = max(15, int(os.getenv("POLL_INTERVAL_SECONDS", "45")))
+POLL_INTERVAL_SECONDS = max(45, int(os.getenv("POLL_INTERVAL_SECONDS", "45")))
 REQUEST_TIMEOUT_SECONDS = max(3, int(os.getenv("REQUEST_TIMEOUT_SECONDS", "8")))
 MIN_ALERT_LEVEL = os.getenv("MIN_ALERT_LEVEL", "MEDIUM").upper()
 BOOTSTRAP_SILENT = env_bool("BOOTSTRAP_SILENT", True)
