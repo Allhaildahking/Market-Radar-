@@ -58,3 +58,5 @@
 
 .x-bridge-state{font:8px 'DM Mono',monospace;letter-spacing:.06em;color:#f0a19a;border:1px solid #59302e;background:#251514;border-radius:4px;padding:5px 7px;white-space:nowrap}.x-bridge-state.enabled{color:#91dba3;border-color:#31563b;background:#142219}
 @media(max-width:800px){.x-bridge-state{display:none}}
+
+.calendar-source-link{display:inline-flex;margin-top:8px;color:#8fd6a0;font-size:9px;text-decoration:none}.calendar-source-link:hover{text-decoration:underline}.event-row .event-main b{display:block;line-height:1.45}.countdown{font-variant-numeric:tabular-nums;min-width:66px;text-align:center}
