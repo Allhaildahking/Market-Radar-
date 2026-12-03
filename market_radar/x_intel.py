@@ -45,6 +45,10 @@ class XIntel:
                         event["account_class"] = "configured_official" if is_official else "watchlist"
                         event["verification_status"] = "ACCOUNT_CONFIGURED_AS_OFFICIAL_SOURCE" if is_official else "SOURCE_ATTRIBUTED_COMMENTARY"
                         event["priority_source"] = is_official
+                        if is_official:
+                            event["score"] = max(int(event.get("score", 0)), 95)
+                            event["level"] = "HIGH"
+                            event["reason"] = "Configured official primary-source account"
                         self.store.save_item(event)
                         await self.hub.publish("news", event)
                         self.published += 1
