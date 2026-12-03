@@ -1,29 +1,21 @@
-"""Feed registry. Prefer official feeds and publisher-provided RSS/Atom endpoints."""
+"""Public publisher feeds for global markets, business, policy and digital assets.
+
+Prefer publisher-owned RSS/Atom endpoints. Feed health is tracked independently;
+one blocked publisher must not stop the rest of the collection pipeline.
+"""
 
 FEEDS = [
-    {
-        "name": "Federal Reserve",
-        "url": "https://www.federalreserve.gov/feeds/press_all.xml",
-        "category": "central_bank",
-    },
-    {
-        "name": "US SEC",
-        "url": "https://www.sec.gov/news/pressreleases.rss",
-        "category": "regulator",
-    },
-    {
-        "name": "European Central Bank",
-        "url": "https://www.ecb.europa.eu/rss/press.html",
-        "category": "central_bank",
-    },
-    {
-        "name": "CoinDesk",
-        "url": "https://www.coindesk.com/arc/outboundfeeds/rss/",
-        "category": "crypto_media",
-    },
-    {
-        "name": "Cointelegraph",
-        "url": "https://cointelegraph.com/rss",
-        "category": "crypto_media",
-    },
+    {"name": "Federal Reserve", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "category": "central_bank"},
+    {"name": "European Central Bank", "url": "https://www.ecb.europa.eu/rss/press.html", "category": "central_bank"},
+    {"name": "BBC World", "url": "https://feeds.bbci.co.uk/news/world/rss.xml", "category": "world_news"},
+    {"name": "BBC Business", "url": "https://feeds.bbci.co.uk/news/business/rss.xml", "category": "business_news"},
+    {"name": "Al Jazeera English", "url": "https://www.aljazeera.com/xml/rss/all.xml", "category": "world_news"},
+    {"name": "The Guardian World", "url": "https://www.theguardian.com/world/rss", "category": "world_news"},
+    {"name": "Deutsche Welle", "url": "https://rss.dw.com/xml/rss-en-all", "category": "world_news"},
+    {"name": "CNBC Markets", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069", "category": "markets_news"},
+    {"name": "CNBC World", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362", "category": "world_news"},
+    {"name": "Bloomberg Markets", "url": "https://feeds.bloomberg.com/markets/news.rss", "category": "markets_news"},
+    {"name": "MarketWatch", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories", "category": "markets_news"},
+    {"name": "CoinDesk", "url": "https://www.coindesk.com/arc/outboundfeeds/rss/", "category": "crypto_media"},
+    {"name": "Cointelegraph", "url": "https://cointelegraph.com/rss", "category": "crypto_media"},
 ]
