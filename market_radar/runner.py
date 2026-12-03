@@ -1,65 +1,33 @@
-import asyncio
-import logging
-from aiohttp import web, ClientSession, TCPConnector
-
+import asyncio,logging
+from aiohttp import web,ClientSession,TCPConnector
 from . import config
 from .collector import Collector
 from .sources import FEEDS
 from .storage import Store
 from .telegram import Telegram
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-)
-log = logging.getLogger("market_radar")
-
+from .stream import EventHub
+from .x_intel import XIntel
+from .calendar import bls_calendar
+from .liquidations import liquidation_stream
+from .api import build_app
+logging.basicConfig(level=logging.INFO,format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log=logging.getLogger("market_radar")
 async def run():
-    if not config.TELEGRAM_BOT_TOKEN or not config.TELEGRAM_CHAT_ID:
-        raise SystemExit("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env before starting.")
-
-    store = Store(config.DATABASE_PATH)
-    connector = TCPConnector(limit=20, ttl_dns_cache=300, keepalive_timeout=30)
-    async with ClientSession(connector=connector) as session:
-        telegram = Telegram(session, config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_CHAT_ID)
-        if config.SEND_STARTUP_MESSAGE:
-            try:
-                await telegram.startup()
-            except Exception:
-                log.exception("Could not send startup message")
-
-        collector = Collector(
-            session=session,
-            store=store,
-            telegram=telegram,
-            feeds=FEEDS,
-            interval=config.POLL_INTERVAL_SECONDS,
-            timeout=config.REQUEST_TIMEOUT_SECONDS,
-            min_level=config.MIN_ALERT_LEVEL,
-            bootstrap_silent=config.BOOTSTRAP_SILENT,
-        )
-
-        async def health(_request):
-            return web.json_response({
-                "status": "ok",
-                "service": "market-radar",
-                "poll_interval_seconds": config.POLL_INTERVAL_SECONDS,
-                "sources": collector.source_health,
-            })
-
-        app = web.Application()
-        app.router.add_get("/health", health)
-        runner = web.AppRunner(app)
-        await runner.setup()
-        site = web.TCPSite(runner, config.HOST, config.PORT)
-        await site.start()
-        log.info("Health endpoint listening on %s:%s/health", config.HOST, config.PORT)
-
-        try:
-            await collector.run_forever()
-        finally:
-            await runner.cleanup()
-            store.close()
-
-if __name__ == "__main__":
-    asyncio.run(run())
+ store=Store(config.DATABASE_PATH);hub=EventHub()
+ connector=TCPConnector(limit=30,ttl_dns_cache=300,keepalive_timeout=30)
+ async with ClientSession(connector=connector) as session:
+  telegram=Telegram(session,config.TELEGRAM_BOT_TOKEN,config.TELEGRAM_CHAT_ID)
+  if config.TELEGRAM_BOT_TOKEN and config.TELEGRAM_CHAT_ID and config.SEND_STARTUP_MESSAGE:
+   try:await telegram.startup()
+   except Exception:log.exception("Telegram startup notification failed")
+  collector=Collector(session,store,telegram,FEEDS,config.POLL_INTERVAL_SECONDS,config.REQUEST_TIMEOUT_SECONDS,config.MIN_ALERT_LEVEL,config.BOOTSTRAP_SILENT,hub)
+  xintel=XIntel(session,store,hub)
+  app=build_app(hub,store,collector,xintel);web_runner=web.AppRunner(app);await web_runner.setup()
+  site=web.TCPSite(web_runner,config.HOST,config.PORT);await site.start()
+  log.info("Market Radar API/SSE listening on %s:%s",config.HOST,config.PORT)
+  tasks=[asyncio.create_task(collector.run_forever()),asyncio.create_task(xintel.run()),asyncio.create_task(bls_calendar(session,hub)),asyncio.create_task(liquidation_stream(session,hub))]
+  try:await asyncio.gather(*tasks)
+  finally:
+   for task in tasks:task.cancel()
+   await asyncio.gather(*tasks,return_exceptions=True);await web_runner.cleanup();store.close()
+if __name__=="__main__":asyncio.run(run())
