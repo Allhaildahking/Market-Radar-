@@ -32,6 +32,6 @@ class LatencyMetrics:
                 "p95_ms": round(values[min(len(values)-1, int(len(values)*.95))], 3),
                 "max_ms": round(values[-1] if len(values)==1 else max(values), 3),
             }
-        return {"stages": result, "target_ms": 1000, "scope": "internal processing only"}
+        return {"stages": result, "target_ms": 1000, "scope": "server-side measurements; excludes upstream publication and browser acknowledgement"}
 
 metrics = LatencyMetrics()
