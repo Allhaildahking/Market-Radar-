@@ -1,14 +1,18 @@
 import asyncio
 import hashlib
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from html import unescape
 
 import aiohttp
 import feedparser
 
 from .classifier import classify, LEVELS
+from .intelligence import source_event
+from .latency import metrics
 from .telegram import format_alert
 
 log = logging.getLogger("market_radar")
@@ -17,23 +21,18 @@ def iso_from_entry(entry):
     parsed = entry.get("published_parsed") or entry.get("updated_parsed")
     if parsed:
         import calendar
-        stamp = calendar.timegm(parsed)
-        return datetime.fromtimestamp(stamp, timezone.utc)
+        return datetime.fromtimestamp(calendar.timegm(parsed), timezone.utc)
     raw = entry.get("published") or entry.get("updated")
     if raw:
         try:
-            dt = parsedate_to_datetime(raw)
-            return dt.astimezone(timezone.utc)
+            return parsedate_to_datetime(raw).astimezone(timezone.utc)
         except Exception:
             pass
     return None
 
 def clean_text(value: str, limit=500) -> str:
-    import re
-    from html import unescape
     value = re.sub(r"<[^>]+>", " ", value or "")
-    value = unescape(value)
-    return re.sub(r"\\s+", " ", value).strip()[:limit]
+    return re.sub(r"\s+", " ", unescape(value)).strip()[:limit]
 
 def normalize(source: str, entry: dict) -> dict | None:
     title = clean_text(entry.get("title", ""), 350)
@@ -47,52 +46,41 @@ def normalize(source: str, entry: dict) -> dict | None:
     item_id = hashlib.sha256(f"{source}|{identity}".encode()).hexdigest()
     result = classify(title, summary)
     now = datetime.now(timezone.utc)
-    delay = None
-    if published_dt:
-        seconds = max(0, (now - published_dt).total_seconds())
-        delay = f"{seconds:.1f}s"
+    delay = max(0, (now - published_dt).total_seconds()) if published_dt else None
     return {
         "id": item_id, "source": source, "title": title, "summary": summary,
         "link": link, "published": published, "detected": now.isoformat(),
-        "delay": delay, "level": result.level, "score": result.score, "assets": result.assets,
+        "delay": f"{delay:.1f}s" if delay is not None else None,
+        "level": result.level, "score": result.score, "assets": result.assets,
         "reason": result.reason,
     }
 
 class Collector:
     def __init__(self, session, store, telegram, feeds, interval, timeout,
                  min_level="MEDIUM", bootstrap_silent=True, hub=None):
-        self.session = session
-        self.store = store
-        self.telegram = telegram
-        self.feeds = feeds
-        self.interval = interval
+        self.session, self.store, self.telegram = session, store, telegram
+        self.feeds, self.interval = feeds, interval
         self.timeout = aiohttp.ClientTimeout(total=timeout)
         self.min_level = LEVELS.get(min_level, 2)
-        self.bootstrap_silent = bootstrap_silent
-        self.hub = hub
-        self.bootstrapped = set()
-        self.source_health = {}
+        self.bootstrap_silent, self.hub = bootstrap_silent, hub
+        self.bootstrapped, self.source_health = set(), {}
 
     async def poll_one(self, feed):
         name, url = feed["name"], feed["url"]
         headers = self.store.source_headers(name)
-        headers["User-Agent"] = "MarketRadar/0.1 (RSS reader)"
+        headers["User-Agent"] = "MarketRadar/1.0 (RSS reader)"
         started = time.perf_counter()
         try:
             async with self.session.get(url, headers=headers, timeout=self.timeout) as response:
                 if response.status == 304:
                     self.store.update_source(name, success=True)
-                    self.source_health[name] = {"status": "ok", "last_ms": round((time.perf_counter()-started)*1000)}
+                    self.source_health[name] = {"status": "ok", "last_ms": round((time.perf_counter()-started)*1000, 2), "not_modified": True}
                     return
                 response.raise_for_status()
                 body = await response.read()
                 parsed = feedparser.parse(body)
-                self.store.update_source(
-                    name,
-                    etag=response.headers.get("ETag"),
-                    modified=response.headers.get("Last-Modified"),
-                    success=True,
-                )
+                self.store.update_source(name, etag=response.headers.get("ETag"),
+                                         modified=response.headers.get("Last-Modified"), success=True)
             entries = parsed.entries
             if name not in self.bootstrapped and self.bootstrap_silent:
                 for entry in entries:
@@ -107,17 +95,17 @@ class Collector:
                     item = normalize(name, entry)
                     if not item or self.store.has_seen(item["id"]):
                         continue
-                    self.store.save_item(item)
                     item["category"] = "Crypto" if "CRYPTO" in item["assets"] else "Finance"
+                    item["feed_category"] = feed.get("category", "publisher")
+                    event = source_event(item, feed.get("category", "publisher"))
+                    self.store.save_item(event)
                     if self.hub:
-                        await self.hub.publish("news", item)
-                    if LEVELS[item["level"]] >= self.min_level:
-                        await self.telegram.send(format_alert(item))
-            self.source_health[name] = {
-                "status": "ok",
-                "last_ms": round((time.perf_counter()-started)*1000),
-                "entries": len(entries),
-            }
+                        await self.hub.publish("news", event)
+                    if LEVELS[event["level"]] >= self.min_level:
+                        await self.telegram.send(format_alert(event))
+            elapsed = (time.perf_counter() - started) * 1000
+            metrics.record("rss_fetch_parse_publish", elapsed)
+            self.source_health[name] = {"status": "ok", "last_ms": round(elapsed, 2), "entries": len(entries)}
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -130,5 +118,4 @@ class Collector:
         while True:
             started = time.perf_counter()
             await asyncio.gather(*(self.poll_one(feed) for feed in self.feeds))
-            elapsed = time.perf_counter() - started
-            await asyncio.sleep(max(0.5, self.interval - elapsed))
+            await asyncio.sleep(max(0.5, self.interval - (time.perf_counter() - started)))
