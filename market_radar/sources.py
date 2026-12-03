@@ -7,11 +7,6 @@ FEEDS = [
         "category": "central_bank",
     },
     {
-        "name": "US Treasury",
-        "url": "https://home.treasury.gov/news/press-releases/rss",
-        "category": "government",
-    },
-    {
         "name": "US SEC",
         "url": "https://www.sec.gov/news/pressreleases.rss",
         "category": "regulator",
