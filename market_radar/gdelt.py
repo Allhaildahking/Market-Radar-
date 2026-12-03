@@ -68,6 +68,7 @@ class GDELTDiscovery:
         static_index = 0
         while True:
             try:
+                self.wakeup.clear()
                 try:
                     task = self.pending.get_nowait()
                     await self._search(task["query"], targeted=True)
@@ -75,7 +76,7 @@ class GDELTDiscovery:
                     await asyncio.sleep(1)
                     continue
                 except asyncio.QueueEmpty:
-                    self.wakeup.clear()
+                    pass
                 try:
                     await asyncio.wait_for(self.wakeup.wait(), timeout=self.interval)
                     continue
