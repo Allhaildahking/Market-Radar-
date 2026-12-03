@@ -11,7 +11,7 @@ The first principle is **source-first publication**: once a monitored source pub
 - `/api/latency`: internal processing measurements
 - `/health`: process, source, stream and latency diagnostics
 
-The browser receives news, calendar and liquidation event types over the same stream. The stream uses bounded per-client queues and drops the oldest queued packet on overflow rather than blocking ingestion.
+The browser receives news, calendar and liquidation event types over the same stream. The stream uses bounded per-client queues and drops the oldest queued packet on overflow rather than blocking ingestion. SSE heartbeat frames carry a server-emission timestamp; the terminal displays event-to-browser receipt time in milliseconds. This measures delivery after the backend emits an event, not the time between the original X/news post and our collector receiving it.
 
 ## X intelligence without a paid X API
 
