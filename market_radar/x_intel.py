@@ -66,7 +66,7 @@ class XIntel:
 
     def status(self):
         return {
-            "enabled": self.enabled,
+            "enabled": self.enabled,\n            "state": "connected" if self.enabled and self.last_success else "error" if self.enabled and self.last_error else "not_configured" if not self.template else "watchlist_missing" if not self.handles else "connecting",\n            "bridge_configured": bool(self.template),\n            "watchlist_configured": bool(self.handles),\n            "configuration_message": ("Connected to configured RSS bridge." if self.enabled and self.last_success else "Bridge configured; waiting for first successful poll." if self.enabled and not self.last_error else "RSS bridge URL is missing. X does not provide a public unauthenticated timeline feed; configure a permitted bridge to ingest posts." if not self.template else "X watchlist is empty. Add account handles to X_WATCHLIST."),
             "handles": self.handles if self.enabled else [],
             "configured_official_handles": sorted(self.official_handles),
             "interval_seconds": self.interval,
