@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { Activity, ArrowDownRight, ArrowUpRight, Bell, Bookmark, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Copy, ExternalLink, Filter, Globe2, LayoutGrid, Menu, Moon, MoreHorizontal, Plus, Radio, Search, Settings, Share2, Shield, SlidersHorizontal, Star, Sun, X, Zap } from "lucide-react";
 
 type Story = { id:number; time:string; source:string; category:string; score:number; headline:string; summary:string; tickers:string[]; breaking?:boolean; grouped?:number; };
@@ -31,7 +32,7 @@ export default function Home(){
  return <main className={theme==="light"?"app light":"app"}>
   <aside className="sidebar">
    <div className="brand"><div className="brand-mark"><Activity size={19}/></div><div><b>MARKET<span>RADAR</span></b><small>FINANCIAL INTELLIGENCE</small></div></div>
-   <div className="nav-scroll">{nav.map(group=><section className="nav-group" key={group.group}><div className="nav-label">{group.group}</div>{group.items.map(([label,href,glyph])=><button key={label} className={label==="News Terminal"?"nav-item active":"nav-item"} onClick={()=>{if(label!=="News Terminal")setSelected({id:90,time:"—",source:"MODULE",category:"Terminal",score:0,headline:label,summary:"This module is part of the Market Radar product architecture. Its dedicated data view is scheduled for the next build milestone.",tickers:[]});}}><span className="nav-glyph">{glyph}</span>{label}{label==="News Terminal"&&<i/>}</button>)}</section>)}</div>
+   <div className="nav-scroll">{nav.map(group=><section className="nav-group" key={group.group}><div className="nav-label">{group.group}</div>{group.items.map(([label,href,glyph])=><Link key={label} href={href} className={label==="News Terminal"?"nav-item active":"nav-item"}><span className="nav-glyph">{glyph}</span>{label}{label==="News Terminal"&&<i/>}</Link>)}</section>)}</div>
    <div className="sidebar-bottom"><button className="pro-card"><span className="pro-star"><Star size={15} fill="currentColor"/></span><span><b>Market Radar Pro</b><small>Unlock real-time intelligence</small></span><ChevronRight/></button><button className="nav-item"><Settings size={16}/> Settings</button><div className="legal">Privacy　·　Terms　·　Disclaimer<br/>Contact　·　© 2026 Market Radar</div></div>
   </aside>
   <section className="workspace">
