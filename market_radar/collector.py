@@ -78,24 +78,51 @@ class Collector:
         self.min_level = LEVELS.get(min_level, 2)
         self.bootstrap_silent, self.hub = bootstrap_silent, hub
         self.bootstrapped, self.source_health = set(), {}
+        self.retry_until, self.retry_delay = {}, {}
 
     async def poll_one(self, feed):
         name, url = feed["name"], feed["url"]
+        remaining = self.retry_until.get(name, 0) - time.monotonic()
+        if remaining > 0:
+            prior = self.source_health.get(name, {})
+            self.source_health[name] = {**prior, "status": "cooldown",
+                                        "cooldown_seconds": round(remaining)}
+            return
         headers = self.store.source_headers(name)
-        headers["User-Agent"] = "MarketRadar/1.0 (RSS reader)"
+        headers["User-Agent"] = "MarketRadar/1.0 (public RSS reader; contact configured by operator)"
         started = time.perf_counter()
         try:
             async with self.session.get(url, headers=headers, timeout=self.timeout) as response:
                 if response.status == 304:
+                    self.retry_until.pop(name, None)
+                    self.retry_delay.pop(name, None)
                     self.store.update_source(name, success=True)
-                    self.source_health[name] = {"status": "ok", "last_ms": round((time.perf_counter()-started)*1000, 2), "not_modified": True}
+                    self.source_health[name] = {"status": "ok", "last_success": datetime.now(timezone.utc).isoformat(),
+                                                "last_ms": round((time.perf_counter()-started)*1000, 2), "not_modified": True}
+                    return
+                if response.status in {429, 503, 502, 504}:
+                    try:
+                        delay = int(response.headers.get("Retry-After", "60"))
+                    except ValueError:
+                        delay = 60
+                    delay = max(30, min(900, delay))
+                    self.retry_until[name] = time.monotonic() + delay
+                    self.retry_delay[name] = delay
+                    self.source_health[name] = {"status": "rate_limited" if response.status == 429 else "degraded",
+                                                "http_status": response.status, "cooldown_seconds": delay,
+                                                "last_error": f"HTTP {response.status}; retrying after cooldown"}
+                    self.store.update_source(name, error=f"HTTP {response.status}; retry in {delay}s")
                     return
                 response.raise_for_status()
                 body = await response.read()
                 parsed = feedparser.parse(body)
+                if parsed.bozo and not parsed.entries:
+                    raise ValueError("Feed returned invalid XML with no usable entries")
                 self.store.update_source(name, etag=response.headers.get("ETag"),
                                          modified=response.headers.get("Last-Modified"), success=True)
             entries = parsed.entries
+            self.retry_until.pop(name, None)
+            self.retry_delay.pop(name, None)
             if name not in self.bootstrapped and self.bootstrap_silent:
                 visible = 0
                 archived = 0
@@ -106,7 +133,7 @@ class Collector:
                     # On startup, publish recent headlines to the live terminal without
                     # sending alert notifications. Older/undated items remain archived.
                     if published_is_fresh(item.get("published")):
-                        item["category"] = "Crypto" if "CRYPTO" in item["assets"] else "Finance"
+                        item["category"] = "Crypto" if "CRYPTO" in item["assets"] else ("News" if feed.get("category") == "world_news" else "Finance")
                         item["feed_category"] = feed.get("category", "publisher")
                         item["bootstrap_snapshot"] = True
                         event = source_event(item, feed.get("category", "publisher"))
@@ -145,13 +172,18 @@ class Collector:
                         await self.telegram.send(format_alert(event))
             elapsed = (time.perf_counter() - started) * 1000
             metrics.record("rss_fetch_parse_publish", elapsed)
-            self.source_health[name] = {"status": "ok", "last_ms": round(elapsed, 2), "entries": len(entries)}
+            self.source_health[name] = {"status": "ok", "last_success": datetime.now(timezone.utc).isoformat(), "last_ms": round(elapsed, 2), "entries": len(entries), "published_or_seeded": sum(1 for entry in entries if normalize(name, entry) is not None)}
         except asyncio.CancelledError:
             raise
         except Exception as exc:
             log.warning("Feed %s failed: %s", name, exc)
+            delay = min(900, max(30, self.retry_delay.get(name, 15) * 2))
+            self.retry_delay[name] = delay
+            self.retry_until[name] = time.monotonic() + delay
             self.store.update_source(name, error=str(exc)[:250])
-            self.source_health[name] = {"status": "error", "error": str(exc)[:180]}
+            self.source_health[name] = {"status": "error", "last_error": str(exc)[:180],
+                                        "cooldown_seconds": delay,
+                                        "last_success": self.source_health.get(name, {}).get("last_success")}
 
     async def run_forever(self):
         log.info("Starting %d feeds; interval=%ss", len(self.feeds), self.interval)
