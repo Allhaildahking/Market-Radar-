@@ -9,7 +9,7 @@ from .telegram import Telegram
 from .stream import EventHub
 from .x_intel import XIntel
 from .calendar import economic_calendar
-from .liquidations import liquidation_stream
+from .liquidations import liquidation_stream, bybit_liquidation_stream
 from .market_data import market_ticker_stream
 from .gdelt import GDELTDiscovery
 from .api import build_app
@@ -50,6 +50,7 @@ async def run():
             asyncio.create_task(scraper.run(), name="official-public-scraper"),
             asyncio.create_task(economic_calendar(session, hub), name="economic-calendar"),
             asyncio.create_task(liquidation_stream(session, hub), name="binance-liquidations"),
+            asyncio.create_task(bybit_liquidation_stream(session, hub), name="bybit-liquidations"),
             asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
         ]
         try:
