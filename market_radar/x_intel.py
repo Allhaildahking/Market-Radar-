@@ -13,8 +13,9 @@ from .latency import metrics
 log = logging.getLogger("market_radar.x")
 
 class XIntel:
-    def __init__(self, session, store, hub):
+    def __init__(self, session, store, hub, discovery=None):
         self.session, self.store, self.hub = session, store, hub
+        self.discovery = discovery
         self.template = os.getenv("X_RSS_BRIDGE_URL", "").strip()
         self.handles = [x.strip().lstrip("@") for x in os.getenv("X_WATCHLIST", "").split(",") if x.strip()]
         self.official_handles = {x.strip().lstrip("@").lower() for x in os.getenv("X_OFFICIAL_HANDLES", "").split(",") if x.strip()}
@@ -51,6 +52,8 @@ class XIntel:
                             event["level"] = "HIGH"
                             event["reason"] = "Configured official primary-source account"
                         await publish_source_event(event, self.store, self.hub)
+                        if self.discovery:
+                            self.discovery.enqueue(event)
                         self.published += 1
                     self.last_success = datetime.now(timezone.utc).isoformat()
                     self.last_error = None
