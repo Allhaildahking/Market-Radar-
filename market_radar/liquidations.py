@@ -54,3 +54,53 @@ async def liquidation_stream(session, hub):
             log.warning("Binance stream disconnected: %s", exc)
         await asyncio.sleep(delay)
         delay = min(delay * 2, 60)
+
+
+BYBIT_URL = "wss://stream.bybit.com/v5/public/linear"
+BYBIT_SYMBOLS = ("BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT", "BNBUSDT",
+                 "DOGEUSDT", "ADAUSDT", "LINKUSDT", "LTCUSDT", "BCHUSDT",
+                 "AVAXUSDT", "SUIUSDT")
+
+
+async def bybit_liquidation_stream(session, hub):
+    """Supplement Binance with Bybit's public all-liquidation feed."""
+    delay = 1
+    topics = [f"allLiquidation.{symbol}" for symbol in BYBIT_SYMBOLS]
+    while True:
+        try:
+            async with session.ws_connect(BYBIT_URL, heartbeat=25, autoping=True,
+                                          receive_timeout=60) as ws:
+                await ws.send_json({"op": "subscribe", "args": topics})
+                log.info("Connected to Bybit liquidation stream (%s symbols)", len(topics))
+                delay = 1
+                async for msg in ws:
+                    if msg.type == 1:
+                        try:
+                            payload = json.loads(msg.data)
+                            if not str(payload.get("topic", "")).startswith("allLiquidation."):
+                                continue
+                            for order in payload.get("data", []):
+                                symbol = str(order.get("s") or "")
+                                qty = float(order.get("v") or 0)
+                                price = float(order.get("p") or 0)
+                                stamp = int(order.get("T") or payload.get("ts") or time.time() * 1000)
+                                if not symbol or qty <= 0 or price <= 0:
+                                    continue
+                                side = "LONG LIQUIDATED" if order.get("S") == "Buy" else "SHORT LIQUIDATED"
+                                await hub.publish("liquidation", {
+                                    "id": f"bybit:{symbol}:{stamp}:{order.get('S')}:{qty}",
+                                    "exchange": "BYBIT", "symbol": symbol, "side": side,
+                                    "price": price, "quantity": qty,
+                                    "notional_usd": round(price * qty, 2),
+                                    "timestamp": stamp,
+                                })
+                        except (TypeError, ValueError, json.JSONDecodeError):
+                            log.exception("Invalid Bybit liquidation payload")
+                    elif msg.type in (2, 3):
+                        break
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("Bybit liquidation stream disconnected: %s", exc)
+        await asyncio.sleep(delay)
+        delay = min(delay * 2, 60)
