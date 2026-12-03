@@ -27,7 +27,7 @@ async def cors_middleware(request, handler):
         response.headers["Access-Control-Max-Age"] = "600"
     return response
 
-def build_app(hub, store, collector, xintel, gdelt=None):
+def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     app = web.Application(middlewares=[cors_middleware], client_max_size=256 * 1024)
 
     async def health(_):
@@ -35,6 +35,7 @@ def build_app(hub, store, collector, xintel, gdelt=None):
             "status": "ok", "service": "market-radar",
             "stream": hub.status(), "x_intel": xintel.status(),
             "gdelt": gdelt.status() if gdelt else {"enabled": False},
+            "public_scraper": scraper.status() if scraper else {"enabled": False},
             "sources": collector.source_health, "latency": metrics.snapshot(),
         })
 
@@ -52,6 +53,7 @@ def build_app(hub, store, collector, xintel, gdelt=None):
         return web.json_response({
             "rss": collector.source_health, "x": xintel.status(),
             "gdelt": gdelt.status() if gdelt else {"enabled": False},
+            "public_scraper": scraper.status() if scraper else {"enabled": False},
         })
 
     async def latency(_):
