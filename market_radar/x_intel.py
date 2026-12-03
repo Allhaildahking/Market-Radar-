@@ -19,6 +19,30 @@ from .classifier import is_market_relevant
 log = logging.getLogger("market_radar.x")
 
 
+def rewrite_x_headline(title, summary=""):
+    """Turn noisy X alert wording into a concise, attributed market headline."""
+    raw = re.sub(r"https?://\\S+", "", (title or "")).strip()
+    raw = re.sub(r"^[\\W_]*(?:just in|breaking|alert)\\s*[:：-]?\\s*", "", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"[\\U0001F000-\\U0001FAFF\\u2600-\\u27BF]", " ", raw)
+    raw = re.sub(r"\\s+", " ", raw).strip(" .,:;|-")
+    # Common on-chain transfer alert: rewrite the event, not the social post.
+    transfer = re.search(
+        r"(?P<amount>[\\d,.]+)\\s*\\$?(?P<asset>BTC|ETH|SOL|XRP|USDT|USDC)\\b"
+        r".{0,100}?\\((?P<usd>[$]?[\\d,.]+\\s*(?:USD)?)\\)"
+        r".{0,100}?transferred?\\s+from\\s+(?P<source>.+?)\\s+to\\s+(?P<dest>[^.]+)",
+        raw, re.IGNORECASE,
+    )
+    if transfer:
+        amount = transfer.group("amount").replace(",", "")
+        usd = transfer.group("usd").replace("USD", "").strip()
+        usd = usd if usd.startswith("$") else "$" + usd
+        source = re.sub(r"\\s+", " ", transfer.group("source")).strip()
+        dest = re.sub(r"\\s+", " ", transfer.group("dest")).strip()
+        return f"{source.capitalize()} transfers {amount} {transfer.group('asset').upper()} worth {usd} to {dest}"
+    # Strip social-post decoration and links even when no safe rewrite template matches.
+    return raw[:220] if raw else (summary or "Market update")[:220]
+
+
 def _original_x_url(value):
     """Convert known Nitter mirror links to the corresponding X URL."""
     parts = urlsplit((value or "").strip())
@@ -77,6 +101,8 @@ class XIntel:
                         if self.store.has_seen(item["id"]):
                             continue
                         item["link"] = _original_x_url(item.get("link"))
+                        item["original_x_text"] = item.get("title", "")
+                        item["title"] = rewrite_x_headline(item.get("title", ""), item.get("summary", ""))
                         item.update({
                             "category": "Social",
                             "platform": "x",
