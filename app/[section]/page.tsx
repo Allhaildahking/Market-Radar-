@@ -1,0 +1,129 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { Activity, ArrowLeft, ChevronRight, Menu, Settings, X, ExternalLink } from "lucide-react";
+
+type Section = "economic-calendar" | "releases" | "liquidations" | "bitcoin-halving" | "us-debt";
+const nav = [
+  { group: "TERMINAL", items: [["News Terminal", "/"], ["Economic Calendar", "/economic-calendar"], ["Live Releases", "/releases"]] },
+  { group: "DATA", items: [["Crypto Liquidations", "/liquidations"]] },
+  { group: "TRACKERS", items: [["Bitcoin Halving", "/bitcoin-halving"], ["US Debt", "/us-debt"]] },
+] as const;
+const titles: Record<Section, string> = {
+  "economic-calendar": "Economic Calendar", releases: "Live Releases",
+  liquidations: "Crypto Liquidations", "bitcoin-halving": "Bitcoin Halving", "us-debt": "US Debt",
+};
+const descriptions: Record<Section, string> = {
+  "economic-calendar": "Scheduled macroeconomic events from the New York Fed calendar. Scheduled events are not reported as released results.",
+  releases: "Fresh headlines from official institutions and regulators. This feed does not invent actual, forecast or previous values.",
+  liquidations: "Forced-order snapshots from Binance USD-M. This is one exchange's stream, not a market-wide liquidation total.",
+  "bitcoin-halving": "Bitcoin issuance schedule and current chain height, sourced from the public mempool.space API.",
+  "us-debt": "Daily Treasury debt-to-the-penny data from the U.S. Treasury Fiscal Data service.",
+};
+const API = process.env.NEXT_PUBLIC_MARKET_RADAR_API_URL || "";
+const fmtUsd = (v: unknown) => typeof v === "number" ? "$" + v.toLocaleString("en-US", { maximumFractionDigits: 0 }) : "—";
+const date = (v: string) => new Date(v).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+export default function DataSection({ params }: { params: { section: string } }) {
+  const section = params.section as Section;
+  const valid = Object.prototype.hasOwnProperty.call(titles, section);
+  const [menu, setMenu] = useState(false);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [events, setEvents] = useState<any[]>([]);
+  const [stories, setStories] = useState<any[]>([]);
+  const [tape, setTape] = useState<any[]>([]);
+  const [summary, setSummary] = useState<any>(null);
+  const [prices, setPrices] = useState<Record<string, any>>({});
+  const [height, setHeight] = useState<number | null>(null);
+  const [debt, setDebt] = useState<any>(null);
+  const [debtError, setDebtError] = useState("");
+  const [chainError, setChainError] = useState("");
+  const [connection, setConnection] = useState("CONNECTING");
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("market-radar-theme");
+    if (saved === "light" || saved === "dark") setTheme(saved);
+  }, []);
+  const changeTheme = () => setTheme(current => {
+    const next = current === "dark" ? "light" : "dark";
+    window.localStorage.setItem("market-radar-theme", next);
+    return next;
+  });
+
+  useEffect(() => {
+    if (!valid) return;
+    let alive = true;
+    if (API) {
+      if (section === "economic-calendar") {
+        fetch(API + "/api/calendar", { cache: "no-store" }).then(r => r.json()).then(d => { if (alive && Array.isArray(d.events)) setEvents(d.events); }).catch(() => {});
+      }
+      if (section === "releases") {
+        const load = () => fetch(API + "/api/news?limit=200", { cache: "no-store" }).then(r => r.json()).then(d => {
+          if (alive && Array.isArray(d.items)) setStories(d.items.filter((x: any) => /federal reserve|sec|cftc|treasury|european central bank|new york fed/i.test(String(x.source || ""))));
+        }).catch(() => {});
+        load();
+      }
+      const es = new EventSource(API + "/api/stream");
+      es.onopen = () => { if (alive) setConnection("CONNECTED"); };
+      es.onerror = () => { if (alive) setConnection("RECONNECTING"); };
+      es.addEventListener("calendar", (e: any) => { try { const x = JSON.parse(e.data); if (alive) setEvents(v => [x, ...v.filter(y => y.id !== x.id)]); } catch {} });
+      es.addEventListener("news", (e: any) => { try { const x = JSON.parse(e.data); if (alive && /federal reserve|sec|cftc|treasury|european central bank|new york fed/i.test(String(x.source || ""))) setStories(v => [x, ...v.filter(y => y.id !== x.id)].slice(0, 200)); } catch {} });
+      es.addEventListener("liquidation", (e: any) => { try { const x = JSON.parse(e.data); if (alive) setTape(v => [x, ...v.filter(y => y.id !== x.id)].slice(0, 100)); } catch {} });
+      es.addEventListener("liquidation_summary", (e: any) => { try { if (alive) setSummary(JSON.parse(e.data)); } catch {} });
+      es.addEventListener("ticker", (e: any) => { try { const x = JSON.parse(e.data); if (alive) setPrices(v => ({ ...v, [x.symbol]: x })); } catch {} });
+      return () => { alive = false; es.close(); };
+    }
+    setConnection("API NOT CONFIGURED");
+    return () => { alive = false; };
+  }, [section, valid]);
+
+  useEffect(() => {
+    if (section === "bitcoin-halving") {
+      fetch("https://mempool.space/api/blocks/tip/height", { cache: "no-store" })
+        .then(r => { if (!r.ok) throw new Error("Chain data unavailable"); return r.text(); })
+        .then(v => { const n = Number(v); if (!Number.isFinite(n)) throw new Error("Invalid block height"); setHeight(n); })
+        .catch(e => setChainError(e.message || "Could not load chain height"));
+    }
+    if (section === "us-debt") {
+      const url = "https://api.fiscaldata.treasury.gov/services/api/fiscal_service/v2/accounting/od/debt_to_penny?sort=-record_date&page%5Bsize%5D=1&fields=record_date,tot_pub_debt_out_amt,debt_held_public_amt,intragov_hold_amt";
+      fetch(url, { cache: "no-store" }).then(r => { if (!r.ok) throw new Error("Treasury data unavailable"); return r.json(); })
+        .then(d => { if (!d.data?.[0]) throw new Error("No current Treasury record returned"); setDebt(d.data[0]); })
+        .catch(e => setDebtError(e.message || "Could not load Treasury data"));
+    }
+  }, [section]);
+
+  const upcoming = useMemo(() => events.filter(e => e.starts_at && Date.parse(e.starts_at) >= Date.now()).sort((a,b) => Date.parse(a.starts_at)-Date.parse(b.starts_at)), [events]);
+  const halving = 210000;
+  const nextHeight = height === null ? null : (Math.floor(height / halving) + 1) * halving;
+  const remaining = nextHeight === null ? null : Math.max(0, nextHeight - height);
+  const estimatedDays = remaining === null ? null : Math.round(remaining * 10 / 60 / 24);
+  const isLight = theme === "light";
+
+  if (!valid) return <main className={"section-app" + (isLight ? " light" : "")}><div className="section-empty"><h1>Page not found</h1><Link href="/">Return to News Terminal</Link></div></main>;
+
+  return <main className={"section-app" + (isLight ? " light" : "")}>
+    <aside className="section-sidebar">
+      <Link href="/" className="section-brand"><span><Activity size={18}/></span><b>MARKET<span>RADAR</span><small>FINANCIAL INTELLIGENCE</small></b></Link>
+      <nav>{nav.map(group => <section key={group.group}><small>{group.group}</small>{group.items.map(([label, href]) => <Link key={href} href={href} className={href === "/" + section ? "active" : ""}>{label}{href === "/" + section && <i/>}</Link>)}</section>)}</nav>
+      <div className="section-sidebar-bottom"><button onClick={changeTheme}><Settings size={15}/> Appearance <span>{theme === "dark" ? "Dark" : "Light"}</span><ChevronRight size={14}/></button><small>Public sources · Source-attributed data</small></div>
+    </aside>
+    {menu && <div className="section-mobile-backdrop" onClick={() => setMenu(false)}><aside onClick={e => e.stopPropagation()}><div className="section-mobile-head"><b>MARKET RADAR</b><button onClick={() => setMenu(false)}><X size={18}/></button></div>{nav.map(group => <section key={group.group}><small>{group.group}</small>{group.items.map(([label, href]) => <Link key={href} href={href} onClick={() => setMenu(false)}>{label}</Link>)}</section>)}<button className="section-mobile-theme" onClick={changeTheme}><Settings size={15}/> Appearance · {theme}</button></aside></div>}
+    <section className="section-workspace">
+      <header className="section-topbar"><button className="section-menu-btn" onClick={() => setMenu(true)}><Menu size={18}/></button><div><Link href="/">TERMINAL</Link><span> / </span>{titles[section]}</div><span className="section-connection">{connection}</span></header>
+      <div className="section-content"><Link href="/" className="section-back"><ArrowLeft size={14}/> Back to News Terminal</Link>
+        <div className="section-heading"><div><small>MARKET INTELLIGENCE / DATA DESK</small><h1>{titles[section]}</h1><p>{descriptions[section]}</p></div><span className="section-live-state">{connection}</span></div>
+
+        {section === "economic-calendar" && <section className="data-panel"><div className="data-panel-head"><div><small>OFFICIAL SCHEDULE</small><h2>{upcoming.length} upcoming events</h2></div><span>New York Fed · schedule only</span></div>{upcoming.length ? upcoming.map(e => <article className="data-row" key={e.id}><div className="data-row-time">{date(e.starts_at)}</div><div><b>{e.title}</b><small>{e.country || "US"} · {e.source} · {e.timezone || "Source timezone"}</small><p>Actual: — <span>Forecast: —</span> <span>Previous: —</span></p><a href={e.source_url} target="_blank" rel="noreferrer">Official calendar <ExternalLink size={12}/></a></div><em className={"impact-" + String(e.impact || "low").toLowerCase()}>{e.impact || "LOW"}</em></article>) : <div className="data-empty">No verified upcoming events returned by the calendar source. No sample events are shown.</div>}<p className="data-footnote">The current backend ingests the New York Fed schedule. It does not yet ingest actual, forecast or previous values.</p></section>}
+
+        {section === "releases" && <section className="data-panel"><div className="data-panel-head"><div><small>OFFICIAL INSTITUTION HEADLINES</small><h2>{stories.length} recent source items</h2></div><span>Live news stream · filtered</span></div>{stories.length ? stories.map(s => <article className="data-row" key={s.id}><div className="data-row-time">{s.published ? date(s.published) : s.detected ? date(s.detected) : "Time not supplied"}</div><div><b>{s.title}</b><small>{s.source} · {s.publication_status || "Publisher headline"}</small><p>{s.summary || "No summary was supplied by the publisher."}</p><a href={s.source_url || s.link} target="_blank" rel="noreferrer">Open source <ExternalLink size={12}/></a></div></article>) : <div className="data-empty">No recent official-source headlines are currently available in the live news window.</div>}<p className="data-footnote">This is an official-source headline stream, not a structured macro release-values feed.</p></section>}
+
+        {section === "liquidations" && <><div className="data-metric-grid"><div className="data-metric"><small>30-MIN TOTAL · BINANCE USD-M</small><b>{summary ? fmtUsd(summary.total_usd) : "Waiting for stream…"}</b></div><div className="data-metric"><small>LONGS LIQUIDATED</small><b>{summary ? fmtUsd(summary.long_usd) : "—"}</b></div><div className="data-metric"><small>SHORTS LIQUIDATED</small><b>{summary ? fmtUsd(summary.short_usd) : "—"}</b></div></div><section className="data-panel"><div className="data-panel-head"><div><small>FORCED-ORDER TAPE</small><h2>{tape.length} recent snapshots</h2></div><span>Exchange: Binance USD-M</span></div>{tape.length ? tape.map(x => <article className="data-row" key={x.id}><div className="data-row-time">{x.timestamp ? new Date(x.timestamp).toLocaleTimeString() : "—"}</div><div><b>{x.symbol} · {x.side}</b><small>{x.exchange} · Price {x.price} · Qty {x.quantity}</small></div><strong>{fmtUsd(x.notional_usd)}</strong></article>) : <div className="data-empty">Waiting for Binance USD-M forced-order snapshots. A quiet tape is not a zero-liquidation claim.</div>}<p className="data-footnote">Binance's force-order stream publishes snapshots, not every liquidation event. Totals reflect only observed snapshots in this process's rolling window and are not exchange-wide totals.</p></section><section className="data-panel"><div className="data-panel-head"><div><small>LIVE SPOT PRICES</small><h2>Market watch</h2></div><span>Binance spot</span></div><div className="data-price-grid">{["BTCUSDT","ETHUSDT","SOLUSDT","BNBUSDT","XRPUSDT"].map(s => <div key={s}><small>{s.replace("USDT","")}</small><b>{prices[s] ? fmtUsd(Number(prices[s].price)) : "Connecting…"}</b><em>{prices[s] ? Number(prices[s].change_pct).toFixed(2) + "%" : "—"}</em></div>)}</div></section></>}
+
+        {section === "bitcoin-halving" && <section className="data-panel"><div className="data-panel-head"><div><small>BITCOIN NETWORK</small><h2>Issuance tracker</h2></div><span>mempool.space · public chain data</span></div><div className="data-metric-grid"><div className="data-metric"><small>CURRENT BLOCK HEIGHT</small><b>{height?.toLocaleString() || "Loading…"}</b></div><div className="data-metric"><small>NEXT HALVING HEIGHT</small><b>{nextHeight?.toLocaleString() || "—"}</b></div><div className="data-metric"><small>BLOCKS REMAINING</small><b>{remaining?.toLocaleString() || "—"}</b></div></div><div className="halving-progress"><div><span>Progress to next halving</span><b>{height !== null && nextHeight !== null ? ((height % halving) / halving * 100).toFixed(2) + "%" : "—"}</b></div><i><span style={{width: height !== null ? ((height % halving) / halving * 100) + "%" : "0%"}}/></i></div><p className="data-footnote">{height !== null ? "Approx. " + estimatedDays + " days remaining at the protocol's 10-minute average block interval. Calendar date is an estimate, not a prediction." : chainError || "Waiting for public chain data."} Reward after the next halving: 1.5625 BTC per block, assuming the current 3.125 BTC subsidy.</p><a className="data-source-link" href="https://mempool.space/" target="_blank" rel="noreferrer">Open mempool.space <ExternalLink size={13}/></a></section>}
+
+        {section === "us-debt" && <section className="data-panel"><div className="data-panel-head"><div><small>U.S. TREASURY · DEBT TO THE PENNY</small><h2>Federal debt outstanding</h2></div><span>Official Fiscal Data</span></div>{debt ? <><div className="data-metric-grid"><div className="data-metric"><small>TOTAL PUBLIC DEBT OUTSTANDING</small><b>{fmtUsd(Number(debt.tot_pub_debt_out_amt))}</b></div><div className="data-metric"><small>HELD BY THE PUBLIC</small><b>{fmtUsd(Number(debt.debt_held_public_amt))}</b></div><div className="data-metric"><small>INTRAGOVERNMENTAL HOLDINGS</small><b>{fmtUsd(Number(debt.intragov_hold_amt))}</b></div></div><p className="data-footnote">Treasury record date: {debt.record_date}. This is the latest record returned by the official endpoint, not an intraday live counter.</p></> : <div className="data-empty">{debtError || "Loading latest Treasury record…"}</div>}<a className="data-source-link" href="https://fiscaldata.treasury.gov/datasets/debt-to-the-penny/" target="_blank" rel="noreferrer">Open Treasury dataset <ExternalLink size={13}/></a></section>}
+      </div>
+    </section>
+  </main>;
+}
