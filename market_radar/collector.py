@@ -97,13 +97,32 @@ class Collector:
                                          modified=response.headers.get("Last-Modified"), success=True)
             entries = parsed.entries
             if name not in self.bootstrapped and self.bootstrap_silent:
-                for entry in entries:
+                visible = 0
+                archived = 0
+                for entry in reversed(entries):
                     item = normalize(name, entry)
-                    if item and not self.store.has_seen(item["id"]):
+                    if not item or self.store.has_seen(item["id"]):
+                        continue
+                    # On startup, publish recent headlines to the live terminal without
+                    # sending alert notifications. Older/undated items remain archived.
+                    if published_is_fresh(item.get("published")):
+                        item["category"] = "Crypto" if "CRYPTO" in item["assets"] else "Finance"
+                        item["feed_category"] = feed.get("category", "publisher")
+                        item["bootstrap_snapshot"] = True
+                        event = source_event(item, feed.get("category", "publisher"))
+                        event["bootstrap_snapshot"] = True
+                        if self.hub:
+                            await publish_source_event(event, self.store, self.hub)
+                        else:
+                            self.store.save_item(event)
+                        visible += 1
+                    else:
                         item["historical_seed"] = True
                         self.store.save_item(item)
+                        archived += 1
                 self.bootstrapped.add(name)
-                log.info("Seeded %s existing items from %s", len(entries), name)
+                log.info("Loaded %s recent headlines and archived %s older items from %s (no startup alerts)",
+                         visible, archived, name)
             else:
                 self.bootstrapped.add(name)
                 for entry in reversed(entries):
