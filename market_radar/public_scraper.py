@@ -75,6 +75,7 @@ class PublicAnnouncementScraper:
         self.last_error = None
         self.published = 0
         self.source_status = {}
+        self.bootstrapped = set()
 
     async def poll_source(self, source):
         name, url = source["name"], source["url"]
@@ -98,6 +99,27 @@ class PublicAnnouncementScraper:
                     success=True,
                 )
             announcements = extract_announcements(html, url, source)
+            if name not in self.bootstrapped:
+                seeded = 0
+                for announcement in announcements:
+                    item = normalize(name, {
+                        "title": announcement["title"],
+                        "link": announcement["link"],
+                        "summary": "Historical listing seed from the official " + name + " website.",
+                    })
+                    if item and not self.store.has_seen(item["id"]):
+                        item["historical_seed"] = True
+                        item["category"] = "Macro"
+                        self.store.save_item(item)
+                        seeded += 1
+                self.bootstrapped.add(name)
+                log.info("Seeded %d existing announcements from %s without raising breaking alerts", seeded, name)
+                elapsed = (time.perf_counter() - started) * 1000
+                metrics.record("public_announcement_scrape", elapsed)
+                self.source_status[name] = {"status": "seeded", "last_ms": round(elapsed, 2), "links_seen": len(announcements), "seeded": seeded}
+                self.last_success = datetime.now(timezone.utc).isoformat()
+                self.last_error = None
+                return
             for announcement in reversed(announcements):
                 item = normalize(name, {
                     "title": announcement["title"],
