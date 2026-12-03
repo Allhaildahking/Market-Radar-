@@ -25,3 +25,19 @@ def test_sse_payload_carries_server_emit_timestamp_for_client_measurement():
         assert b'"_radar_emitted_at":1764720000.25' in response.body
         assert b'event: news' in response.body
     asyncio.run(scenario())
+
+def test_heartbeat_frame_does_not_advance_last_event_id():
+    async def scenario():
+        class Capture:
+            body = b""
+            async def write(self, body):
+                self.body += body
+        response = Capture()
+        await EventHub._write(response, {
+            "id": None, "event": "heartbeat", "data": {},
+            "emitted_at": 1764720000.25,
+        })
+        assert b"event: heartbeat" in response.body
+        assert b"id:" not in response.body
+        assert b'"_radar_emitted_at":1764720000.25' in response.body
+    asyncio.run(scenario())
