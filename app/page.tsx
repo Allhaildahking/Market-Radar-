@@ -41,7 +41,8 @@ export default function Home(){
   es.addEventListener("news",(event:any)=>{try{const item=mapStory(JSON.parse(event.data));if(alive)setLiveStories(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,200));}catch{}});
   return ()=>{alive=false;es.close();};
  },[]);
-\n const toggleBookmark=(id:number)=>setBookmarks(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
+
+ const toggleBookmark=(id:number)=>setBookmarks(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
  const createFeed=()=>{if(feedName.trim()&&feedQuery.trim()){setCustomFeeds(v=>[...v,feedName.trim()]);setActiveFeed(feedName.trim());setShowNew(false);setFeedName("");setFeedQuery("");}};
  return <main className={theme==="light"?"app light":"app"}>
   <aside className="sidebar">
