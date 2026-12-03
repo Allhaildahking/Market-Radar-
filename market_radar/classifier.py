@@ -33,27 +33,27 @@ ASSET_TERMS = {
 }
 
 def _contains(text: str, term: str) -> bool:
-    pattern = r"(?<![a-z0-9])" + r"\\s+".join(map(re.escape, term.lower().split())) + r"(?![a-z0-9])"
+    pattern = r"(?<![a-z0-9])" + r"\s+".join(map(re.escape, term.lower().split())) + r"(?![a-z0-9])"
     return re.search(pattern, text, flags=re.IGNORECASE) is not None
 
 # A post needs an actual event, decision, data release, flow, or financial
 # consequence. Being written by a prominent account is deliberately ignored.
 MARKET_EVENT_PATTERNS = [
-    r"\\b(rate|rates|interest rate)\\b.{0,45}\\b(cut|hike|hold|raise|lower|unchanged|decision)\\b",
-    r"\\b(fed|federal reserve|ecb|boj|boe|central bank|fomc)\\b.{0,80}\\b(rate|policy|meeting|decision|purchase|qt|qe|tightening|easing)\\b",
-    r"\\b(cpi|pce|inflation|payrolls?|unemployment|gdp|pmi|jobless claims)\\b.{0,70}\\b(rises?|falls?|jumps?|drops?|slows?|accelerates?|beats?|misses?|above|below|released|data|surprise)\\b",
-    r"\\b(tariff|sanction|embargo|export ban|import ban|trade deal|trade agreement|trade war)\\b",
-    r"\\b(earnings|revenue|profit|guidance|forecast|dividend|buyback)\\b.{0,80}\\b(beats?|misses?|cuts?|raises?|falls?|rises?|record|loss|profit|forecast|guidance)\\b",
-    r"\\b(acquire[sd]?|acquisition|merger|takeover|bankruptcy|default|debt restructuring|layoffs?|job cuts|ipo|public offering)\\b",
-    r"\\b( etf|ETF)\\b.{0,70}\\b(approved?|rejected?|launch|inflow|outflow|filing)\\b",
-    r"\\b(SEC|CFTC)\\b.{0,80}\\b(approve[sd]?|reject[sd]?|sue[sd]?|settle[sd]?|charges?|rule|regulation|investigation)\\b",
-    r"\\b(bitcoin|btc|ethereum|eth|crypto|token)\\b.{0,90}\\b(etf|liquidat|inflow|outflow|hack|exploit|ban|approval|reserve|treasury|adoption|lawsuit|regulation|transfer|whale)\\b",
-    r"\\b(whale|wallet|exchange)\\b.{0,80}\\b(transfer|deposit|withdraw|inflow|outflow|liquidat)\\w*\\b",
-    r"\\b(opec|oil|crude|brent|natural gas|lng)\\b.{0,80}\\b(cut|raise|supply|production|output|embargo|disruption|shortage|attack|halt)\\b",
-    r"\\b(invasion|missile strike|airstrike|military strike|war declared|ceasefire|mobilization|blockade)\\b",
-    r"\\b(election|president|prime minister|government)\\b.{0,90}\\b(tariff|sanction|tax|budget|stimulus|spending|trade|energy|oil|central bank|regulation|capital control)\\b",
-    r"\\b(treasury|government bond|bond yield|sovereign debt)\\b.{0,80}\\b(auction|yield|issuance|default|downgrade|upgrade|selloff|sell-off)\\b",
-    r"\\b(stock|shares|equities|market)\\b.{0,70}\\b(surge|rally|selloff|sell-off|crash|halt|record high|record low)\\b",
+    r"\b(rate|rates|interest rate)\b.{0,45}\b(cut|hike|hold|raise|lower|unchanged|decision)\b",
+    r"\b(fed|federal reserve|ecb|boj|boe|central bank|fomc)\b.{0,80}\b(rate|policy|meeting|decision|purchase|qt|qe|tightening|easing)\b",
+    r"\b(cpi|pce|inflation|payrolls?|unemployment|gdp|pmi|jobless claims)\b.{0,70}\b(rises?|falls?|jumps?|drops?|slows?|accelerates?|beats?|misses?|above|below|released|data|surprise)\b",
+    r"\b(tariff|sanction|embargo|export ban|import ban|trade deal|trade agreement|trade war)\b",
+    r"\b(earnings|revenue|profit|guidance|forecast|dividend|buyback)\b.{0,80}\b(beats?|misses?|cuts?|raises?|falls?|rises?|record|loss|profit|forecast|guidance)\b",
+    r"\b(acquire[sd]?|acquisition|merger|takeover|bankruptcy|default|debt restructuring|layoffs?|job cuts|ipo|public offering)\b",
+    r"\b( etf|ETF)\b.{0,70}\b(approved?|rejected?|launch|inflow|outflow|filing)\b",
+    r"\b(SEC|CFTC)\b.{0,80}\b(approve[sd]?|reject[sd]?|sue[sd]?|settle[sd]?|charges?|rule|regulation|investigation)\b",
+    r"\b(bitcoin|btc|ethereum|eth|crypto|token)\b.{0,90}\b(etf|liquidat|inflow|outflow|hack|exploit|ban|approval|reserve|treasury|adoption|lawsuit|regulation|transfer|whale)\b",
+    r"\b(whale|wallet|exchange)\b.{0,80}\b(transfer|deposit|withdraw|inflow|outflow|liquidat)\w*\b",
+    r"\b(opec|oil|crude|brent|natural gas|lng)\b.{0,80}\b(cut|raise|supply|production|output|embargo|disruption|shortage|attack|halt)\b",
+    r"\b(invasion|missile strike|airstrike|military strike|war declared|ceasefire|mobilization|blockade)\b",
+    r"\b(election|president|prime minister|government)\b.{0,90}\b(tariff|sanction|tax|budget|stimulus|spending|trade|energy|oil|central bank|regulation|capital control)\b",
+    r"\b(treasury|government bond|bond yield|sovereign debt)\b.{0,80}\b(auction|yield|issuance|default|downgrade|upgrade|selloff|sell-off)\b",
+    r"\b(stock|shares|equities|market)\b.{0,70}\b(surge|rally|selloff|sell-off|crash|halt|record high|record low)\b",
 ]
 _COMPILED_EVENT_PATTERNS = [re.compile(p, re.IGNORECASE) for p in MARKET_EVENT_PATTERNS]
 
