@@ -29,3 +29,29 @@
 .liquidation-summary b{display:block;font:700 23px 'DM Mono',monospace;color:#ffb47d;margin:8px 0 4px}
 .liquidation-summary small{display:block;color:#b9a397;font-size:9px;line-height:1.5}
 .liquidation-live{font-size:8px;color:#ff9b72;border:1px solid #75452f;border-radius:3px;padding:4px 6px;align-self:flex-start}
+
+/* Terminal refinement: clearer hierarchy, calmer surfaces and readable calendar states. */
+.calendar-column{background:#0b100d}
+.market-ticker-panel,.liquidation-summary{border-radius:10px;padding:15px 16px;box-shadow:0 8px 24px #00000012}
+.market-ticker-panel{background:linear-gradient(145deg,#111a14,#0d130f)}
+.market-ticker-grid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;row-gap:10px}
+.market-ticker{padding:8px 2px 10px}
+.market-ticker b{font-size:13px;letter-spacing:-.025em}
+.liquidation-summary{min-height:94px;background:linear-gradient(115deg,#211812,#15120f);border-color:#493528}
+.panel-heading{margin:24px 0 2px}
+.panel-heading h2{font-size:18px}
+.calendar-date{margin:17px 0 14px;min-height:28px}
+.calendar-zone{font:9px 'DM Mono',monospace;color:#77847b}
+.calendar-filter{padding:13px 0}
+.next-event{align-items:center;padding:16px;margin:10px 0 18px;border:1px solid #344c39;border-left:3px solid #79d392;border-radius:8px;background:linear-gradient(120deg,#142219,#101713);gap:12px}
+.next-event .eyebrow{color:#8bc99a;font-size:8px}
+.next-event b{font-size:13px;letter-spacing:-.02em;margin:7px 0 5px}
+.next-event small{font-size:9px;line-height:1.5;color:#a0aca3}
+.next-event .calendar-disclaimer{display:block;color:#69766d;margin-top:4px}
+.countdown{font-size:14px;font-weight:700;white-space:nowrap;padding:8px 9px;border:1px solid #34503b;border-radius:6px;background:#0d1710;color:#a4e0b2;font-variant-numeric:tabular-nums}
+.calendar-column .event-day{margin-top:8px;padding-top:14px}
+.calendar-column .event-row{padding:14px 8px;border-radius:6px;transition:background .15s}
+.calendar-column .event-row:hover{background:#111a14}
+.calendar-column .empty-event{padding:16px 12px;border:1px dashed #2a382e;border-radius:7px;background:#0e1510}
+.calendar-note{margin:8px 0 16px;padding:9px 10px;background:#101713;border:1px solid #222e26;border-radius:6px}
+@media(max-width:800px){.calendar-column{background:#0a0f0c}.next-event{padding:14px}.market-ticker-panel,.liquidation-summary{padding:13px}}
