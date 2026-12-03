@@ -71,6 +71,8 @@ def build_app(hub, store, collector, xintel, gdelt=None):
             payload = await request.json()
         except Exception:
             return web.json_response({"error": "expected JSON"}, status=400)
+        if not isinstance(payload, dict):
+            return web.json_response({"error": "JSON body must be an object"}, status=400)
         title = str(payload.get("title") or payload.get("text") or "").strip()[:500]
         source = str(payload.get("source") or "").strip()[:160]
         link = str(payload.get("link") or payload.get("url") or "").strip()[:2048]
