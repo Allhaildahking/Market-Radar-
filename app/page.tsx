@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Activity, ArrowDownRight, ArrowUpRight, Bell, Bookmark, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Clock3, Copy, ExternalLink, Filter, Globe2, LayoutGrid, Menu, Moon, MoreHorizontal, Plus, Radio, Search, Settings, Share2, Shield, SlidersHorizontal, Star, Sun, X, Zap } from "lucide-react";
 
@@ -25,9 +25,23 @@ const categories=["All","Finance","Crypto","Stocks","Politics","Tech"];
 const nav=[{group:"TERMINAL",items:[["News Terminal","/","◉"],["Economic Calendar","/economic-calendar","▦"],["Live Releases","/releases","◷"]]},{group:"DATA",items:[["Crypto Liquidations","/liquidations","▥"]]},{group:"TRACKERS",items:[["Bitcoin Halving","/bitcoin-halving","₿"],["US Debt","/us-debt","▤"]]}];
 
 export default function Home(){
- const [category,setCategory]=useState("All"); const [importance,setImportance]=useState(75); const [sort,setSort]=useState("Latest"); const [query,setQuery]=useState(""); const [selected,setSelected]=useState<Story|null>(null); const [showNew,setShowNew]=useState(false); const [feedName,setFeedName]=useState(""); const [feedQuery,setFeedQuery]=useState(""); const [customFeeds,setCustomFeeds]=useState<string[]>([]); const [activeFeed,setActiveFeed]=useState("All news"); const [mobileTab,setMobileTab]=useState("News"); const [theme,setTheme]=useState<"dark"|"light">("dark"); const [bookmarks,setBookmarks]=useState<number[]>([]); const [newItems,setNewItems]=useState(0); const [showCalendar,setShowCalendar]=useState(true);
- const filtered=useMemo(()=>stories.filter(s=>(category==="All"||s.category===category)&&s.score>=importance&&(!query||[s.headline,s.source,...s.tickers].join(" ").toLowerCase().includes(query.toLowerCase()))),[category,importance,query]);
- const toggleBookmark=(id:number)=>setBookmarks(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
+ const [liveStories,setLiveStories]=useState<Story[]>([]); const [connection,setConnection]=useState("CONNECTING"); const [category,setCategory]=useState("All"); const [importance,setImportance]=useState(75); const [sort,setSort]=useState("Latest"); const [query,setQuery]=useState(""); const [selected,setSelected]=useState<Story|null>(null); const [showNew,setShowNew]=useState(false); const [feedName,setFeedName]=useState(""); const [feedQuery,setFeedQuery]=useState(""); const [customFeeds,setCustomFeeds]=useState<string[]>([]); const [activeFeed,setActiveFeed]=useState("All news"); const [mobileTab,setMobileTab]=useState("News"); const [theme,setTheme]=useState<"dark"|"light">("dark"); const [bookmarks,setBookmarks]=useState<number[]>([]); const [newItems,setNewItems]=useState(0); const [showCalendar,setShowCalendar]=useState(true);
+ const allStories=[...liveStories,...stories.filter(s=>!liveStories.some(x=>x.headline===s.headline))];
+ const filtered=useMemo(()=>allStories.filter(s=>(category==="All"||s.category===category)&&s.score>=importance&&(!query||[s.headline,s.source,...s.tickers].join(" ").toLowerCase().includes(query.toLowerCase()))),[category,importance,query,liveStories]);
+
+ useEffect(()=>{
+  const base=process.env.NEXT_PUBLIC_MARKET_RADAR_API_URL;
+  if(!base){setConnection("DEMO MODE");return;}
+  let alive=true;
+  const mapStory=(x:any):Story=>({id:Math.abs(String(x.id||x.link||Date.now()).split("").reduce((a:number,c:string)=>a+c.charCodeAt(0),0)),time:new Date(x.detected||Date.now()).toLocaleTimeString("en-GB"),source:x.source||"RSS",category:x.category||"Finance",score:x.score||({CRITICAL:98,HIGH:88,MEDIUM:70,LOW:45}[x.level]||50),headline:x.title||"Untitled headline",summary:x.summary||"",tickers:x.assets||[],breaking:x.level==="CRITICAL"});
+  fetch(base+"/api/news?limit=100").then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
+  const es=new EventSource(base+"/api/stream");
+  es.onopen=()=>{if(alive)setConnection("LIVE");};
+  es.onerror=()=>{if(alive)setConnection("RECONNECTING");};
+  es.addEventListener("news",(event:any)=>{try{const item=mapStory(JSON.parse(event.data));if(alive)setLiveStories(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,200));}catch{}});
+  return ()=>{alive=false;es.close();};
+ },[]);
+\n const toggleBookmark=(id:number)=>setBookmarks(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
  const createFeed=()=>{if(feedName.trim()&&feedQuery.trim()){setCustomFeeds(v=>[...v,feedName.trim()]);setActiveFeed(feedName.trim());setShowNew(false);setFeedName("");setFeedQuery("");}};
  return <main className={theme==="light"?"app light":"app"}>
   <aside className="sidebar">
@@ -36,7 +50,7 @@ export default function Home(){
    <div className="sidebar-bottom"><button className="pro-card"><span className="pro-star"><Star size={15} fill="currentColor"/></span><span><b>Market Radar Pro</b><small>Unlock real-time intelligence</small></span><ChevronRight/></button><button className="nav-item"><Settings size={16}/> Settings</button><div className="legal">Privacy　·　Terms　·　Disclaimer<br/>Contact　·　© 2026 Market Radar</div></div>
   </aside>
   <section className="workspace">
-   <header className="topbar"><div className="mobile-brand"><div className="brand-mark"><Activity size={17}/></div> MARKET RADAR</div><div className="crumb"><span>TERMINAL</span><b>/</b> News Terminal</div><div className="top-actions"><span className="connection"><i/> DEMO MODE</span><button className="icon-btn" aria-label="Notifications"><Bell size={17}/></button><button className="icon-btn" onClick={()=>setTheme(theme==="dark"?"light":"dark")} aria-label="Toggle theme">{theme==="dark"?<Sun size={17}/>:<Moon size={17}/>}</button><button className="avatar">DG</button></div></header>
+   <header className="topbar"><div className="mobile-brand"><div className="brand-mark"><Activity size={17}/></div> MARKET RADAR</div><div className="crumb"><span>TERMINAL</span><b>/</b> News Terminal</div><div className="top-actions"><span className="connection"><i/> {connection}</span><button className="icon-btn" aria-label="Notifications"><Bell size={17}/></button><button className="icon-btn" onClick={()=>setTheme(theme==="dark"?"light":"dark")} aria-label="Toggle theme">{theme==="dark"?<Sun size={17}/>:<Moon size={17}/>}</button><button className="avatar">DG</button></div></header>
    <div className="mobile-tabs"><button className={mobileTab==="News"?"selected":""} onClick={()=>setMobileTab("News")}>News</button><button className={mobileTab==="Calendar"?"selected":""} onClick={()=>setMobileTab("Calendar")}>Calendar</button></div>
    <div className="terminal-grid">
     <section className={"news-column "+(mobileTab==="Calendar"?"mobile-hidden":"")}>
