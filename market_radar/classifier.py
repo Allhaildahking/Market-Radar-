@@ -1,4 +1,10 @@
+"""Deterministic market-event classification.
+
+Account prominence is not a relevance signal. X ingestion uses is_market_relevant()
+to keep personal chatter out of the live terminal.
+"""
 from dataclasses import dataclass
+import re
 
 LEVELS = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
 
@@ -9,10 +15,12 @@ class Classification:
     assets: list[str]
     reason: str
 
+# Terms are matched as words/phrases, never arbitrary substrings ("sec" in
+# "securities"/"second", for example).
 RULES = [
-    (4, ["emergency rate", "unexpected rate", "rate cut", "rate hike", "default", "invasion", "missile strike", "military strike", "bank collapse", "market halt", "capital controls"]),
-    (3, ["federal reserve", "fomc", "interest rate", "inflation", "cpi", "pce", "nonfarm", "payroll", "unemployment", "ecb", "boj", "boe", "central bank", "sanction", "ceasefire", "opec", "treasury yield", "debt ceiling"]),
-    (2, ["gold", "bullion", "xauusd", "bitcoin", "btc", "ethereum", "crypto", "oil", "crude", "dollar", "dxy", "forex", "earnings", "sec", "etf", "exchange"]),
+    (4, ["emergency rate", "unexpected rate", "rate cut", "rate hike", "interest rate decision", "sovereign default", "debt default", "bank collapse", "bank failure", "bank run", "capital controls", "military invasion", "missile strike", "market halt", "emergency intervention"]),
+    (3, ["federal reserve", "fomc", "interest rate", "inflation", "consumer price index", "producer price index", "cpi", "pce", "nonfarm payroll", "payrolls", "unemployment rate", "ecb", "boj", "boe", "central bank", "sanction", "ceasefire", "opec", "treasury yield", "debt ceiling", "tariff", "trade war", "export ban", "import ban", "rate decision", "monetary policy", "fiscal policy"]),
+    (2, ["gold", "bullion", "xauusd", "bitcoin", "btc", "ethereum", "crypto", "oil", "crude", "dollar", "dxy", "forex", "earnings", "sec", "etf", "exchange", "stablecoin", "liquidation", "whale transfer"]),
 ]
 
 ASSET_TERMS = {
@@ -24,19 +32,48 @@ ASSET_TERMS = {
     "EQUITIES": ["stock", "shares", "nasdaq", "s&p", "dow", "earnings", "sec", "nvidia", "apple", "microsoft"],
 }
 
+def _contains(text: str, term: str) -> bool:
+    pattern = r"(?<![a-z0-9])" + r"\\s+".join(map(re.escape, term.lower().split())) + r"(?![a-z0-9])"
+    return re.search(pattern, text, flags=re.IGNORECASE) is not None
+
+# A post needs an actual event, decision, data release, flow, or financial
+# consequence. Being written by a prominent account is deliberately ignored.
+MARKET_EVENT_PATTERNS = [
+    r"\\b(rate|rates|interest rate)\\b.{0,45}\\b(cut|hike|hold|raise|lower|unchanged|decision)\\b",
+    r"\\b(fed|federal reserve|ecb|boj|boe|central bank|fomc)\\b.{0,80}\\b(rate|policy|meeting|decision|purchase|qt|qe|tightening|easing)\\b",
+    r"\\b(cpi|pce|inflation|payrolls?|unemployment|gdp|pmi|jobless claims)\\b.{0,70}\\b(rises?|falls?|jumps?|drops?|slows?|accelerates?|beats?|misses?|above|below|released|data|surprise)\\b",
+    r"\\b(tariff|sanction|embargo|export ban|import ban|trade deal|trade agreement|trade war)\\b",
+    r"\\b(earnings|revenue|profit|guidance|forecast|dividend|buyback)\\b.{0,80}\\b(beats?|misses?|cuts?|raises?|falls?|rises?|record|loss|profit|forecast|guidance)\\b",
+    r"\\b(acquire[sd]?|acquisition|merger|takeover|bankruptcy|default|debt restructuring|layoffs?|job cuts|ipo|public offering)\\b",
+    r"\\b( etf|ETF)\\b.{0,70}\\b(approved?|rejected?|launch|inflow|outflow|filing)\\b",
+    r"\\b(SEC|CFTC)\\b.{0,80}\\b(approve[sd]?|reject[sd]?|sue[sd]?|settle[sd]?|charges?|rule|regulation|investigation)\\b",
+    r"\\b(bitcoin|btc|ethereum|eth|crypto|token)\\b.{0,90}\\b(etf|liquidat|inflow|outflow|hack|exploit|ban|approval|reserve|treasury|adoption|lawsuit|regulation|transfer|whale)\\b",
+    r"\\b(whale|wallet|exchange)\\b.{0,80}\\b(transfer|deposit|withdraw|inflow|outflow|liquidat)\\w*\\b",
+    r"\\b(opec|oil|crude|brent|natural gas|lng)\\b.{0,80}\\b(cut|raise|supply|production|output|embargo|disruption|shortage|attack|halt)\\b",
+    r"\\b(invasion|missile strike|airstrike|military strike|war declared|ceasefire|mobilization|blockade)\\b",
+    r"\\b(election|president|prime minister|government)\\b.{0,90}\\b(tariff|sanction|tax|budget|stimulus|spending|trade|energy|oil|central bank|regulation|capital control)\\b",
+    r"\\b(treasury|government bond|bond yield|sovereign debt)\\b.{0,80}\\b(auction|yield|issuance|default|downgrade|upgrade|selloff|sell-off)\\b",
+    r"\\b(stock|shares|equities|market)\\b.{0,70}\\b(surge|rally|selloff|sell-off|crash|halt|record high|record low)\\b",
+]
+_COMPILED_EVENT_PATTERNS = [re.compile(p, re.IGNORECASE) for p in MARKET_EVENT_PATTERNS]
+
+def is_market_relevant(title: str, summary: str = "") -> bool:
+    text = f"{title or ''} {summary or ''}"
+    return any(pattern.search(text) for pattern in _COMPILED_EVENT_PATTERNS)
+
 def classify(title: str, summary: str = "") -> Classification:
-    text = f"{title} {summary}".lower()
+    text = f"{title or ''} {summary or ''}".lower()
     score = 1
     matched = []
     for points, terms in RULES:
-        found = [term for term in terms if term in text]
+        found = [term for term in terms if _contains(text, term)]
         if found:
             score = max(score, points)
             matched.extend(found[:3])
 
     assets = [
         asset for asset, terms in ASSET_TERMS.items()
-        if any(term in text for term in terms)
+        if any(_contains(text, term) for term in terms)
     ]
     if not assets:
         assets = ["GENERAL MARKETS"]
