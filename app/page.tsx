@@ -38,7 +38,8 @@ export default function Home(){
   return ()=>{alive=false;window.clearInterval(sourceHealthTimer);es.close();};
  },[]);
 
- const toggleTheme=()=>setTheme(v=>{const next=v==="dark"?"light":"dark";window.localStorage.setItem("market-radar-theme",next);return next;});\n const toggleBookmark=(id:number)=>setBookmarks(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
+ const toggleTheme=()=>setTheme(v=>{const next=v==="dark"?"light":"dark";window.localStorage.setItem("market-radar-theme",next);return next;});
+ const toggleBookmark=(id:number)=>setBookmarks(v=>v.includes(id)?v.filter(x=>x!==id):[...v,id]);
  const createFeed=()=>{if(feedName.trim()&&feedQuery.trim()){setCustomFeeds(v=>[...v,feedName.trim()]);setActiveFeed(feedName.trim());setShowNew(false);setFeedName("");setFeedQuery("");}};
  return <main className={theme==="light"?"app light":"app"}>
   <aside className="sidebar">
