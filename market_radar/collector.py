@@ -12,6 +12,7 @@ import feedparser
 
 from .classifier import classify, LEVELS
 from .intelligence import source_event
+from .cross_source import publish_source_event
 from .latency import metrics
 from .telegram import format_alert
 
@@ -98,9 +99,10 @@ class Collector:
                     item["category"] = "Crypto" if "CRYPTO" in item["assets"] else "Finance"
                     item["feed_category"] = feed.get("category", "publisher")
                     event = source_event(item, feed.get("category", "publisher"))
-                    self.store.save_item(event)
                     if self.hub:
-                        await self.hub.publish("news", event)
+                        await publish_source_event(event, self.store, self.hub)
+                    else:
+                        self.store.save_item(event)
                     if LEVELS[event["level"]] >= self.min_level:
                         await self.telegram.send(format_alert(event))
             elapsed = (time.perf_counter() - started) * 1000
