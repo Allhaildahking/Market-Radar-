@@ -37,7 +37,7 @@ def _is_fresh_news(item, now=None):
         stamp = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=timezone.utc)
-        max_age = max(1, int(os.getenv("NEWS_MAX_AGE_HOURS", "2")) )
+        max_age = max(1, int(os.getenv("NEWS_MAX_AGE_HOURS", "1")) )
         age = (now - stamp.astimezone(timezone.utc)).total_seconds()
         return -300 <= age <= max_age * 3600
     except (TypeError, ValueError):
