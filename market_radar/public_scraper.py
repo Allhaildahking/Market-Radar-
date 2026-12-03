@@ -122,7 +122,6 @@ class PublicAnnouncementScraper:
                     "category": "Macro",
                     "platform": "official_web",
                     "account_class": "official_primary_publisher",
-                    "priority_source": True,
                     "verification_status": "SOURCE_PUBLISHED_ON_OFFICIAL_DOMAIN",
                 })
                 event = source_event(item, "official_primary_publisher")
