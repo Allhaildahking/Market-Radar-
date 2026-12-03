@@ -88,6 +88,13 @@ export default function Home(){
      <div className="event-day">UPCOMING RELEASES · {upcomingCalendar.length}</div>{upcomingCalendar.map((e:any)=><div className="event-row" key={e.id}><div className="event-time">{new Date(e.starts_at).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:browserTimeZone})}</div><div className="event-main"><div className="event-region">🇺🇸 {e.source} · {new Date(e.starts_at).toLocaleDateString("en-GB",{day:"2-digit",month:"short",timeZone:browserTimeZone})}</div><b>{e.title}</b><div className="event-values"><span>{e.date_text}</span><span>SCHEDULE ONLY</span></div></div><span className={"impact-label "+(e.impact==="HIGH"?"high":e.impact==="MEDIUM"?"med":"low")}>{e.impact||"LOW"}</span></div>)}
      {visibleCalendarEvents.length===0&&<div className="empty-event">No {calendarCategory==="ALL"?"upcoming":calendarCategory.toLowerCase()} events in the verified schedule window.</div>}
      <div className="calendar-footer"><span><Globe2 size={14}/> {zoneLabel}</span></div>
+     <div className="event-day">DATA DESK · OPEN A TRACKER</div>
+     <div className="data-shortcuts">
+      <Link href="/liquidations"><span>CRYPTO</span><b>Liquidations</b><small>Live forced-order tape</small></Link>
+      <Link href="/bitcoin-halving"><span>BITCOIN</span><b>Halving tracker</b><small>Block height & issuance</small></Link>
+      <Link href="/us-debt"><span>MACRO</span><b>U.S. debt</b><small>Treasury debt-to-the-penny</small></Link>
+      <Link href="/releases"><span>OFFICIAL</span><b>Live releases</b><small>Institution headlines</small></Link>
+     </div>
      <div className="calendar-note"><Shield size={13}/> Live official schedule entries: {liveCalendar.length}. Actual / forecast values remain blank until an official release supplies them.</div><div className="event-day">LIVE LIQUIDATION TAPE · {liveLiquidations.length}</div>{liveLiquidations.slice(0,5).map((e:any)=><div className="event-row" key={e.id}><div className="event-time">{e.exchange}</div><div className="event-main"><b>{e.symbol} · {e.side}</b><div className="event-values"><span>NOTIONAL <strong>${Number(e.notional_usd||0).toLocaleString()}</strong></span></div></div><span className="impact-label high">LIVE</span></div>)}
     </aside>
    </div>
