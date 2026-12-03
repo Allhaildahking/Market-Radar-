@@ -55,6 +55,13 @@ export default function DataSection({ section: rawSection }: { section: string }
     if (!valid) return;
     let alive = true;
     if (API) {
+      fetch(API + "/api/market-state", { cache: "no-store" }).then(r => r.json()).then(d => {
+        if (!alive) return;
+        if (Array.isArray(d.calendar)) setEvents(d.calendar);
+        if (Array.isArray(d.liquidations)) setTape(d.liquidations);
+        if (d.liquidation_summary) setSummary(d.liquidation_summary);
+        if (d.tickers) setPrices(d.tickers);
+      }).catch(() => {});
       if (section === "economic-calendar") {
         fetch(API + "/api/calendar", { cache: "no-store" }).then(r => r.json()).then(d => { if (alive && Array.isArray(d.events)) setEvents(d.events); }).catch(() => {});
       }
