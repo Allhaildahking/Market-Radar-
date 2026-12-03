@@ -37,7 +37,7 @@ def _is_fresh_news(item, now=None):
         stamp = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
         if stamp.tzinfo is None:
             stamp = stamp.replace(tzinfo=timezone.utc)
-        max_age = max(1, int(os.getenv("NEWS_MAX_AGE_HOURS", "24")))
+        max_age = max(1, int(os.getenv("NEWS_MAX_AGE_HOURS", "2")) )
         age = (now - stamp.astimezone(timezone.utc)).total_seconds()
         return -300 <= age <= max_age * 3600
     except (TypeError, ValueError):
@@ -76,6 +76,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         except (TypeError, ValueError):
             limit = 50
         items = [item for item in store.latest_items(500) if not item.get("historical_seed") and not item.get("stale_archive") and _is_fresh_news(item)]
+        items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or item.get("detected") or "", reverse=True)
         return web.json_response({"items": items[:min(200, max(1, limit))]})
 
     async def stream(request):
