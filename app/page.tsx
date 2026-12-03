@@ -6,6 +6,7 @@ import { Activity, ArrowDownRight, ArrowUpRight, Bell, Bookmark, CalendarDays, C
 
 type Story = { id:number; time:string; source:string; category:string; score:number; headline:string; summary:string; tickers:string[]; breaking?:boolean; grouped?:number; source_url?:string; author?:string; platform?:string; verification_status?:string; related_coverage?:{id:string;source:string;title:string;url:string}[]; coverage_count?:number; importance_breakdown?:Record<string,number>; topics?:string[]; };
 const categories=["All","Finance","Crypto","Stocks","Politics","Tech","Social","News"];
+const stableStoryId=(value:string)=>{let hash=2166136261;for(let i=0;i<value.length;i++){hash^=value.charCodeAt(i);hash=Math.imul(hash,16777619);}return hash>>>0;};
 const nav=[{group:"TERMINAL",items:[["News Terminal","/","◉"],["Economic Calendar","/economic-calendar","▦"],["Live Releases","/releases","◷"]]},{group:"DATA",items:[["Crypto Liquidations","/liquidations","▥"]]},{group:"TRACKERS",items:[["Bitcoin Halving","/bitcoin-halving","₿"],["US Debt","/us-debt","▤"]]}];
 
 export default function Home(){
@@ -23,7 +24,7 @@ export default function Home(){
   let alive=true;
   const mapScore=(x:any)=>{const levelScore=(({CRITICAL:98,HIGH:88,MEDIUM:70,LOW:45} as Record<string,number>)[String(x.level)]??Math.min(100,Math.max(0,Number(x.score||50)*25)));return levelScore;};
   const measureEvent=(raw:any)=>{if(raw?._radar_emitted_at){const ms=Math.max(0,Date.now()-Number(raw._radar_emitted_at)*1000);if(alive)setDeliveryMs(ms);}return raw;};
-  const mapStory=(x:any):Story=>({id:Math.abs(String(x.id||x.link||Date.now()).split("").reduce((a:number,c:string)=>a+c.charCodeAt(0),0)),time:new Date(x.detected||Date.now()).toLocaleTimeString("en-GB"),source:x.source||"RSS",category:x.category||"Finance",score:mapScore(x),headline:x.title||"Untitled headline",summary:x.summary||"",tickers:x.assets||[],breaking:x.level==="CRITICAL",source_url:x.source_url||x.link,author:x.author||x.source_author,platform:x.platform,verification_status:x.verification_status,related_coverage:x.related_coverage||[],coverage_count:x.coverage_count||0,importance_breakdown:x.importance_breakdown,topics:x.topics});
+  const mapStory=(x:any):Story=>({id:stableStoryId(String(x.id||x.link||Date.now())),time:new Date(x.detected||Date.now()).toLocaleTimeString("en-GB"),source:x.source||"RSS",category:x.category||"Finance",score:mapScore(x),headline:x.title||"Untitled headline",summary:x.summary||"",tickers:x.assets||[],breaking:x.level==="CRITICAL",source_url:x.source_url||x.link,author:x.author||x.source_author,platform:x.platform,verification_status:x.verification_status,related_coverage:x.related_coverage||[],coverage_count:x.coverage_count||0,importance_breakdown:x.importance_breakdown,topics:x.topics});
   fetch(base+"/api/news?limit=100").then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
   fetch(base+"/api/calendar",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events);}).catch(()=>{});
   const loadSourceHealth=()=>fetch(base+"/api/sources",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive){setSourceHealth(data);setXStatus(data.x||null);}}).catch(()=>{});
