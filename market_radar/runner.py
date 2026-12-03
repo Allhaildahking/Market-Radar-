@@ -9,7 +9,7 @@ from .telegram import Telegram
 from .stream import EventHub
 from .x_intel import XIntel
 from .calendar import economic_calendar
-from .liquidations import liquidation_stream, bybit_liquidation_stream
+from .liquidations import LiquidationTracker, liquidation_stream, bybit_liquidation_stream
 from .market_data import market_ticker_stream
 from .gdelt import GDELTDiscovery
 from .api import build_app
@@ -36,6 +36,7 @@ async def run():
         gdelt = GDELTDiscovery(session, store, hub)
         xintel = XIntel(session, store, hub, gdelt)
         scraper = PublicAnnouncementScraper(session, store, hub)
+        liquidation_tracker = LiquidationTracker()
         app = build_app(hub, store, collector, xintel, gdelt, scraper)
         web_runner = web.AppRunner(app)
         await web_runner.setup()
@@ -49,8 +50,8 @@ async def run():
             asyncio.create_task(gdelt.run(), name="gdelt-discovery"),
             asyncio.create_task(scraper.run(), name="official-public-scraper"),
             asyncio.create_task(economic_calendar(session, hub), name="economic-calendar"),
-            asyncio.create_task(liquidation_stream(session, hub), name="binance-liquidations"),
-            asyncio.create_task(bybit_liquidation_stream(session, hub), name="bybit-liquidations"),
+            asyncio.create_task(liquidation_stream(session, hub, liquidation_tracker), name="binance-liquidations"),
+            asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),
             asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
         ]
         try:
