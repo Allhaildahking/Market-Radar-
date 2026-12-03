@@ -14,6 +14,7 @@ from .collector import normalize, published_is_fresh
 from .intelligence import source_event
 from .cross_source import publish_source_event
 from .latency import metrics
+from .classifier import is_market_relevant
 
 log = logging.getLogger("market_radar.x")
 
@@ -44,6 +45,7 @@ class XIntel:
         self.published = 0
         self.rejected_stale = 0
         self.rejected_undated = 0
+        self.rejected_irrelevant = 0
         self.last_post_at = None
 
     async def run(self):
@@ -68,6 +70,9 @@ class XIntel:
                             continue
                         if not published_is_fresh(published, self.max_age_hours):
                             self.rejected_stale += 1
+                            continue
+                        if not is_market_relevant(item.get("title", ""), item.get("summary", "")):
+                            self.rejected_irrelevant += 1
                             continue
                         if self.store.has_seen(item["id"]):
                             continue
@@ -120,4 +125,5 @@ class XIntel:
             "published": self.published,
             "rejected_stale": self.rejected_stale,
             "rejected_undated": self.rejected_undated,
+            "rejected_irrelevant": self.rejected_irrelevant,
         }
