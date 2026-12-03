@@ -113,8 +113,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         event = source_event(item, str(payload.get("source_type") or "push_webhook"))
         event["priority_source"] = bool(payload.get("priority_source"))
         if event["priority_source"]:
-            event["score"] = max(event["score"], 95)
-            event["level"] = "HIGH"
+            event["priority_reason"] = "Upstream marked this account as a primary source"
         await publish_source_event(event, store, hub)
         if gdelt and event.get("platform") == "x":
             gdelt.enqueue(event)
