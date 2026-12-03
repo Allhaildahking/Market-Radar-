@@ -94,6 +94,11 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     async def events(_):
         return web.json_response({"events": list(hub.recent)[-200:]})
 
+    async def calendar(_):
+        items = [packet["data"] for packet in hub.recent if packet.get("event") == "calendar"]
+        unique = {item.get("id"): item for item in items if item.get("id")}
+        return web.json_response({"events": sorted(unique.values(), key=lambda item: item.get("starts_at", ""))})
+
     async def ingest(request):
         token = os.getenv("INGEST_BEARER_TOKEN", "").strip()
         if not token:
@@ -142,5 +147,6 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     app.router.add_get("/api/sources", sources)
     app.router.add_get("/api/latency", latency)
     app.router.add_get("/api/events", events)
+    app.router.add_get("/api/calendar", calendar)
     app.router.add_post("/api/ingest", ingest)
     return app
