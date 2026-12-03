@@ -9,7 +9,7 @@ async def bls_calendar(session,hub):
  while True:
   try:
    async with session.get(URL,headers={"User-Agent":"MarketRadar/1.0"}) as r:r.raise_for_status();html=await r.text()
-   html=re.sub(r"<(script|style).*?</\\1>"," ",html,flags=re.I|re.S)
+   html=re.sub(r"<(script|style).*?</\1>"," ",html,flags=re.I|re.S)
    rows=re.findall(r"<tr[^>]*>(.*?)</tr>",html,flags=re.I|re.S)
    for row in rows:
     cells=re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>",row,flags=re.I|re.S)
