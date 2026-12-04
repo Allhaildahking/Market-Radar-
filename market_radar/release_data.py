@@ -15,7 +15,7 @@ _PAYROLL = re.compile(
     re.IGNORECASE,
 )
 _UNEMPLOYMENT = re.compile(
-    r"unemployment rate\s+(?:changed little at|held at|remained at|was|stood at|increased to|rose to|declined to|fell to|edged down to|edged up to)\s*(?P<value>\d+(?:\.\d+)?)\s*(?:percent|%)",
+    r"unemployment rate\s+(?:changes little at|changed little at|holds? at|remained at|was|stood at|increased to|rose to|declined to|fell to|edged down to|edged up to)\s*(?P<value>\d+(?:\.\d+)?)\s*(?:percent|%)",
     re.IGNORECASE,
 )
 _AHE = re.compile(
