@@ -107,7 +107,7 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
     if not title:
         title = clean_text(soup.title.get_text(" ", strip=True) if soup.title else "", 350)
     release_heading = re.search(
-        r"THE EMPLOYMENT SITUATION\s*[-–]\s*(?P<month>[A-Za-z]+\s+\\d{4})",
+        r"THE EMPLOYMENT SITUATION\s*[-–]\s*(?P<month>[A-Za-z]+\s+\d{4})",
         page_text, re.IGNORECASE,
     )
     if release_heading:
