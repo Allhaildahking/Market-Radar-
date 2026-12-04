@@ -267,7 +267,7 @@ class Collector:
                     item = normalize(name, entry)
                     if not item or self.store.has_seen(item["id"]):
                         continue
-                    if name in {"US BLS Employment Situation", "US BLS Principal Economic Indicators"}:
+                    if name.startswith("US BLS"):
                         item["release_metrics"] = parse_bls_release_metrics(item["title"], clean_text(entry.get("summary", ""), 5000))
                     # On startup, publish recent headlines to the live terminal without
                     # sending alert notifications. Older/undated items remain archived.
