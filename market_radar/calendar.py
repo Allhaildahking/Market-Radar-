@@ -1,9 +1,8 @@
-"""Official economic-calendar ingestion.
+"""Official economic-calendar ingestion from agency-owned schedules.
 
-BLS events are read from the agency's published iCalendar feed, Statistics
-Canada events from its official release schedule, and US indicator events from
-the New York Fed calendar. All timestamps are normalized to UTC; clients render
-them in the selected local timezone. Schedule entries never imply actual data.
+BLS events come from its public iCalendar feed, Statistics Canada events from
+its official release schedule, and US indicators from the New York Fed.
+All timestamps are normalized to UTC; clients render them in local time.
 """
 import asyncio
 import hashlib
@@ -34,7 +33,7 @@ def _impact(title):
 
 
 def _make_event(title, local, source, source_url, country, source_id=None, timezone_name="America/New_York"):
-    title = re.sub(r"\\s+", " ", title).strip()
+    title = re.sub(r"\s+", " ", title).strip()
     if not title or not isinstance(local, datetime):
         return None
     if local.tzinfo is None:
@@ -55,16 +54,15 @@ def _make_event(title, local, source, source_url, country, source_id=None, timez
 
 
 def _unescape_ical(value):
-    return value.replace(r"\\n", " ").replace(r"\\,", ",").replace(r"\\;", ";").replace(r"\\\\", "\\")
+    return value.replace(r"\n", " ").replace(r"\,", ",").replace(r"\;", ";").replace(r"\\", "\\")
 
 
 def parse_icalendar(text, source="US Bureau of Labor Statistics", country="US", default_tz=ET):
-    """Parse VEVENTs from a public ICS feed without requiring an extra package."""
-    lines = []
-    for raw in (text or "").replace("\r\n ", "").replace("\n ", "").splitlines():
-        lines.append(raw.strip())
+    """Parse timed VEVENTs from an ICS feed without an extra dependency."""
+    unfolded = re.sub(r"\r?\n[ \t]", "", text or "")
     events, current = [], None
-    for line in lines:
+    for line in unfolded.splitlines():
+        line = line.strip()
         if line == "BEGIN:VEVENT":
             current = {}
             continue
@@ -77,11 +75,11 @@ def parse_icalendar(text, source="US Bureau of Labor Statistics", country="US", 
                     try:
                         if value.endswith("Z"):
                             local = datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
-                        elif re.fullmatch(r"\\d{8}T\\d{6}", value):
+                        elif re.fullmatch(r"\d{8}T\d{6}", value):
                             zone_name = re.search(r"TZID=([^;:]+)", prop)
                             tz = ZoneInfo(zone_name.group(1)) if zone_name else default_tz
                             local = datetime.strptime(value, "%Y%m%dT%H%M%S").replace(tzinfo=tz)
-                        elif re.fullmatch(r"\\d{8}T\\d{4}", value):
+                        elif re.fullmatch(r"\d{8}T\d{4}", value):
                             zone_name = re.search(r"TZID=([^;:]+)", prop)
                             tz = ZoneInfo(zone_name.group(1)) if zone_name else default_tz
                             local = datetime.strptime(value, "%Y%m%dT%H%M").replace(tzinfo=tz)
@@ -103,17 +101,15 @@ def parse_icalendar(text, source="US Bureau of Labor Statistics", country="US", 
         key = prop.split(";", 1)[0].upper()
         if key in {"DTSTART", "SUMMARY", "URL", "UID"}:
             current[key] = (prop, value) if key == "DTSTART" else value
-    unique = {e["id"]: e for e in events}
-    return list(unique.values())
+    return list({e["id"]: e for e in events}.values())
 
 
 def _parse_month(html, year, month):
     soup = BeautifulSoup(html, "html.parser")
-    found = []
-    seen = set()
+    found, seen = [], set()
     for cell in soup.select("td"):
         text = " ".join(cell.stripped_strings)
-        day_match = re.match(r"^\\s*(\\d{1,2})\\b", text)
+        day_match = re.match(r"^\s*(\d{1,2})\b", text)
         if not day_match:
             continue
         day = int(day_match.group(1))
@@ -129,7 +125,7 @@ def _parse_month(html, year, month):
                     break
                 tail.append(node.get_text(" ", strip=True) if hasattr(node, "get_text") else str(node).strip())
                 node = node.next_sibling
-            time_match = re.search(r"\\((\\d{1,2}:\\d{2})\\)", " ".join(tail))
+            time_match = re.search(r"\((\d{1,2}:\d{2})\)", " ".join(tail))
             if not time_match:
                 continue
             hour, minute = map(int, time_match.group(1).split(":"))
@@ -149,20 +145,14 @@ def _parse_month(html, year, month):
 
 
 def parse_statcan_schedule(html, now=None):
-    """Parse dated releases from Statistics Canada's official two-week schedule.
-
-    The Daily states that scheduled releases are published at 08:30 Eastern.
-    We use that stated publication time rather than guessing per-event times.
-    """
+    """Parse Statistics Canada's dated schedule; The Daily publishes at 08:30 ET."""
     soup = BeautifulSoup(html or "", "html.parser")
-    lines = [re.sub(r"\\s+", " ", x).strip() for x in soup.get_text("\\n", strip=True).splitlines()]
+    lines = [re.sub(r"\s+", " ", x).strip() for x in soup.get_text("\n", strip=True).splitlines()]
     lines = [x for x in lines if x]
-    date_re = re.compile(r"^(January|February|March|April|May|June|July|August|September|October|November|December)\\s+(\\d{1,2})$", re.I)
+    date_re = re.compile(r"^(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})$", re.I)
     now = now or datetime.now(ET)
-    year = now.year
-    current_month = now.month
-    results = []
-    active_date = None
+    year, current_month = now.year, now.month
+    results, active_date = [], None
     for line in lines:
         match = date_re.match(line)
         if match:
@@ -175,13 +165,11 @@ def parse_statcan_schedule(html, now=None):
             continue
         if not active_date:
             continue
-        if line.lower() in {"upcoming releases", "the daily", "pdf version (90 kb)"}:
+        if line.lower() in {"upcoming releases", "the daily", "pdf version (90 kb)", "(lockup)"}:
             continue
-        if re.match(r"^\\d+\\.?$", line) or line.lower() == "(lockup)" or line.startswith("("):
+        if re.match(r"^\d+\.?$", line) or line.startswith("("):
             continue
-        if len(line) < 8 or len(line) > 220:
-            continue
-        if re.search(r"\\b(contact|media relations)\\b", line, re.I):
+        if len(line) < 8 or len(line) > 220 or re.search(r"\b(contact|media relations)\b", line, re.I):
             continue
         try:
             local = datetime(*active_date, 8, 30, tzinfo=ET)
@@ -201,8 +189,6 @@ async def _get_text(session, url):
 
 
 async def _publish_events(hub, events):
-    if not hasattr(hub, "calendar_events"):
-        hub.calendar_events = {}
     for event in events:
         previous = hub.calendar_events.get(event["id"])
         hub.calendar_events[event["id"]] = event
@@ -211,7 +197,7 @@ async def _publish_events(hub, events):
 
 
 async def economic_calendar(session, hub):
-    """Refresh independent official schedule sources; one outage won't blank all."""
+    """Refresh each official schedule independently so one outage cannot blank the calendar."""
     if not hasattr(hub, "calendar_events"):
         hub.calendar_events = {}
     if not hasattr(hub, "calendar_sources"):
@@ -220,13 +206,11 @@ async def economic_calendar(session, hub):
     while True:
         try:
             now = datetime.now(ET)
-            tasks = []
-            # BLS publishes a first-party ICS subscription covering its national releases.
             try:
                 ics = await _get_text(session, BLS_ICS)
-                bls_events = parse_icalendar(ics, source="US Bureau of Labor Statistics", country="US")
-                await _publish_events(hub, bls_events)
-                hub.calendar_sources["BLS"] = {"status": "ok", "events": len(bls_events), "last_success": datetime.now(UTC).isoformat(), "url": BLS_ICS}
+                events = parse_icalendar(ics)
+                await _publish_events(hub, events)
+                hub.calendar_sources["BLS"] = {"status": "ok", "events": len(events), "last_success": datetime.now(UTC).isoformat(), "url": BLS_ICS}
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -235,34 +219,32 @@ async def economic_calendar(session, hub):
 
             try:
                 html = await _get_text(session, STATCAN_URL)
-                statcan_events = parse_statcan_schedule(html, now=now)
-                await _publish_events(hub, statcan_events)
-                hub.calendar_sources["Statistics Canada"] = {"status": "ok", "events": len(statcan_events), "last_success": datetime.now(UTC).isoformat(), "url": STATCAN_URL}
+                events = parse_statcan_schedule(html, now=now)
+                await _publish_events(hub, events)
+                hub.calendar_sources["Statistics Canada"] = {"status": "ok", "events": len(events), "last_success": datetime.now(UTC).isoformat(), "url": STATCAN_URL}
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
                 hub.calendar_sources["Statistics Canada"] = {"status": "degraded", "last_error": str(exc)[:200], "url": STATCAN_URL}
                 log.warning("Statistics Canada calendar refresh failed: %s", exc)
 
-            months = [(now.year, now.month), (now.year + (now.month == 12), 1 if now.month == 12 else now.month + 1)]
-            nyfed_total = 0
+            months = [(now.year, now.month), (now.year + (1 if now.month == 12 else 0), 1 if now.month == 12 else now.month + 1)]
+            total = 0
             for year, month in months:
                 try:
                     url = BASE.format(mon=MONTHS[month], yy=str(year)[-2:])
                     html = await _get_text(session, url)
                     events = _parse_month(html, year, month)
                     await _publish_events(hub, events)
-                    nyfed_total += len(events)
+                    total += len(events)
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
                     log.warning("New York Fed calendar refresh failed for %s-%02d: %s", year, month, exc)
-            hub.calendar_sources["New York Fed"] = {
-                "status": "ok" if nyfed_total else "degraded",
-                "events": nyfed_total, "last_success": datetime.now(UTC).isoformat() if nyfed_total else None,
-                "url": "https://www.newyorkfed.org/research/calendars/",
-            }
-            log.info("Official economic calendar refreshed: %s total unique events", len(hub.calendar_events))
+            hub.calendar_sources["New York Fed"] = {"status": "ok" if total else "degraded", "events": total,
+                "last_success": datetime.now(UTC).isoformat() if total else None,
+                "url": "https://www.newyorkfed.org/research/calendars/"}
+            log.info("Official calendar refreshed: %s unique events", len(hub.calendar_events))
             delay = 900
         except asyncio.CancelledError:
             raise
@@ -272,5 +254,4 @@ async def economic_calendar(session, hub):
         await asyncio.sleep(delay)
 
 
-# Backwards-compatible task name for existing imports.
 bls_calendar = economic_calendar
