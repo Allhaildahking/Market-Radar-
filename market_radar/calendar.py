@@ -340,7 +340,12 @@ def parse_statcan_schedule(html, now=None):
 
 
 async def _get_text(session, url):
-    async with session.get(url, headers={"User-Agent": "MarketRadar/1.0 (+official economic calendar)"}) as response:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+    }
+    async with session.get(url, headers=headers, timeout=20) as response:
         response.raise_for_status()
         return await response.text()
 
@@ -414,7 +419,12 @@ async def economic_calendar(session, hub):
                 html = await _get_text(session, STATCAN_URL)
                 events = parse_statcan_schedule(html, now=now)
                 await _publish_events(hub, events)
-                hub.calendar_sources["Statistics Canada"] = {"status": "ok", "events": len(events), "last_success": datetime.now(UTC).isoformat(), "url": STATCAN_URL}
+                hub.calendar_sources["Statistics Canada"] = {
+                    "status": "ok" if events else "degraded", "events": len(events),
+                    "last_success": datetime.now(UTC).isoformat() if events else None,
+                    "last_error": None if events else "No dated releases parsed from the official schedule",
+                    "url": STATCAN_URL,
+                }
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
