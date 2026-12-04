@@ -109,7 +109,7 @@ def parse_icalendar(text, source="US Bureau of Labor Statistics", country="US", 
 
 
 def parse_bls_schedule_list(html, year, month, source_url=None):
-    """Parse the BLS-operated mirror's official monthly list view."""
+    """Parse a fresh BLS monthly list view, requiring its Date/Time/Release table."""
     soup = BeautifulSoup(html or "", "html.parser")
     page_text = soup.get_text(" ", strip=True)
     modified = re.search(r"Last Modified Date:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})", page_text, re.I)
@@ -121,23 +121,33 @@ def parse_bls_schedule_list(html, year, month, source_url=None):
         return []
     if (datetime.now(UTC) - modified_at).total_seconds() > 90 * 86400:
         return []
-    events = []
-    seen = set()
+
+    table = None
+    for row in soup.select("tr"):
+        cells = row.find_all(["td", "th"], recursive=False)
+        headers = [re.sub(r"\s+", " ", cell.get_text(" ", strip=True)).lower() for cell in cells]
+        if headers == ["date", "time", "release"]:
+            table = row.find_parent("table")
+            break
+    if table is None:
+        return []
+
     date_pattern = re.compile(
         r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+"
         r"(?P<month>[A-Za-z]+)\s+(?P<day>\d{1,2}),\s+(?P<year>\d{4})",
         re.I,
     )
     time_pattern = re.compile(r"(?P<hour>\d{1,2}:\d{2})\s*(?P<ampm>AM|PM)", re.I)
-    for row in soup.select("tr"):
-        cells = [cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"], recursive=False)]
-        joined = " ".join(cells)
-        date_match = date_pattern.search(joined)
-        time_match = time_pattern.search(joined)
-        title = next((value for value in reversed(cells)
-                      if value and value.lower() not in {"date", "time", "release"}
-                      and not date_pattern.search(value) and not time_pattern.search(value)), "")
-        title = re.sub(r"\s+", " ", title).strip()
+    events, seen = [], set()
+    for row in table.select("tr"):
+        cells = row.find_all(["td", "th"], recursive=False)
+        if len(cells) != 3:
+            continue
+        date_text = cells[0].get_text(" ", strip=True)
+        time_text = cells[1].get_text(" ", strip=True)
+        title = re.sub(r"\s+", " ", cells[2].get_text(" ", strip=True)).strip()
+        date_match = date_pattern.fullmatch(date_text)
+        time_match = time_pattern.fullmatch(time_text)
         if not date_match or not time_match or not title:
             continue
         try:
@@ -158,7 +168,7 @@ def parse_bls_schedule_list(html, year, month, source_url=None):
                             f"bls:{local.isoformat()}:{title}")
         if event:
             events.append(event)
-    return list({event["id"]: event for event in events}.values())
+    return events
 
 
 def _parse_month(html, year, month):
@@ -259,19 +269,43 @@ def parse_statcan_schedule(html, now=None):
     soup = BeautifulSoup(html or "", "html.parser")
     now = now or datetime.now(ET)
     year, current_month = now.year, now.month
-    results = []
-    for heading in soup.find_all("h3"):
-        match = re.match(
-            r"^(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})$",
-            heading.get_text(" ", strip=True), re.I,
-        )
+    results, dated_headings = [], 0
+    date_re = re.compile(
+        r"^(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})$",
+        re.I,
+    )
+
+    def add_release(title, event_year, month_num, day):
+        title = re.sub(r"^\(lockup\)\s*", "", title, flags=re.I)
+        title = re.sub(r"\s+", " ", title).strip()
+        if len(title) < 8 or len(title) > 220:
+            return
+        if title.startswith("(") or "@" in title or re.search(r"\b\d{3}[-.) ]\d{3}[- -]\d{4}\b", title):
+            return
+        if re.search(r"^(produced by statistics canada|date modified|upcoming releases)", title, re.I):
+            return
+        try:
+            local = datetime(event_year, month_num, day, 8, 30, tzinfo=ET)
+        except ValueError:
+            return
+        event = _make_event(title, local, "Statistics Canada", STATCAN_URL, "CA",
+                            f"statcan:{event_year}-{month_num:02d}-{day:02d}:{title}")
+        if event:
+            results.append(event)
+
+    headings = soup.find_all(["h2", "h3", "h4"])
+    for heading in headings:
+        match = date_re.match(heading.get_text(" ", strip=True))
         if not match:
             continue
+        dated_headings += 1
         month_num = datetime.strptime(match.group(1), "%B").month
         event_year = now.year + (1 if current_month == 12 and month_num == 1 else -1 if current_month == 1 and month_num == 12 else 0)
         day = int(match.group(2))
         node = heading.find_next_sibling()
-        while node is not None and node.name != "h3":
+        while node is not None:
+            if node.name in {"h2", "h3", "h4"} and date_re.match(node.get_text(" ", strip=True)):
+                break
             if node.name == "ul":
                 for item in node.find_all("li", recursive=False):
                     parts = []
@@ -281,19 +315,27 @@ def parse_statcan_schedule(html, now=None):
                         value = child.get_text(" ", strip=True) if hasattr(child, "get_text") else str(child).strip()
                         if value:
                             parts.append(value)
-                    title = re.sub(r"^\(lockup\)\s*", "", " ".join(parts), flags=re.I)
-                    title = re.sub(r"\s+", " ", title).strip()
-                    if len(title) < 8 or len(title) > 220:
-                        continue
-                    try:
-                        local = datetime(event_year, month_num, day, 8, 30, tzinfo=ET)
-                    except ValueError:
-                        continue
-                    event = _make_event(title, local, "Statistics Canada", STATCAN_URL, "CA",
-                                        f"statcan:{event_year}-{month_num:02d}-{day:02d}:{title}")
-                    if event:
-                        results.append(event)
+                    add_release(" ".join(parts), event_year, month_num, day)
             node = node.find_next_sibling()
+
+    # Fallback for alternate agency templates that render date headings as plain text.
+    if not results:
+        lines = [re.sub(r"\s+", " ", value).strip() for value in soup.get_text("\n", strip=True).splitlines()]
+        active_date = None
+        for line in (value for value in lines if value):
+            match = date_re.match(line)
+            if match:
+                month_num = datetime.strptime(match.group(1), "%B").month
+                event_year = now.year + (1 if current_month == 12 and month_num == 1 else -1 if current_month == 1 and month_num == 12 else 0)
+                active_date = (event_year, month_num, int(match.group(2)))
+                continue
+            if not active_date:
+                continue
+            if line.lower() in {"upcoming releases", "the daily", "(lockup)"}:
+                continue
+            add_release(line, *active_date)
+
+    log.info("Statistics Canada calendar parsed %d releases from %d dated headings", len(results), dated_headings)
     return list({event["id"]: event for event in results}.values())
 
 
