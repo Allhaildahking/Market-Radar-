@@ -75,12 +75,14 @@ class XIntel:
         self.rejected_undated = 0
         self.rejected_irrelevant = 0
         self.last_post_at = None
+        self.source_health = {}
 
     async def run(self):
         if not self.enabled:
             log.warning("X bridge disabled; configure X_RSS_BRIDGE_URL and X_WATCHLIST.")
             return
         while True:
+            cycle_errors = []
             for handle in self.handles:
                 started = time.perf_counter()
                 try:
@@ -128,20 +130,30 @@ class XIntel:
                         self.published += 1
                         self.last_post_at = published
                     self.last_success = datetime.now(timezone.utc).isoformat()
-                    self.last_error = None
+                    self.source_health[handle] = {
+                        "status": "ok", "last_success": self.last_success,
+                        "published": self.published, "last_error": None,
+                    }
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    self.last_error = str(exc)[:300]
+                    error = str(exc)[:240]
+                    cycle_errors.append(f"{handle}: {error}")
+                    prior = self.source_health.get(handle, {})
+                    self.source_health[handle] = {
+                        **prior, "status": "error", "last_error": error,
+                    }
                     log.warning("X bridge %s failed: %s", handle, exc)
                 finally:
                     metrics.record("x_source_poll", (time.perf_counter() - started) * 1000)
+            # A success from one handle must not hide a failure from another.
+            self.last_error = "; ".join(cycle_errors)[:300] if cycle_errors else None
             await asyncio.sleep(self.interval)
 
     def status(self):
         state = (
-            "connected" if self.enabled and self.last_success else
             "error" if self.enabled and self.last_error else
+            "connected" if self.enabled and self.last_success else
             "connecting" if self.enabled else
             "not_configured" if not self.template else
             "watchlist_missing" if not self.handles else "disabled"
@@ -174,4 +186,5 @@ class XIntel:
             "rejected_stale": self.rejected_stale,
             "rejected_undated": self.rejected_undated,
             "rejected_irrelevant": self.rejected_irrelevant,
+            "source_health": self.source_health,
         }
