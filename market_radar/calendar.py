@@ -114,12 +114,12 @@ def parse_bls_schedule_list(html, year, month):
         if len(cells) < 3:
             continue
         date_match = re.search(
-            r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\\s+"
-            r"(?P<month>[A-Za-z]+)\\s+(?P<day>\\d{1,2}),\\s+(?P<year>\\d{4})",
+            r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+"
+            r"(?P<month>[A-Za-z]+)\s+(?P<day>\d{1,2}),\s+(?P<year>\d{4})",
             cells[0], re.I,
         )
-        time_match = re.search(r"(?P<hour>\\d{1,2}:\\d{2})\\s*(?P<ampm>AM|PM)", cells[1], re.I)
-        title = re.sub(r"\\s+", " ", cells[2]).strip()
+        time_match = re.search(r"(?P<hour>\d{1,2}:\d{2})\s*(?P<ampm>AM|PM)", cells[1], re.I)
+        title = re.sub(r"\s+", " ", cells[2]).strip()
         if not date_match or not time_match or not title:
             continue
         try:
