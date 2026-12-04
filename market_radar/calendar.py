@@ -279,7 +279,7 @@ def parse_statcan_schedule(html, now=None):
             add_release(line, *active_date)
 
     log.info("Statistics Canada calendar parsed %d releases from %d dated headings; sample=%s",
-             len(results), dated_headings, [event["title"] for event in results[:5]])
+             len(results), dated_headings, [event["title"] for event in results if "labour force survey" in event["title"].lower()])
     return list({event["id"]: event for event in results}.values())
 
 
