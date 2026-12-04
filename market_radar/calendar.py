@@ -29,7 +29,8 @@ BLS_MAIN_SCHEDULE = "https://www.bls.gov/schedule/{year}/{month:02d}_sched_list.
 BLS_MIRROR_SCHEDULE = "https://blsmon1.bls.gov/schedule/{year}/{month:02d}_sched_list.htm"
 IMPACT_HIGH = ("initial claims", "employment situation", "labour force survey", "labor force survey",
                "consumer price", "producer price", "personal income", "pce", "gross domestic product",
-               "fomc", "interest rate", "employment change", "unemployment")
+               "fomc", "interest rate", "employment change", "unemployment",
+               "advance monthly sales for retail", "retail and food services")
 IMPACT_MED = ("ism", "jolts", "retail sales", "industrial production", "trade", "consumer confidence",
               "empire state", "philadelphia fed", "durable goods", "housing", "payroll", "productivity")
 
