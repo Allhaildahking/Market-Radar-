@@ -362,6 +362,16 @@ async def _publish_events(hub, events):
             sources = duplicate.setdefault("also_reported_by", [])
             if event.get("source") and event["source"] != duplicate.get("source") and event["source"] not in sources:
                 sources.append(event["source"])
+            # Prefer the most descriptive title when a later source gives more context.
+            if len(event.get("title", "")) > len(duplicate.get("title", "")):
+                old_id = duplicate.get("id")
+                reported_by = list(sources)
+                duplicate.update(event)
+                duplicate["also_reported_by"] = reported_by
+                if old_id:
+                    hub.calendar_events.pop(old_id, None)
+                hub.calendar_events[duplicate["id"]] = duplicate
+                await hub.publish("calendar", duplicate)
             continue
         previous = hub.calendar_events.get(event["id"])
         hub.calendar_events[event["id"]] = event
