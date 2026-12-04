@@ -379,3 +379,9 @@ html,body{background:var(--bg);color:var(--text)}
 .light .release-sources a,.light .release-modal .data-source-link{color:#14794f}
 .light .release-modal-footer{border-color:#e0e9e2}.light .release-modal-footer button{background:#e8f5eb;border-color:#c9e1ce;color:#17623b}
 @media(max-width:600px){.release-modal{padding:16px;max-height:92vh}.release-modal-head h2{font-size:17px}.release-result-grid{gap:6px}.release-result-grid>div{padding:10px}.release-result-grid b{font-size:20px}.release-result-grid em{font-size:9px}}
+
+
+/* Dashboard calendar rows open the matching full event record. */
+.calendar-event-link { cursor: pointer; }
+.calendar-event-link:hover { background: rgba(255,255,255,0.035); }
+.calendar-event-link:focus-visible { outline: 2px solid var(--accent, #d5a84b); outline-offset: 2px; }
