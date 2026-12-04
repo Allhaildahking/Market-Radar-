@@ -110,17 +110,27 @@ def test_parse_current_nfp_when_summary_says_essentially_unchanged():
         "In November, average hourly earnings for all employees on private nonfarm payrolls "
         "increased by 8 cents, or 0.2 percent, to $38.10. "
         "The change in total nonfarm payroll employment for September was revised down by "
-        "57,000, from +60,000 to +3,000.",
+        "57,000, from +60,000 to +3,000, and the change for October was revised down by "
+        "21,000, from +165,000 to +144,000.",
     )
     assert result["reference_month"] == "November"
     assert result["nonfarm_payroll_change"] == -6000
     assert result["unemployment_rate_percent"] == 4.0
     assert result["average_hourly_earnings_usd"] == 38.10
-    assert result["revisions"] == [{
-        "reference_month": "September",
-        "direction": "down",
-        "revision": 57000,
-        "previous": 60000,
-        "revised": 3000,
-    }]
+    assert result["revisions"] == [
+        {
+            "reference_month": "September",
+            "direction": "down",
+            "revision": 57000,
+            "previous": 60000,
+            "revised": 3000,
+        },
+        {
+            "reference_month": "October",
+            "direction": "down",
+            "revision": 21000,
+            "previous": 165000,
+            "revised": 144000,
+        },
+    ]
 
