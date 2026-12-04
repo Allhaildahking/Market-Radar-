@@ -64,7 +64,7 @@ class XIntel:
         self.official_handles = {x.strip().lstrip("@").lower() for x in os.getenv("X_OFFICIAL_HANDLES", "").split(",") if x.strip()}
         self.interval = max(5, int(os.getenv("X_POLL_INTERVAL_SECONDS", "15")))
         self.max_age_hours = max(1, int(os.getenv("X_MAX_AGE_HOURS", "24")))
-        self.enabled = bool(self.template and self.handles)
+        self.enabled = bool(self.template and self.handles and os.getenv("X_INTEL_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"})
         self.last_success = None
         self.last_error = None
         self.published = 0
@@ -75,7 +75,7 @@ class XIntel:
 
     async def run(self):
         if not self.enabled:
-            log.warning("X bridge disabled; configure X_RSS_BRIDGE_URL and X_WATCHLIST.")
+            log.info("X ingestion is disabled by default; set X_INTEL_ENABLED=true only after validating a permitted, stable bridge.")
             return
         while True:
             for handle in self.handles:
@@ -138,10 +138,10 @@ class XIntel:
     def status(self):
         return {
             "enabled": self.enabled,
-            "state": "connected" if self.enabled and self.last_success else "error" if self.enabled and self.last_error else "not_configured" if not self.template else "watchlist_missing" if not self.handles else "connecting",
+            "state": "connected" if self.enabled and self.last_success else "error" if self.enabled and self.last_error else "disabled_by_config" if not self.enabled else "connecting",
             "bridge_configured": bool(self.template),
             "watchlist_configured": bool(self.handles),
-            "configuration_message": ("RSS bridge reachable; only timestamped original posts inside the live window are admitted." if self.enabled and self.last_success else "Bridge configured; waiting for first successful poll." if self.enabled and not self.last_error else "RSS bridge URL is missing. X does not provide a public unauthenticated timeline feed; configure a permitted bridge to ingest posts." if not self.template else "X watchlist is empty. Add account handles to X_WATCHLIST."),
+            "configuration_message": ("RSS bridge reachable; only timestamped original posts inside the live window are admitted." if self.enabled and self.last_success else "Bridge configured; waiting for first successful poll." if self.enabled and not self.last_error else "X ingestion is safely disabled. Enable X_INTEL_ENABLED only after a stable, permitted bridge is available."),
             "handles": self.handles if self.enabled else [],
             "configured_official_handles": sorted(self.official_handles),
             "interval_seconds": self.interval,
