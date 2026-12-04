@@ -45,8 +45,15 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     app.on_response_prepare.append(cors_prepare)
 
     async def health(_):
+        critical_names = {"US BLS Employment Situation"}
+        degraded_sources = [
+            name for name, state in collector.source_health.items()
+            if name in critical_names and state.get("status") not in {"ok"}
+        ]
+        status = "degraded" if degraded_sources else "ok"
         return web.json_response({
-            "status": "ok", "service": "market-radar",
+            "status": status, "service": "market-radar",
+            "degraded_sources": degraded_sources,
             "stream": hub.status(), "x_intel": xintel.status(),
             "gdelt": gdelt.status() if gdelt else {"enabled": False},
             "public_scraper": scraper.status() if scraper else {"enabled": False},
