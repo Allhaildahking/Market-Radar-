@@ -192,6 +192,9 @@ def _fomc_rows(html):
             if "monetary policy strategy meeting" in node.get_text(" ", strip=True).casefold():
                 continue
             raise ValueError("FOMC meeting has no month or date")
+        date_label = " ".join(date_node.stripped_strings)
+        if "monetary policy strategy meeting" in date_label.casefold():
+            continue
         links = [
             {"text": " ".join(link.stripped_strings), "href": link["href"].strip()}
             for link in node.find_all("a", href=True)
