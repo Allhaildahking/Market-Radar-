@@ -68,6 +68,30 @@ def test_bls_mirror_schedule_rejects_stale_snapshot():
     assert parse_bls_schedule_list(html, 2026, 12) == []
 
 
+def test_bls_mirror_accepts_current_schedule_rows_with_frozen_footer_date():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from market_radar.calendar import parse_bls_schedule_list
+
+    html = """<table><tr><td>Date</td><td>Time</td><td>Release</td></tr>
+    <tr><td>Friday, December 4, 2026</td><td>08:30 AM</td>
+    <td>Employment Situation for November 2026</td></tr>
+    <tr><td>Thursday, December 10, 2026</td><td>08:30 AM</td>
+    <td>Consumer Price Index for November 2026</td></tr></table>
+    <p>Last Modified Date: September 29, 2025</p>"""
+    now = datetime(2026, 12, 4, 9, 0, tzinfo=ZoneInfo("America/New_York"))
+    events = parse_bls_schedule_list(
+        html, 2026, 12,
+        source_url="https://blsmon1.bls.gov/schedule/2026/12_sched_list.htm",
+        now=now,
+    )
+    assert len(events) == 2
+    assert {event["title"] for event in events} == {
+        "Employment Situation for November 2026",
+        "Consumer Price Index for November 2026",
+    }
+
+
 def test_calendar_deduplication_keeps_the_most_descriptive_title():
     import asyncio
     from market_radar.calendar import _publish_events
