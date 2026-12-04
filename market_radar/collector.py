@@ -55,6 +55,24 @@ def clean_text(value: str, limit=500):
     value = re.sub(r"<[^>]+>", " ", value or "")
     return re.sub(r"\s+", " ", unescape(value)).strip()[:limit]
 
+def retry_after_seconds(value, fallback=300, minimum=30, maximum=21600):
+    """Parse delta-seconds or HTTP-date Retry-After headers with bounded backoff."""
+    delay = None
+    if value:
+        try:
+            delay = int(value)
+        except (TypeError, ValueError):
+            try:
+                retry_at = parsedate_to_datetime(str(value))
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                delay = int((retry_at - datetime.now(timezone.utc)).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                delay = None
+    if delay is None:
+        delay = fallback
+    return max(minimum, min(maximum, int(delay)))
+
 def normalize(source: str, entry: dict) -> dict | None:
     title = clean_text(entry.get("title", ""), 350)
     link = (entry.get("link") or "").strip()
@@ -154,14 +172,15 @@ class Collector:
         headers = self.store.source_headers(name)
         headers["User-Agent"] = "MarketRadar/1.0 (public RSS reader; contact configured by operator)"
         started = time.perf_counter()
+        feed_timeout = aiohttp.ClientTimeout(total=max(20, self.timeout.total or 8)) if name.startswith("US BLS") else self.timeout
         try:
-            async with self.session.get(url, headers=headers, timeout=self.timeout) as response:
+            async with self.session.get(url, headers=headers, timeout=feed_timeout) as response:
                 if response.status == 403 and (feed.get("fallback_feed_url") or feed.get("fallback_url")):
                     item, transport = None, None
                     mirror_url = feed.get("fallback_feed_url")
                     if mirror_url:
                         try:
-                            async with self.session.get(mirror_url, headers=headers, timeout=self.timeout) as mirror:
+                            async with self.session.get(mirror_url, headers=headers, timeout=feed_timeout) as mirror:
                                 mirror.raise_for_status()
                                 parsed_mirror = feedparser.parse(await mirror.read())
                             for entry in reversed(parsed_mirror.entries):
@@ -178,7 +197,7 @@ class Collector:
                             log.warning("Official BLS RSS mirror failed: %s", str(mirror_error)[:180])
                     if item is None and feed.get("fallback_url"):
                         try:
-                            async with self.session.get(feed["fallback_url"], headers=headers, timeout=self.timeout) as fallback:
+                            async with self.session.get(feed["fallback_url"], headers=headers, timeout=feed_timeout) as fallback:
                                 fallback.raise_for_status()
                                 html = await fallback.read()
                             item = parse_bls_release_html(html, name)
@@ -219,11 +238,10 @@ class Collector:
                                                 "last_ms": round((time.perf_counter()-started)*1000, 2), "not_modified": True}
                     return
                 if response.status in {429, 503, 502, 504}:
-                    try:
-                        delay = int(response.headers.get("Retry-After", "60"))
-                    except ValueError:
-                        delay = 60
-                    delay = max(30, min(900, delay))
+                    if response.status == 429:
+                        delay = retry_after_seconds(response.headers.get("Retry-After"), fallback=900, minimum=900, maximum=21600)
+                    else:
+                        delay = retry_after_seconds(response.headers.get("Retry-After"), fallback=60, minimum=30, maximum=900)
                     self.retry_until[name] = time.monotonic() + delay
                     self.retry_delay[name] = delay
                     self.source_health[name] = {"status": "rate_limited" if response.status == 429 else "degraded",
