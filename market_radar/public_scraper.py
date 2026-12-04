@@ -34,7 +34,7 @@ SOURCES = (
     {
         "name": "Federal Reserve",
         "url": "https://www.federalreserve.gov/newsevents/pressreleases.htm",
-        "path": re.compile(r"/newsevents/pressreleases/[^/?#]+\\.htm", re.I),
+        "path": re.compile(r"/newsevents/pressreleases/[^/?#]+\.htm", re.I),
     },
     {
         "name": "European Central Bank",
