@@ -64,3 +64,15 @@ def test_bls_ppi_actuals_are_parsed_without_inventing_consensus():
     assert metrics["actual"]["month_over_month_percent"] == 0.2
     assert metrics["actual"]["year_over_year_percent"] == 2.7
     assert metrics["forecast"] is None
+
+
+def test_bls_cpi_previous_month_is_parsed_when_explicit():
+    from market_radar.release_data import parse_bls_release_metrics
+
+    metrics = parse_bls_release_metrics(
+        "Consumer Price Index - October 2026",
+        "The CPI-U increased 0.3 percent in October after rising 0.2 percent in September. "
+        "Over the last 12 months, the all items index increased 3.0 percent.",
+    )
+    assert metrics["previous"]["month_over_month_percent"] == 0.2
+    assert metrics["previous"]["reference_month"] == "September"
