@@ -10,7 +10,10 @@ FEEDS = [
     {"name": "US SEC", "url": "https://www.sec.gov/news/pressreleases.rss", "category": "regulator"},
     # Official BLS feeds: direct primary-source releases, not media summaries.
     {"name": "US BLS Employment Situation", "url": "https://www.bls.gov/feed/empsit.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/empsit.rss", "fallback_url": "https://blsmon1.bls.gov/news.release/empsit.nr0.htm", "category": "economic_data"},
-    {"name": "US BLS Principal Economic Indicators", "url": "https://www.bls.gov/feed/bls_latest.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/bls_latest.rss", "category": "economic_data"},\n    {"name": "US BLS CPI", "url": "https://www.bls.gov/feed/cpi.rss", "category": "economic_data"},\n    {"name": "US BLS PPI", "url": "https://www.bls.gov/feed/ppi.rss", "category": "economic_data"},\n    {"name": "US BLS JOLTS", "url": "https://www.bls.gov/feed/jolts.rss", "category": "economic_data"},
+    {"name": "US BLS Principal Economic Indicators", "url": "https://www.bls.gov/feed/bls_latest.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/bls_latest.rss", "category": "economic_data"},
+    {"name": "US BLS CPI", "url": "https://www.bls.gov/feed/cpi.rss", "category": "economic_data"},
+    {"name": "US BLS PPI", "url": "https://www.bls.gov/feed/ppi.rss", "category": "economic_data"},
+    {"name": "US BLS JOLTS", "url": "https://www.bls.gov/feed/jolts.rss", "category": "economic_data"},
     {"name": "BBC World", "url": "https://feeds.bbci.co.uk/news/world/rss.xml", "category": "world_news"},
     {"name": "BBC Business", "url": "https://feeds.bbci.co.uk/news/business/rss.xml", "category": "business_news"},
     {"name": "Al Jazeera English", "url": "https://www.aljazeera.com/xml/rss/all.xml", "category": "world_news"},
