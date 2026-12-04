@@ -5,6 +5,8 @@ import re
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from zoneinfo import ZoneInfo
+from bs4 import BeautifulSoup
 from html import unescape
 
 import aiohttp
@@ -91,6 +93,62 @@ def display_category(feed: dict, assets: list[str] | None = None) -> str:
         return "Stocks"
     return "Finance"
 
+def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Situation") -> dict | None:
+    """Parse the current official BLS Employment Situation HTML release.
+
+    This is a primary-source fallback for environments where BLS RSS returns
+    403. It never invents a timestamp: the release timestamp is accepted only
+    when the official embargo line is present in the page.
+    """
+    soup = BeautifulSoup(html, "html.parser")
+    page_text = soup.get_text(" ", strip=True)
+    heading = soup.find(["h1", "h2"])
+    title = clean_text(heading.get_text(" ", strip=True) if heading else "", 350)
+    if not title:
+        title = clean_text(soup.title.get_text(" ", strip=True) if soup.title else "", 350)
+    summary = ""
+    for paragraph in soup.find_all("p"):
+        candidate = clean_text(paragraph.get_text(" ", strip=True), 5000)
+        if "nonfarm payroll employment" in candidate.lower() or "unemployment rate" in candidate.lower():
+            summary = candidate
+            break
+    if not title or not summary:
+        return None
+
+    published = None
+    embargo = re.search(
+        r"8:30\\s*a\\.m\\.\\s*\\(ET\\)\\s*(?:[A-Za-z]+,?\\s+)?"
+        r"(?P<date>[A-Za-z]+\\s+\\d{1,2},\\s+\\d{4})",
+        page_text, re.IGNORECASE,
+    )
+    if embargo:
+        try:
+            release_day = datetime.strptime(embargo.group("date"), "%B %d, %Y")
+            eastern = ZoneInfo("America/New_York")
+            published = release_day.replace(hour=8, minute=30, tzinfo=eastern).astimezone(timezone.utc).isoformat()
+        except ValueError:
+            published = None
+
+    link = "https://www.bls.gov/news.release/empsit.nr0.htm"
+    identity = f"{source_name}|{published or title}|{link}"
+    item_id = hashlib.sha256(identity.encode()).hexdigest()
+    classification = classify(title, summary)
+    detected = datetime.now(timezone.utc).isoformat()
+    delay = None
+    if published:
+        delay = max(0, (datetime.now(timezone.utc) - datetime.fromisoformat(published)).total_seconds())
+    return {
+        "id": item_id, "source": source_name, "title": title, "summary": summary,
+        "link": link, "published": published, "detected": detected,
+        "delay": f"{delay:.1f}s" if delay is not None else None,
+        "level": classification.level, "score": classification.score,
+        "assets": classification.assets, "reason": classification.reason,
+        "release_metrics": parse_employment_situation(title, summary),
+        "source_fallback": "official_bls_html",
+        "source_url": link,
+    }
+
+
 class Collector:
     def __init__(self, session, store, telegram, feeds, interval, timeout,
                  min_level="MEDIUM", bootstrap_silent=True, hub=None):
@@ -115,6 +173,34 @@ class Collector:
         started = time.perf_counter()
         try:
             async with self.session.get(url, headers=headers, timeout=self.timeout) as response:
+                if response.status == 403 and feed.get("fallback_url"):
+                    async with self.session.get(feed["fallback_url"], headers=headers, timeout=self.timeout) as fallback:
+                        fallback.raise_for_status()
+                        html = await fallback.read()
+                    item = parse_bls_release_html(html, name)
+                    if not item:
+                        raise ValueError("Official BLS HTML fallback returned no parseable Employment Situation release")
+                    if not self.store.has_seen(item["id"]):
+                        item["category"] = "Macro"
+                        item["feed_category"] = feed.get("category", "economic_data")
+                        event = source_event(item, "official_economic_release")
+                        event["source_fallback"] = "official_bls_html"
+                        event["verification_status"] = "OFFICIAL_BLS_PRIMARY_SOURCE"
+                        if self.hub:
+                            await publish_source_event(event, self.store, self.hub)
+                        else:
+                            self.store.save_item(event)
+                        if published_is_fresh(item.get("published")) and LEVELS[event["level"]] >= self.min_level:
+                            await self.telegram.send(format_alert(event))
+                    self.store.update_source(name, success=True)
+                    self.source_health[name] = {
+                        "status": "ok", "transport": "official_html_fallback",
+                        "rss_http_status": 403, "last_success": datetime.now(timezone.utc).isoformat(),
+                        "last_ms": round((time.perf_counter()-started)*1000, 2),
+                        "release_published_at": item.get("published"),
+                        "release_metrics_available": bool(item.get("release_metrics")),
+                    }
+                    return
                 if response.status == 304:
                     self.retry_until.pop(name, None)
                     self.retry_delay.pop(name, None)
