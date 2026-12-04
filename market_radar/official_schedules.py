@@ -187,6 +187,10 @@ def _fomc_rows(html):
         month_node = node.select_one(".fomc-meeting__month")
         date_node = node.select_one(".fomc-meeting__date")
         if month_node is None or date_node is None:
+            # The current Fed page can place a non-policy strategy-meeting
+            # notice in the same row family. It is not a scheduled FOMC decision.
+            if "monetary policy strategy meeting" in node.get_text(" ", strip=True).casefold():
+                continue
             raise ValueError("FOMC meeting has no month or date")
         links = [
             {"text": " ".join(link.stripped_strings), "href": link["href"].strip()}
