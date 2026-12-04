@@ -106,16 +106,21 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
     title = clean_text(heading.get_text(" ", strip=True) if heading else "", 350)
     if not title:
         title = clean_text(soup.title.get_text(" ", strip=True) if soup.title else "", 350)
-    relevant = []
-    for paragraph in soup.find_all("p"):
-        candidate = clean_text(paragraph.get_text(" ", strip=True), 5000)
-        low = candidate.lower()
-        if any(term in low for term in (
-            "nonfarm payroll employment", "unemployment rate", "average hourly earnings",
-            "was revised", "were revised", "employment increased", "employment decreased",
-        )):
-            relevant.append(candidate)
-    summary = " ".join(relevant[:12])
+    release_heading = re.search(
+        r"THE EMPLOYMENT SITUATION\\s*[-–]\\s*(?P<month>[A-Za-z]+\\s+\\d{4})",
+        page_text, re.IGNORECASE,
+    )
+    if release_heading:
+        title = "The Employment Situation - " + release_heading.group("month")
+    # BLS' HTML release commonly places the complete body in a <pre> block,
+    # not semantic <p> elements. Prefer that canonical text, then fall back to
+    # page text so minor template changes do not silently break extraction.
+    pre = soup.find("pre")
+    release_text = clean_text(pre.get_text(" ", strip=True), 20000) if pre else ""
+    body_text = release_text or clean_text(page_text, 20000)
+    if "nonfarm payroll employment" not in body_text.lower():
+        return None
+    summary = body_text
     if not title or not summary:
         return None
 
