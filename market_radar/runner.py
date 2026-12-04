@@ -49,7 +49,7 @@ async def run():
             asyncio.create_task(xintel.run(), name="x-watchlist"),
             asyncio.create_task(gdelt.run(), name="gdelt-discovery"),
             asyncio.create_task(scraper.run(), name="official-public-scraper"),
-            asyncio.create_task(economic_calendar(session, hub), name="economic-calendar"),
+            asyncio.create_task(economic_calendar(session, hub, store), name="economic-calendar"),
             asyncio.create_task(liquidation_stream(session, hub, liquidation_tracker), name="binance-liquidations"),
             asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),
             asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
