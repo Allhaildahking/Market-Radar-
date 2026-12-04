@@ -452,19 +452,22 @@ async def economic_calendar(session, hub):
             # It provides an independent fallback for dated US releases when BLS blocks requests.
             fred_total, fred_errors = 0, []
             fred_now = datetime.now(CENTRAL)
-            for offset in range(8):
-                day = (fred_now.date() + timedelta(days=offset)).isoformat()
-                url = FRED_CALENDAR.format(date=day)
-                try:
-                    html = await _get_text(session, url)
-                    events = parse_fred_calendar(html, url)
-                    await _publish_events(hub, events)
-                    fred_total += len(events)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as exc:
-                    fred_errors.append(str(exc)[:120])
-                    log.warning("FRED release calendar failed for %s: %s", day, exc)
+            fred_days = [(fred_now.date() + timedelta(days=offset)).isoformat() for offset in range(8)]
+            fred_urls = [FRED_CALENDAR.format(date=day) for day in fred_days]
+            fred_results = await asyncio.gather(
+                *(_get_text(session, url) for url in fred_urls),
+                return_exceptions=True,
+            )
+            for day, url, result in zip(fred_days, fred_urls, fred_results):
+                if isinstance(result, asyncio.CancelledError):
+                    raise result
+                if isinstance(result, Exception):
+                    fred_errors.append(str(result)[:120])
+                    log.warning("FRED release calendar failed for %s: %s", day, result)
+                    continue
+                events = parse_fred_calendar(result, url)
+                await _publish_events(hub, events)
+                fred_total += len(events)
             hub.calendar_sources["FRED"] = {
                 "status": "ok" if fred_total else "degraded", "events": fred_total,
                 "last_success": datetime.now(UTC).isoformat() if fred_total else None,
