@@ -71,12 +71,7 @@ def test_new_fresh_official_detail_is_published_after_timestamp_validation():
         scraper = PublicAnnouncementScraper(None, store, hub)
         published = datetime.now(timezone.utc) - timedelta(minutes=2)
         async def detail(*args):
-            return {
-                "title": "Federal Reserve announces a new policy decision",
-                "published": published.isoformat(),
-                "summary": "The Federal Reserve announced a policy decision after its meeting.",
-                "url": "https://www.federalreserve.gov/newsevents/pressreleases/test.htm",
-            }
+            return f'<html><head><meta property="og:title" content="Federal Reserve announces a new policy decision"><meta property="article:published_time" content="{published.isoformat()}"></head><body><article><p>The Federal Reserve announced a policy decision after its meeting.</p></article></body></html>'
         scraper._get_html = detail
         result = await scraper._process_new_announcement(
             next(source for source in SOURCES if source["name"] == "Federal Reserve"),
@@ -98,12 +93,7 @@ def test_old_official_detail_is_archived_not_published():
         scraper = PublicAnnouncementScraper(None, store, hub)
         published = datetime.now(timezone.utc) - timedelta(days=4)
         async def detail(*args):
-            return {
-                "title": "Federal Reserve announces an older policy decision",
-                "published": published.isoformat(),
-                "summary": "Older official announcement.",
-                "url": "https://www.federalreserve.gov/newsevents/pressreleases/old.htm",
-            }
+            return f'<html><head><meta property="og:title" content="Federal Reserve announces an older policy decision"><meta property="article:published_time" content="{published.isoformat()}"></head><body><article><p>Older official announcement.</p></article></body></html>'
         scraper._get_html = detail
         result = await scraper._process_new_announcement(
             next(source for source in SOURCES if source["name"] == "Federal Reserve"),
