@@ -73,6 +73,23 @@ def normalize(source: str, entry: dict) -> dict | None:
         "reason": result.reason,
     }
 
+
+def display_category(feed: dict, assets: list[str] | None = None) -> str:
+    """Map publisher/source taxonomy into stable terminal categories."""
+    source_category = (feed or {}).get("category", "publisher")
+    asset_set = set(assets or [])
+    if "CRYPTO" in asset_set or source_category == "crypto_media":
+        return "Crypto"
+    if source_category in {"central_bank", "economic_data", "regulator"}:
+        return "Macro"
+    if source_category == "business_news":
+        return "Business"
+    if source_category == "world_news":
+        return "News"
+    if "EQUITIES" in asset_set or "STOCKS" in asset_set:
+        return "Stocks"
+    return "Finance"
+
 class Collector:
     def __init__(self, session, store, telegram, feeds, interval, timeout,
                  min_level="MEDIUM", bootstrap_silent=True, hub=None):
@@ -137,7 +154,7 @@ class Collector:
                     # On startup, publish recent headlines to the live terminal without
                     # sending alert notifications. Older/undated items remain archived.
                     if published_is_fresh(item.get("published")):
-                        item["category"] = "Crypto" if "CRYPTO" in item["assets"] else ("News" if feed.get("category") == "world_news" else "Finance")
+                        item["category"] = display_category(feed, item["assets"])
                         item["feed_category"] = feed.get("category", "publisher")
                         item["bootstrap_snapshot"] = True
                         event = source_event(item, feed.get("category", "publisher"))
@@ -165,7 +182,7 @@ class Collector:
                         item["historical_seed"] = True
                         self.store.save_item(item)
                         continue
-                    item["category"] = "Crypto" if "CRYPTO" in item["assets"] else "Finance"
+                    item["category"] = display_category(feed, item["assets"])
                     item["feed_category"] = feed.get("category", "publisher")
                     event = source_event(item, feed.get("category", "publisher"))
                     if self.hub:
