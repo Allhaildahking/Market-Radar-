@@ -102,8 +102,8 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
     if "nonfarm payroll employment" not in summary.lower():
         return None
     embargo = re.search(
-        r"8:30\\s*a\\.m\\.\\s*\\(ET\\)\\s*(?:[A-Za-z]+,?\\s+)?"
-        r"(?P<date>[A-Za-z]+\\s+\\d{1,2},\\s+\\d{4})",
+        r"8:30\s*a\.m\.\s*\(ET\)\s*(?:[A-Za-z]+,?\s+)?"
+        r"(?P<date>[A-Za-z]+\s+\d{1,2},\s+\d{4})",
         page_text, re.IGNORECASE,
     )
     if not embargo:
@@ -117,7 +117,7 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
         return None
     heading = soup.find(["h1", "h2"])
     title = clean_text(heading.get_text(" ", strip=True) if heading else "The Employment Situation", 350)
-    month = re.search(r"THE EMPLOYMENT SITUATION\\s*[-–]\\s*([A-Za-z]+\\s+\\d{4})", page_text, re.I)
+    month = re.search(r"THE EMPLOYMENT SITUATION\s*[-–]\s*([A-Za-z]+\s+\d{4})", page_text, re.I)
     if month:
         title = "The Employment Situation - " + month.group(1)
     link = "https://www.bls.gov/news.release/empsit.nr0.htm"
