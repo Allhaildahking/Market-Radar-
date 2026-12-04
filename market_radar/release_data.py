@@ -33,8 +33,8 @@ _REVISION = re.compile(
 def parse_employment_situation(title: str, summary: str = "") -> dict | None:
     """Extract NFP, unemployment, earnings and revisions when stated verbatim."""
     text = " ".join(part for part in (title or "", summary or "") if part)
-    payroll = _PAYROLL.search(text)
-    unemployment = _UNEMPLOYMENT.search(text)
+    payroll = _PAYROLL.search(text) or _PAYROLL_PAREN.search(text)
+    unemployment = _UNEMPLOYMENT.search(text) or _JOBLESS_RATE.search(text)
     earnings = _AHE.search(text)
     revisions = []
     for match in _REVISION.finditer(text):
@@ -57,7 +57,7 @@ def parse_employment_situation(title: str, summary: str = "") -> dict | None:
             payroll_change = -abs(payroll_change)
         else:
             payroll_change = abs(payroll_change)
-        reference_month = payroll.group("month")
+        reference_month = payroll.groupdict().get("month")
 
     return {
         "indicator": "NFP",
