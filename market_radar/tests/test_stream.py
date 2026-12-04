@@ -67,3 +67,14 @@ def test_replay_plan_signals_when_replay_would_exceed_limit():
     assert len(replay) == 100
     assert replay[0]["id"] == 51
     assert gap["reason"] == "replay_limit_exceeded"
+
+
+def test_initial_connection_signals_snapshot_recovery_when_replay_is_truncated():
+    hub = EventHub(replay_size=250)
+    async def seed():
+        for number in range(150):
+            await hub.publish("news", {"n": number})
+    asyncio.run(seed())
+    _, replay, gap = hub.replay_plan(0, limit=100)
+    assert len(replay) == 100
+    assert gap["reason"] == "initial_replay_truncated"
