@@ -8,7 +8,7 @@ import asyncio
 import hashlib
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
@@ -223,6 +223,9 @@ def parse_statcan_schedule(html, now=None):
     def add_release(title, event_year, month_num, day):
         title = re.sub(r"^\(lockup\)\s*", "", title, flags=re.I)
         title = re.sub(r"\s+", " ", title).strip()
+        if title.rstrip(",").strip().lower() == "labour force survey":
+            reference_month = datetime(event_year, month_num, 1) - timedelta(days=1)
+            title = f"Labour Force Survey, {reference_month.strftime('%B %Y')}"
         if len(title) < 8 or len(title) > 220:
             return
         if title.startswith("(") or "@" in title or re.search(r"\b\d{3}[-.) ]\d{3}[- -]\d{4}\b", title):
