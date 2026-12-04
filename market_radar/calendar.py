@@ -1,9 +1,12 @@
-"""Economic calendar ingestion from the New York Fed's public monthly calendar.
+"""Official economic-calendar ingestion.
 
-Times are published in US Eastern Time and normalized to UTC. This feed is a
-schedule, not a source of actual/forecast/previous values.
+BLS events are read from the agency's published iCalendar feed, Statistics
+Canada events from its official release schedule, and US indicator events from
+the New York Fed calendar. All timestamps are normalized to UTC; clients render
+them in the selected local timezone. Schedule entries never imply actual data.
 """
 import asyncio
+import hashlib
 import logging
 import re
 from datetime import datetime, timezone
@@ -12,12 +15,96 @@ from bs4 import BeautifulSoup
 
 log = logging.getLogger("market_radar.calendar")
 ET = ZoneInfo("America/New_York")
+UTC = timezone.utc
 MONTHS = {1:"jan",2:"feb",3:"mar",4:"apr",5:"may",6:"jun",7:"jul",8:"aug",9:"sep",10:"oct",11:"nov",12:"dec"}
 BASE = "https://www.newyorkfed.org/research/calendars/i-{mon}{yy}.html"
-IMPACT_HIGH = ("initial claims", "employment situation", "consumer price", "producer price",
-               "personal income", "pce", "gross domestic product", "fomc", "interest rate")
+BLS_ICS = "https://www.bls.gov/schedule/news_release/bls.ics"
+STATCAN_URL = "https://www150.statcan.gc.ca/n1/dai-quo/cal2-eng.htm"
+BLS_URL = "https://www.bls.gov/schedule/news_release/empsit.htm"
+IMPACT_HIGH = ("initial claims", "employment situation", "labour force survey", "labor force survey",
+               "consumer price", "producer price", "personal income", "pce", "gross domestic product",
+               "fomc", "interest rate", "employment change", "unemployment")
 IMPACT_MED = ("ism", "jolts", "retail sales", "industrial production", "trade", "consumer confidence",
-              "empire state", "philadelphia fed", "durable goods", "housing", "payroll")
+              "empire state", "philadelphia fed", "durable goods", "housing", "payroll", "productivity")
+
+
+def _impact(title):
+    low = title.lower()
+    return "HIGH" if any(k in low for k in IMPACT_HIGH) else "MEDIUM" if any(k in low for k in IMPACT_MED) else "LOW"
+
+
+def _make_event(title, local, source, source_url, country, source_id=None, timezone_name="America/New_York"):
+    title = re.sub(r"\\s+", " ", title).strip()
+    if not title or not isinstance(local, datetime):
+        return None
+    if local.tzinfo is None:
+        local = local.replace(tzinfo=ET)
+    utc = local.astimezone(UTC)
+    identity = source_id or f"{source}|{utc.isoformat()}|{title}"
+    event_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24]
+    return {
+        "id": event_id, "title": title, "country": country, "source": source,
+        "source_url": source_url, "starts_at": utc.isoformat(),
+        "timestamp": int(utc.timestamp() * 1000),
+        "date_text": local.strftime("%a %b %d · %I:%M %p %Z"),
+        "local_time": local.strftime("%H:%M %Z"), "timezone": timezone_name,
+        "impact": _impact(title), "actual": None, "forecast": None, "previous": None,
+        "verified": True, "schedule_only": True,
+        "fetched_at": datetime.now(UTC).isoformat(),
+    }
+
+
+def _unescape_ical(value):
+    return value.replace(r"\\n", " ").replace(r"\\,", ",").replace(r"\\;", ";").replace(r"\\\\", "\\")
+
+
+def parse_icalendar(text, source="US Bureau of Labor Statistics", country="US", default_tz=ET):
+    """Parse VEVENTs from a public ICS feed without requiring an extra package."""
+    lines = []
+    for raw in (text or "").replace("\r\n ", "").replace("\n ", "").splitlines():
+        lines.append(raw.strip())
+    events, current = [], None
+    for line in lines:
+        if line == "BEGIN:VEVENT":
+            current = {}
+            continue
+        if line == "END:VEVENT":
+            if current:
+                start_prop = current.get("DTSTART")
+                summary = _unescape_ical(current.get("SUMMARY", ""))
+                if start_prop and summary:
+                    prop, value = start_prop
+                    try:
+                        if value.endswith("Z"):
+                            local = datetime.strptime(value, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
+                        elif re.fullmatch(r"\\d{8}T\\d{6}", value):
+                            zone_name = re.search(r"TZID=([^;:]+)", prop)
+                            tz = ZoneInfo(zone_name.group(1)) if zone_name else default_tz
+                            local = datetime.strptime(value, "%Y%m%dT%H%M%S").replace(tzinfo=tz)
+                        elif re.fullmatch(r"\\d{8}T\\d{4}", value):
+                            zone_name = re.search(r"TZID=([^;:]+)", prop)
+                            tz = ZoneInfo(zone_name.group(1)) if zone_name else default_tz
+                            local = datetime.strptime(value, "%Y%m%dT%H%M").replace(tzinfo=tz)
+                        else:
+                            local = None
+                        if local:
+                            url = _unescape_ical(current.get("URL", "")) or (BLS_URL if country == "US" else STATCAN_URL)
+                            event = _make_event(summary, local, source, url, country,
+                                                current.get("UID") or None, str(local.tzinfo))
+                            if event:
+                                events.append(event)
+                    except (ValueError, KeyError):
+                        log.debug("Skipping unparseable ICS event: %s", summary)
+            current = None
+            continue
+        if current is None or ":" not in line:
+            continue
+        prop, value = line.split(":", 1)
+        key = prop.split(";", 1)[0].upper()
+        if key in {"DTSTART", "SUMMARY", "URL", "UID"}:
+            current[key] = (prop, value) if key == "DTSTART" else value
+    unique = {e["id"]: e for e in events}
+    return list(unique.values())
 
 
 def _parse_month(html, year, month):
@@ -26,7 +113,7 @@ def _parse_month(html, year, month):
     seen = set()
     for cell in soup.select("td"):
         text = " ".join(cell.stripped_strings)
-        day_match = re.match(r"^\s*(\d{1,2})\b", text)
+        day_match = re.match(r"^\\s*(\\d{1,2})\\b", text)
         if not day_match:
             continue
         day = int(day_match.group(1))
@@ -36,15 +123,13 @@ def _parse_month(html, year, month):
             title = " ".join(link.stripped_strings).strip()
             if not title or title.lower() in {"image", "pdf"}:
                 continue
-            # Calendar times appear immediately after each linked event.
-            tail = []
-            node = link.next_sibling
-            for _ in range(4):
+            tail, node = [], link.next_sibling
+            for _ in range(6):
                 if node is None:
                     break
                 tail.append(node.get_text(" ", strip=True) if hasattr(node, "get_text") else str(node).strip())
                 node = node.next_sibling
-            time_match = re.search(r"\((\d{1,2}:\d{2})\)", " ".join(tail))
+            time_match = re.search(r"\\((\\d{1,2}:\\d{2})\\)", " ".join(tail))
             if not time_match:
                 continue
             hour, minute = map(int, time_match.group(1).split(":"))
@@ -56,54 +141,133 @@ def _parse_month(html, year, month):
             if key in seen:
                 continue
             seen.add(key)
-            low = title.lower()
-            impact = "HIGH" if any(k in low for k in IMPACT_HIGH) else "MEDIUM" if any(k in low for k in IMPACT_MED) else "LOW"
-            found.append({
-                "id": "nyfed:" + local.strftime("%Y%m%d%H%M") + ":" + re.sub(r"[^a-z0-9]+", "-", low).strip("-"),
-                "title": title, "country": "US", "source": "Federal Reserve Bank of New York",
-                "source_url": f"https://www.newyorkfed.org/research/calendars/i-{MONTHS[month]}{str(year)[-2:]}.html",
-                "starts_at": local.astimezone(timezone.utc).isoformat(),
-                "timestamp": int(local.timestamp() * 1000),
-                "date_text": local.strftime("%a %b %d · %I:%M %p ET"),
-                "local_time": local.strftime("%H:%M ET"), "timezone": "America/New_York",
-                "impact": impact, "actual": None, "forecast": None, "previous": None,
-                "verified": True, "schedule_only": True,
-                "fetched_at": datetime.now(timezone.utc).isoformat(),
-            })
+            url = BASE.format(mon=MONTHS[month], yy=str(year)[-2:])
+            event = _make_event(title, local, "Federal Reserve Bank of New York", url, "US", f"nyfed:{key}")
+            if event:
+                found.append(event)
     return found
 
 
+def parse_statcan_schedule(html, now=None):
+    """Parse dated releases from Statistics Canada's official two-week schedule.
+
+    The Daily states that scheduled releases are published at 08:30 Eastern.
+    We use that stated publication time rather than guessing per-event times.
+    """
+    soup = BeautifulSoup(html or "", "html.parser")
+    lines = [re.sub(r"\\s+", " ", x).strip() for x in soup.get_text("\\n", strip=True).splitlines()]
+    lines = [x for x in lines if x]
+    date_re = re.compile(r"^(January|February|March|April|May|June|July|August|September|October|November|December)\\s+(\\d{1,2})$", re.I)
+    now = now or datetime.now(ET)
+    year = now.year
+    current_month = now.month
+    results = []
+    active_date = None
+    for line in lines:
+        match = date_re.match(line)
+        if match:
+            month_num = datetime.strptime(match.group(1), "%B").month
+            if current_month == 12 and month_num == 1:
+                year = now.year + 1
+            elif current_month == 1 and month_num == 12:
+                year = now.year - 1
+            active_date = (year, month_num, int(match.group(2)))
+            continue
+        if not active_date:
+            continue
+        if line.lower() in {"upcoming releases", "the daily", "pdf version (90 kb)"}:
+            continue
+        if re.match(r"^\\d+\\.?$", line) or line.lower() == "(lockup)" or line.startswith("("):
+            continue
+        if len(line) < 8 or len(line) > 220:
+            continue
+        if re.search(r"\\b(contact|media relations)\\b", line, re.I):
+            continue
+        try:
+            local = datetime(*active_date, 8, 30, tzinfo=ET)
+        except ValueError:
+            continue
+        event = _make_event(line, local, "Statistics Canada", STATCAN_URL, "CA",
+                            f"statcan:{active_date}:{line}")
+        if event:
+            results.append(event)
+    return list({e["id"]: e for e in results}.values())
+
+
+async def _get_text(session, url):
+    async with session.get(url, headers={"User-Agent": "MarketRadar/1.0 (+official economic calendar)"}) as response:
+        response.raise_for_status()
+        return await response.text()
+
+
+async def _publish_events(hub, events):
+    if not hasattr(hub, "calendar_events"):
+        hub.calendar_events = {}
+    for event in events:
+        previous = hub.calendar_events.get(event["id"])
+        hub.calendar_events[event["id"]] = event
+        if previous != event:
+            await hub.publish("calendar", event)
+
+
 async def economic_calendar(session, hub):
-    """Refresh current and next month's official NY Fed indicator calendar."""
+    """Refresh independent official schedule sources; one outage won't blank all."""
+    if not hasattr(hub, "calendar_events"):
+        hub.calendar_events = {}
+    if not hasattr(hub, "calendar_sources"):
+        hub.calendar_sources = {}
     delay = 900
-    published = {}
     while True:
         try:
             now = datetime.now(ET)
-            months = [(now.year, now.month)]
-            if now.month == 12:
-                months.append((now.year + 1, 1))
-            else:
-                months.append((now.year, now.month + 1))
-            total = 0
+            tasks = []
+            # BLS publishes a first-party ICS subscription covering its national releases.
+            try:
+                ics = await _get_text(session, BLS_ICS)
+                bls_events = parse_icalendar(ics, source="US Bureau of Labor Statistics", country="US")
+                await _publish_events(hub, bls_events)
+                hub.calendar_sources["BLS"] = {"status": "ok", "events": len(bls_events), "last_success": datetime.now(UTC).isoformat(), "url": BLS_ICS}
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                hub.calendar_sources["BLS"] = {"status": "degraded", "last_error": str(exc)[:200], "url": BLS_ICS}
+                log.warning("BLS calendar refresh failed: %s", exc)
+
+            try:
+                html = await _get_text(session, STATCAN_URL)
+                statcan_events = parse_statcan_schedule(html, now=now)
+                await _publish_events(hub, statcan_events)
+                hub.calendar_sources["Statistics Canada"] = {"status": "ok", "events": len(statcan_events), "last_success": datetime.now(UTC).isoformat(), "url": STATCAN_URL}
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                hub.calendar_sources["Statistics Canada"] = {"status": "degraded", "last_error": str(exc)[:200], "url": STATCAN_URL}
+                log.warning("Statistics Canada calendar refresh failed: %s", exc)
+
+            months = [(now.year, now.month), (now.year + (now.month == 12), 1 if now.month == 12 else now.month + 1)]
+            nyfed_total = 0
             for year, month in months:
-                url = BASE.format(mon=MONTHS[month], yy=str(year)[-2:])
-                async with session.get(url, headers={"User-Agent":"MarketRadar/1.0 (+economic calendar)"}) as response:
-                    response.raise_for_status()
-                    html = await response.text()
-                events = _parse_month(html, year, month)
-                for event in events:
-                    previous = published.get(event["id"])
-                    if previous != event["starts_at"]:
-                        await hub.publish("calendar", event)
-                        published[event["id"]] = event["starts_at"]
-                    total += 1
-            log.info("Economic calendar refreshed: %s scheduled events across %s months", total, len(months))
+                try:
+                    url = BASE.format(mon=MONTHS[month], yy=str(year)[-2:])
+                    html = await _get_text(session, url)
+                    events = _parse_month(html, year, month)
+                    await _publish_events(hub, events)
+                    nyfed_total += len(events)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    log.warning("New York Fed calendar refresh failed for %s-%02d: %s", year, month, exc)
+            hub.calendar_sources["New York Fed"] = {
+                "status": "ok" if nyfed_total else "degraded",
+                "events": nyfed_total, "last_success": datetime.now(UTC).isoformat() if nyfed_total else None,
+                "url": "https://www.newyorkfed.org/research/calendars/",
+            }
+            log.info("Official economic calendar refreshed: %s total unique events", len(hub.calendar_events))
             delay = 900
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.warning("New York Fed calendar refresh failed: %s", exc)
+            log.warning("Economic calendar refresh failed: %s", exc)
             delay = min(delay * 2, 3600)
         await asyncio.sleep(delay)
 
