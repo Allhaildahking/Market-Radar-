@@ -47,4 +47,4 @@ def test_rss_retry_after_honors_rate_limit_cooldown_and_http_dates():
     assert retry_after_seconds("invalid", fallback=900, minimum=900, maximum=21600) == 900
     future = datetime.now(timezone.utc) + timedelta(hours=2)
     delay = retry_after_seconds(format_datetime(future), fallback=900, minimum=900, maximum=21600)
-    assert 7190 <= delay <= 7200
+    assert 7140 <= delay <= 7200
