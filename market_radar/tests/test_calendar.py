@@ -9,7 +9,7 @@ def test_bls_ics_event_is_normalized_from_eastern_to_utc():
 BEGIN:VEVENT
 UID:employment-situation-20261204
 DTSTART;TZID=America/New_York:20261204T083000
-SUMMARY:Employment Situation\\\\, November 2026
+SUMMARY:Employment Situation\\, November 2026
 URL:https://www.bls.gov/news.release/empsit.nr0.htm
 END:VEVENT
 END:VCALENDAR"""
