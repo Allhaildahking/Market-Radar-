@@ -64,7 +64,10 @@ class XIntel:
         self.official_handles = {x.strip().lstrip("@").lower() for x in os.getenv("X_OFFICIAL_HANDLES", "").split(",") if x.strip()}
         self.interval = max(5, int(os.getenv("X_POLL_INTERVAL_SECONDS", "15")))
         self.max_age_hours = max(1, int(os.getenv("X_MAX_AGE_HOURS", "24")))
-        self.enabled = bool(self.template and self.handles)
+        self.enabled = bool(
+            self.template and self.handles
+            and os.getenv("X_INTEL_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+        )
         self.last_success = None
         self.last_error = None
         self.published = 0
