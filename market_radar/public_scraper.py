@@ -1,6 +1,6 @@
 """Polite scraper for public official announcement index pages.
 
-It reads only publicly accessible listing pages, respects conditional HTTP caching,
+It reads publicly accessible listing pages, respects conditional HTTP caching,
 uses a conservative poll interval, and never attempts login/captcha/access-control bypass.
 """
 import asyncio
@@ -29,11 +29,17 @@ SOURCES = (
         "path": re.compile(r"/PressRoom/PressReleases/[^/?#]+", re.I),
     },
     {
+        "name": "Federal Reserve",
+        "url": "https://www.federalreserve.gov/newsevents/pressreleases.htm",
+        "path": re.compile(r"/newsevents/pressreleases/[^/?#]+\.htm", re.I),
+    },
+    {
         "name": "European Central Bank",
         "url": "https://www.ecb.europa.eu/press/pr/html/index.en.html",
         "path": re.compile(r"/press/pr/date/[^/?#]+", re.I),
     },
 )
+
 
 def extract_announcements(html, page_url, source):
     soup = BeautifulSoup(html, "html.parser")
@@ -54,6 +60,7 @@ def extract_announcements(html, page_url, source):
         seen.add(href)
         found.append({"title": title, "link": href})
     return found
+
 
 class PublicAnnouncementScraper:
     def __init__(self, session, store, hub, interval=None):
@@ -118,8 +125,6 @@ class PublicAnnouncementScraper:
                 })
                 if not item or self.store.has_seen(item["id"]):
                     continue
-                # Index pages lack a reliable publication timestamp for every link.
-                # Keep newly discovered links archived until a dated detail page is verified.
                 item["historical_seed"] = True
                 item["stale_archive"] = True
                 self.store.save_item(item)
