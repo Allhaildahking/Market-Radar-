@@ -35,16 +35,30 @@ _RULES = {
 }
 
 
+_IDENTITY_ALIASES = {
+    "consumer price index": _RULES["consumer price index"],
+    "consumer price indexes": _RULES["consumer price index"],
+    "producer price index": _RULES["producer price index (ppi)"],
+    "producer price indexes": _RULES["producer price index (ppi)"],
+    "producer price index (ppi)": _RULES["producer price index (ppi)"],
+    "employment situation": _RULES["employment situation"],
+    "jolts": _RULES["jolts"],
+    "job openings and labor turnover survey": _RULES["jolts"],
+    "job openings and labor turnover": _RULES["jolts"],
+}
+
+
 def canonical_bls_identity(title, local):
     """Return a stable identity shared by BLS ICS and its NY Fed fallback."""
     normalized = re.sub(r"\s+", " ", str(title or "")).strip().casefold()
     rule = next(
         (
             value
-            for alias, value in _RULES.items()
+            for alias, value in _IDENTITY_ALIASES.items()
             if normalized == alias
             or normalized.startswith(alias + ",")
             or normalized.startswith(alias + " for ")
+            or normalized.startswith(alias + " (")
         ),
         None,
     )
