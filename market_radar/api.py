@@ -65,7 +65,8 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         return web.json_response({
             "status": "degraded" if degraded else "ok", "service": "market-radar",
             "degraded_sources": degraded_sources, "degraded_components": degraded_components,
-            "calendar": {"events": len(getattr(hub, "calendar_events", {})), "sources": calendar_sources},
+            "calendar": {"status": "ok" if calendar_healthy else "degraded",
+                         "events": len(getattr(hub, "calendar_events", {})), "sources": calendar_sources},
             "stream": hub.status(), "x_intel": x_state,
             "gdelt": gdelt_state,
             "public_scraper": scraper.status() if scraper else {"enabled": False},
