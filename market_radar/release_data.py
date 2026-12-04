@@ -5,7 +5,12 @@ summary. Missing fields stay null; it never estimates consensus or fills gaps.
 """
 import re
 
-_PAYROLL_PAREN = re.compile(r"(?:payroll employment|nonfarm payroll employment)\s*\(\s*(?P<value>[+-]?[\d,]+)\s*\)", re.IGNORECASE)
+_PAYROLL_PAREN = re.compile(
+    r"(?:payroll employment|nonfarm payroll employment)\\s*"
+    r"(?:was\\s+(?:essentially\\s+)?unchanged\\s+in\\s+(?P<month>[A-Za-z]+)\\s*)?"
+    r"\\(\\s*(?P<value>[+-]?[\\d,]+)\\s*\\)",
+    re.IGNORECASE,
+)
 _JOBLESS_RATE = re.compile(r"(?:jobless|unemployment)\s+rate\s*\(\s*(?P<value>\d+(?:\.\d+)?)\s*%\s*\)", re.IGNORECASE)
 
 _PAYROLL = re.compile(
