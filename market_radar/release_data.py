@@ -85,7 +85,7 @@ _PPI_MONTHLY = re.compile(
 )
 _PREVIOUS_MONTHLY = re.compile(
     r"after (?:rising|increasing|advancing|falling|declining|decreasing) "
-    r"(?P<value>[+-]?\\d+(?:\\.\\d+)?)\\s*percent in "
+    r"(?P<value>[+-]?\d+(?:\.\d+)?)\\s*percent in "
     r"(?P<month>[A-Za-z]+)",
     re.IGNORECASE,
 )
