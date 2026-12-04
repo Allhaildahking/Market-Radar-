@@ -47,11 +47,13 @@ def test_bls_monthly_schedule_mirror_parses_release_time_and_timezone():
     html = """<table><tr><td><h1>December 2026</h1></td></tr><tr><td>
     <table><thead><tr><th><p>Date</p></th><th><p>Time</p></th><th><p>Release</p></th></tr></thead>
     <tbody><tr><td><p>Friday, December 4, 2026</p></td><td><p>08:30 AM</p></td>
-    <td><p><strong>Employment Situation</strong> for November 2026</p></td></tr></tbody></table>
+    <td><p><strong>Employment Situation</strong> for November 2026</p></td></tr>
+    <tr><td><p>Tuesday, December 8, 2026</p></td><td><p>08:30 AM</p></td>
+    <td><p><strong>Productivity and Costs (R)</strong> for Third Quarter 2026</p></td></tr></tbody></table>
     </td></tr></table>"""
     events = parse_bls_schedule_list(html, 2026, 12)
-    assert len(events) == 1
-    event = events[0]
+    assert len(events) == 2
+    event = next(item for item in events if "Employment Situation" in item["title"])
     assert event["starts_at"] == "2026-12-04T13:30:00+00:00"
     assert event["country"] == "US"
     assert event["source"] == "US Bureau of Labor Statistics"
