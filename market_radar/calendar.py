@@ -8,18 +8,20 @@ import asyncio
 import hashlib
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 log = logging.getLogger("market_radar.calendar")
 ET = ZoneInfo("America/New_York")
+CENTRAL = ZoneInfo("America/Chicago")
 UTC = timezone.utc
 MONTHS = {1:"jan",2:"feb",3:"mar",4:"apr",5:"may",6:"jun",7:"jul",8:"aug",9:"sep",10:"oct",11:"nov",12:"dec"}
 BASE = "https://www.newyorkfed.org/research/calendars/i-{mon}{yy}.html"
 BLS_ICS = "https://www.bls.gov/schedule/news_release/bls.ics"
 STATCAN_URL = "https://www150.statcan.gc.ca/n1/dai-quo/cal2-eng.htm"
 BLS_URL = "https://blsmon1.bls.gov/news.release/empsit.nr0.htm"
+FRED_CALENDAR = "https://fred.stlouisfed.org/releases/calendar?ve={date}&view=week&vs={date}"
 BLS_MIRROR_SCHEDULE = "https://blsmon1.bls.gov/schedule/{year}/{month:02d}_sched_list.htm"
 IMPACT_HIGH = ("initial claims", "employment situation", "labour force survey", "labor force survey",
                "consumer price", "producer price", "personal income", "pce", "gross domestic product",
@@ -188,6 +190,59 @@ def _parse_month(html, year, month):
     return found
 
 
+def parse_fred_calendar(html, source_url):
+    """Parse one day from the St. Louis Fed's public release calendar (US Central time)."""
+    soup = BeautifulSoup(html or "", "html.parser")
+    events, active_date = [], None
+    date_pattern = re.compile(
+        r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+"
+        r"(?P<month>[A-Za-z]+)\s+(?P<day>\d{1,2}),\s+(?P<year>\d{4})",
+        re.I,
+    )
+    time_pattern = re.compile(r"(?P<hour>\d{1,2}:\d{2})\s*(?P<ampm>AM|PM)", re.I)
+    for row in soup.select("tr"):
+        cells = [cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"], recursive=False)]
+        if not cells:
+            continue
+        date_match = date_pattern.search(cells[0])
+        if date_match:
+            try:
+                active_date = (
+                    int(date_match.group("year")),
+                    datetime.strptime(date_match.group("month"), "%B").month,
+                    int(date_match.group("day")),
+                )
+            except ValueError:
+                active_date = None
+            continue
+        if not active_date or len(cells) < 2:
+            continue
+        time_match = time_pattern.search(cells[0])
+        title = re.sub(r"\s+", " ", cells[1]).strip()
+        if not time_match or not title:
+            continue
+        try:
+            local = datetime(
+                *active_date,
+                int(time_match.group("hour").split(":")[0]),
+                int(time_match.group("hour").split(":")[1]),
+                tzinfo=CENTRAL,
+            )
+            if time_match.group("ampm").upper() == "PM" and local.hour != 12:
+                local = local.replace(hour=local.hour + 12)
+            elif time_match.group("ampm").upper() == "AM" and local.hour == 12:
+                local = local.replace(hour=0)
+        except ValueError:
+            continue
+        event = _make_event(title, local, "Federal Reserve Bank of St. Louis (FRED)",
+                            source_url, "US",
+                            f"fred:{active_date}:{local.strftime('%H:%M')}:{title}",
+                            "America/Chicago")
+        if event:
+            events.append(event)
+    return list({event["id"]: event for event in events}.values())
+
+
 def parse_statcan_schedule(html, now=None):
     """Parse Statistics Canada's official dated release list; The Daily publishes at 08:30 ET."""
     soup = BeautifulSoup(html or "", "html.parser")
@@ -311,6 +366,29 @@ async def economic_calendar(session, hub):
             hub.calendar_sources["New York Fed"] = {"status": "ok" if total else "degraded", "events": total,
                 "last_success": datetime.now(UTC).isoformat() if total else None,
                 "url": "https://www.newyorkfed.org/research/calendars/"}
+
+            # FRED is a Federal Reserve Bank of St. Louis schedule aggregator.
+            # It provides an independent fallback for dated US releases when BLS blocks requests.
+            fred_total, fred_errors = 0, []
+            for offset in range(8):
+                day = (now.date() + timedelta(days=offset)).isoformat()
+                url = FRED_CALENDAR.format(date=day)
+                try:
+                    html = await _get_text(session, url)
+                    events = parse_fred_calendar(html, url)
+                    await _publish_events(hub, events)
+                    fred_total += len(events)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    fred_errors.append(str(exc)[:120])
+                    log.warning("FRED release calendar failed for %s: %s", day, exc)
+            hub.calendar_sources["FRED"] = {
+                "status": "ok" if fred_total else "degraded", "events": fred_total,
+                "last_success": datetime.now(UTC).isoformat() if fred_total else None,
+                "last_error": fred_errors[-1] if fred_errors and not fred_total else None,
+                "url": "https://fred.stlouisfed.org/releases/calendar",
+            }
             log.info("Official calendar refreshed: %s unique events", len(hub.calendar_events))
             delay = 900
         except asyncio.CancelledError:
