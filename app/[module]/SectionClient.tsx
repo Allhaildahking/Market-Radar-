@@ -31,7 +31,7 @@ export default function DataSection({ section: rawSection }: { section: string }
   const valid = Object.prototype.hasOwnProperty.call(titles, section);
   const [menu, setMenu] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [timeZoneChoice, setTimeZoneChoice] = useState<string>("local");
+  const [timeZoneChoice, setTimeZoneChoice] = useState<string>("Africa/Lagos");
   const [releaseReports, setReleaseReports] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
   const [stories, setStories] = useState<any[]>([]);
