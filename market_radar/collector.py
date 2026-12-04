@@ -106,19 +106,23 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
     title = clean_text(heading.get_text(" ", strip=True) if heading else "", 350)
     if not title:
         title = clean_text(soup.title.get_text(" ", strip=True) if soup.title else "", 350)
-    summary = ""
+    relevant = []
     for paragraph in soup.find_all("p"):
         candidate = clean_text(paragraph.get_text(" ", strip=True), 5000)
-        if "nonfarm payroll employment" in candidate.lower() or "unemployment rate" in candidate.lower():
-            summary = candidate
-            break
+        low = candidate.lower()
+        if any(term in low for term in (
+            "nonfarm payroll employment", "unemployment rate", "average hourly earnings",
+            "was revised", "were revised", "employment increased", "employment decreased",
+        )):
+            relevant.append(candidate)
+    summary = " ".join(relevant[:12])
     if not title or not summary:
         return None
 
     published = None
     embargo = re.search(
-        r"8:30\\s*a\\.m\\.\\s*\\(ET\\)\\s*(?:[A-Za-z]+,?\\s+)?"
-        r"(?P<date>[A-Za-z]+\\s+\\d{1,2},\\s+\\d{4})",
+        r"8:30\s*a\.m\.\s*\(ET\)\s*(?:[A-Za-z]+,?\s+)?"
+        r"(?P<date>[A-Za-z]+\s+\d{1,2},\s+\d{4})",
         page_text, re.IGNORECASE,
     )
     if embargo:
