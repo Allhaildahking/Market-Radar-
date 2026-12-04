@@ -93,3 +93,17 @@ def test_calendar_deduplication_keeps_the_most_descriptive_title():
     assert len(hub.calendar_events) == 1
     event = next(iter(hub.calendar_events.values()))
     assert event["title"] == "Labour Force Survey, November 2026"
+
+
+def test_statcan_parser_preserves_reference_period_near_contact_details():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from market_radar.calendar import parse_statcan_schedule
+
+    html = """<html><body><h3>December 4</h3><ul>
+    <li>Labour Force Survey,<p class="contact">November 2026 (Andrew Fields, 613-290-1655)</p></li>
+    </ul></body></html>"""
+    now = datetime(2026, 12, 4, 9, 0, tzinfo=ZoneInfo("America/New_York"))
+    events = parse_statcan_schedule(html, now=now)
+    assert len(events) == 1
+    assert events[0]["title"] == "Labour Force Survey, November 2026"
