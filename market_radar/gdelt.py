@@ -5,6 +5,7 @@ import os
 import re
 import time
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 
 import feedparser
@@ -21,18 +22,30 @@ class GDELTRateLimited(Exception):
         super().__init__("GDELT rate limit reached")
         self.retry_after = retry_after
 
-def parse_retry_after(value, fallback=60):
-    try:
-        return max(60, min(900, int(value)))
-    except (TypeError, ValueError):
-        return max(60, min(900, int(fallback)))
+def parse_retry_after(value, fallback=1800):
+    """Honor both delta-seconds and HTTP-date Retry-After headers."""
+    delay = None
+    if value:
+        try:
+            delay = int(value)
+        except (TypeError, ValueError):
+            try:
+                retry_at = parsedate_to_datetime(str(value))
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                delay = int((retry_at - datetime.now(timezone.utc)).total_seconds())
+            except (TypeError, ValueError, OverflowError):
+                delay = None
+    if delay is None:
+        delay = fallback
+    return max(1800, min(21600, int(delay)))
 
 class GDELTDiscovery:
     def __init__(self, session, store, hub, interval=None, queries=None):
         self.session, self.store, self.hub = session, store, hub
         self.interval = max(60, int(interval or os.getenv("GDELT_POLL_INTERVAL_SECONDS", "300")))
         self.targeted_interval = max(60, int(os.getenv("GDELT_TARGETED_INTERVAL_SECONDS", "60")))
-        self.backoff_seconds = 60
+        self.backoff_seconds = 1800
         self.cooldown_until = 0.0
         self.rate_limited = False
         self.queries = queries or [
@@ -116,8 +129,15 @@ class GDELTDiscovery:
                 self.rate_limited = True
                 self.last_error = "HTTP 429; retrying after cooldown"
                 self.cooldown_until = time.monotonic() + delay
-                self.backoff_seconds = min(max(self.backoff_seconds * 2, delay * 2), 900)
-                log.warning("GDELT rate limited; pausing discovery for %ss", delay)
+                self.backoff_seconds = min(max(self.backoff_seconds * 2, delay * 2), 21600)
+                while not self.pending.empty():
+                    try:
+                        self.pending.get_nowait()
+                        self.pending.task_done()
+                    except asyncio.QueueEmpty:
+                        break
+                self.wakeup.clear()
+                log.warning("GDELT rate limited; pausing discovery for %ss and clearing stale targeted searches", delay)
             except Exception as exc:
                 self.last_error = str(exc)[:300]
                 log.warning("GDELT discovery failed: %s", exc)
