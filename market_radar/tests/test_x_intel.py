@@ -1,0 +1,24 @@
+from market_radar.x_intel import XIntel
+
+
+def test_x_bridge_reports_error_when_latest_poll_failed_after_prior_success():
+    bridge = XIntel(None, None, None)
+    bridge.enabled = True
+    bridge.template = "https://bridge.example/{handle}"
+    bridge.handles = ["official"]
+    bridge.last_success = "2026-12-04T18:00:00+00:00"
+    bridge.last_error = "official: HTTP 503"
+    status = bridge.status()
+    assert status["state"] == "error"
+    assert status["last_success"] == "2026-12-04T18:00:00+00:00"
+    assert status["last_error"] == "official: HTTP 503"
+
+
+def test_x_bridge_reports_connected_only_when_current_cycle_has_no_errors():
+    bridge = XIntel(None, None, None)
+    bridge.enabled = True
+    bridge.template = "https://bridge.example/{handle}"
+    bridge.handles = ["official"]
+    bridge.last_success = "2026-12-04T18:00:00+00:00"
+    bridge.last_error = None
+    assert bridge.status()["state"] == "connected"
