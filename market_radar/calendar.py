@@ -10,6 +10,7 @@ import logging
 import re
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
+from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 
 log = logging.getLogger("market_radar.calendar")
