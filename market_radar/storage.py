@@ -96,6 +96,26 @@ class Store:
                 continue
         return items
 
+    def latest_release_items(self, limit=500):
+        """Return bounded, persisted release-metric stories for calendar reconciliation."""
+        limit = max(0, min(int(limit), 1000))
+        with self._lock:
+            rows = self.db.execute(
+                """SELECT payload FROM seen
+                   WHERE payload IS NOT NULL AND payload LIKE '%"release_metrics"%'
+                   ORDER BY detected DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        items = []
+        for row in rows:
+            try:
+                item = json.loads(row[0])
+                if isinstance(item.get("release_metrics"), dict):
+                    items.append(item)
+            except (TypeError, json.JSONDecodeError):
+                continue
+        return items
+
     def source_headers(self, source):
         with self._lock:
             row = self.db.execute(
