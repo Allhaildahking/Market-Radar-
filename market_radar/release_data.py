@@ -83,6 +83,12 @@ _PPI_MONTHLY = re.compile(
     r"\s+(?P<value>[+-]?\d+(?:\.\d+)?)\s*percent",
     re.IGNORECASE,
 )
+_PREVIOUS_MONTHLY = re.compile(
+    r"after (?:rising|increasing|advancing|falling|declining|decreasing) "
+    r"(?P<value>[+-]?\\d+(?:\\.\\d+)?)\\s*percent in "
+    r"(?P<month>[A-Za-z]+)",
+    re.IGNORECASE,
+)
 _YEARLY = re.compile(
     r"(?:over the last 12 months|over the year|12 months ending [A-Za-z]+)"
     r"[^.]{0,140}?(?:increased|rose|advanced|declined|fell|decreased)"
@@ -125,7 +131,8 @@ def parse_bls_release_metrics(title: str, summary: str = "") -> dict | None:
 
     monthly = monthly_pattern.search(text)
     yearly = _YEARLY.search(text)
-    if not monthly and not yearly:
+    previous = _PREVIOUS_MONTHLY.search(text)
+    if not monthly and not yearly and not previous:
         return None
     return {
         "indicator": indicator,
@@ -137,6 +144,6 @@ def parse_bls_release_metrics(title: str, summary: str = "") -> dict | None:
             "year_over_year_percent": _signed_percent(yearly),
         },
         "forecast": None,
-        "previous": None,
+        "previous": {"month_over_month_percent": float(previous.group("value")), "reference_month": previous.group("month")} if previous else None,
         "forecast_status": "not_available_from_official_release",
     }
