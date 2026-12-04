@@ -394,6 +394,8 @@ async def _publish_events(hub, events):
         if previous != event:
             await hub.publish("calendar", event)
 
+    await attach_existing_release_metrics(hub)
+
 
 async def economic_calendar(session, hub):
     """Refresh each official schedule independently so one outage cannot blank the calendar."""
