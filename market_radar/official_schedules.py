@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from bs4 import BeautifulSoup
 
 BEA_SCHEDULE_URL = "https://www.bea.gov/news/schedule/full"
+CENSUS_CALENDAR_URL = "https://www.census.gov/economic-indicators/calendar-listview.html"
 FOMC_CALENDAR_URL = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"
 EASTERN = ZoneInfo("America/New_York")
 
@@ -297,4 +298,53 @@ def parse_fomc_calendar(html, retrieved_at=None):
                         "fetched_at": retrieved_at.isoformat(),
                     })
                     events.append(event)
+    return events
+
+
+
+def parse_census_schedule(html, retrieved_at=None):
+    """Normalize the official Census advance monthly retail-sales schedule."""
+    from .calendar import _make_event
+
+    retrieved_at = retrieved_at or datetime.now(UTC)
+    _require_utc(retrieved_at)
+    pattern = re.compile(
+        r"Advance Monthly Sales for Retail and Food Services.*?"
+        r"(?P<date>[A-Z][a-z]+ \d{1,2}, \d{4}).*?"
+        r"(?P<time>\d{1,2}:\d{2} [AP]M)",
+        re.I | re.S,
+    )
+    events = []
+    seen = set()
+    for match in pattern.finditer(html or ""):
+        try:
+            local = datetime.strptime(
+                f"{match.group('date')} {match.group('time')}",
+                "%B %d, %Y %I:%M %p",
+            ).replace(tzinfo=EASTERN)
+        except ValueError as error:
+            raise ValueError("Census retail release date or time is invalid") from error
+        source_id = f"census:retail:{local.date().isoformat()}"
+        if source_id in seen:
+            continue
+        seen.add(source_id)
+        event = _make_event(
+            "Advance Monthly Sales for Retail and Food Services",
+            local,
+            "U.S. Census Bureau",
+            CENSUS_CALENDAR_URL,
+            "US",
+            source_id,
+            "America/New_York",
+        )
+        if event:
+            event.update({
+                "schedule_provider": "U.S. Census Bureau",
+                "schedule_provider_url": CENSUS_CALENDAR_URL,
+                "schedule_status": "scheduled",
+                "fetched_at": retrieved_at.isoformat(),
+            })
+            events.append(event)
+    if not events:
+        raise ValueError("Census calendar contains no reviewed retail releases")
     return events
