@@ -303,6 +303,73 @@ async def _get_text(session, url):
         return await response.text()
 
 
+def attach_release_metrics_to_calendar(hub, release):
+    """Attach an official release's parsed values to its matching scheduled event."""
+    metrics = release.get("release_metrics") if isinstance(release, dict) else None
+    if not isinstance(metrics, dict):
+        return 0
+    indicator = str(metrics.get("indicator") or "").upper()
+    title_needles = {
+        "NFP": ("employment situation", "nonfarm payroll", "payroll employment"),
+        "CPI": ("consumer price index", "consumer prices", "cpi"),
+        "PPI": ("producer price index", "producer prices", "ppi"),
+        "JOLTS": ("job openings", "jolts"),
+    }.get(indicator, ())
+    if not title_needles:
+        return 0
+    try:
+        published = datetime.fromisoformat(str(release.get("published") or "").replace("Z", "+00:00"))
+        if published.tzinfo is None:
+            published = published.replace(tzinfo=UTC)
+    except (TypeError, ValueError):
+        return 0
+    attached = 0
+    for event in getattr(hub, "calendar_events", {}).values():
+        event_title = str(event.get("title") or "").lower()
+        if not any(term in event_title for term in title_needles):
+            continue
+        try:
+            scheduled = datetime.fromisoformat(str(event.get("starts_at") or "").replace("Z", "+00:00"))
+            if scheduled.tzinfo is None:
+                scheduled = scheduled.replace(tzinfo=UTC)
+        except (TypeError, ValueError):
+            continue
+        if abs((published - scheduled).total_seconds()) > 72 * 3600:
+            continue
+        event["release_metrics"] = metrics
+        event["actual"] = metrics.get("actual") if isinstance(metrics.get("actual"), dict) else {
+            key: metrics.get(key) for key in ("nonfarm_payroll_change", "unemployment_rate_percent", "average_hourly_earnings_usd")
+            if metrics.get(key) is not None
+        }
+        event["forecast"] = metrics.get("forecast")
+        event["previous"] = metrics.get("previous")
+        event["release_status"] = metrics.get("status") or "actuals_from_official_release"
+        event["release_source"] = metrics.get("source") or release.get("source")
+        event["release_source_url"] = metrics.get("source_url") or release.get("source_url") or release.get("link")
+        event["release_published_at"] = release.get("published")
+        event["schedule_only"] = False
+        awaitable = hub.publish("calendar", event)
+        # EventHub.publish is async; the caller awaits this coroutine below.
+        import asyncio
+        if asyncio.iscoroutine(awaitable):
+            try:
+                asyncio.get_running_loop().create_task(awaitable)
+            except RuntimeError:
+                awaitable.close()
+        attached += 1
+    return attached
+
+
+async def attach_existing_release_metrics(hub):
+    """Reconcile recent official release stories against newly loaded schedule rows."""
+    for packet in tuple(getattr(hub, "recent", ())):
+        if packet.get("event") not in {"news", "story_update"}:
+            continue
+        release = packet.get("data")
+        if isinstance(release, dict) and release.get("release_metrics"):
+            attach_release_metrics_to_calendar(hub, release)
+
+
 async def _publish_events(hub, events):
     for event in events:
         title_key = re.sub(r"[^a-z0-9]+", "", event.get("title", "").lower())
