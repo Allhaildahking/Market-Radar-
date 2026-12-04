@@ -25,5 +25,6 @@ def source_event(item, source_type="publisher"):
         "is_original_source": bool(item.get("is_original_source", source_type in {
             "official_announcement", "official_economic_release",
             "official_social", "configured_official_x_account",
+            "central_bank", "economic_data", "regulator",
         })),
     }
