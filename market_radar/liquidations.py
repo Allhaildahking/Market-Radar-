@@ -9,6 +9,13 @@ log = logging.getLogger("market_radar.liquidations")
 URL = "wss://fstream.binance.com/ws/!forceOrder@arr"
 
 
+def next_reconnect_delay(current_delay, connection_uptime):
+    """Reset backoff only after a stable connection; flap loops keep backing off."""
+    if connection_uptime is not None and connection_uptime >= 60:
+        return 1
+    return min(max(1, int(current_delay) * 2), 60)
+
+
 def liquidation_side(exchange_side):
     """Map the exchange's closing order side to the position being liquidated.
 
@@ -58,10 +65,11 @@ class LiquidationTracker:
 async def liquidation_stream(session, hub, tracker):
     delay = 1
     while True:
+        connected_at = None
         try:
             async with session.ws_connect(URL, heartbeat=25, autoping=True, receive_timeout=60) as ws:
+                connected_at = time.monotonic()
                 log.info("Connected to Binance force-order stream")
-                delay = 1
                 async for msg in ws:
                     if msg.type == 1:
                         try:
@@ -84,8 +92,9 @@ async def liquidation_stream(session, hub, tracker):
             raise
         except Exception as exc:
             log.warning("Binance stream disconnected: %s", exc)
+        uptime = time.monotonic() - connected_at if connected_at is not None else None
         await asyncio.sleep(delay)
-        delay = min(delay * 2, 60)
+        delay = next_reconnect_delay(delay, uptime)
 
 
 BYBIT_URL = "wss://stream.bybit.com/v5/public/linear"
@@ -99,12 +108,13 @@ async def bybit_liquidation_stream(session, hub, tracker):
     delay = 1
     topics = [f"allLiquidation.{symbol}" for symbol in BYBIT_SYMBOLS]
     while True:
+        connected_at = None
         try:
             async with session.ws_connect(BYBIT_URL, heartbeat=25, autoping=True,
                                           receive_timeout=60) as ws:
+                connected_at = time.monotonic()
                 await ws.send_json({"op": "subscribe", "args": topics})
                 log.info("Connected to Bybit liquidation stream (%s symbols)", len(topics))
-                delay = 1
                 async for msg in ws:
                     if msg.type == 1:
                         try:
@@ -136,5 +146,6 @@ async def bybit_liquidation_stream(session, hub, tracker):
             raise
         except Exception as exc:
             log.warning("Bybit liquidation stream disconnected: %s", exc)
+        uptime = time.monotonic() - connected_at if connected_at is not None else None
         await asyncio.sleep(delay)
-        delay = min(delay * 2, 60)
+        delay = next_reconnect_delay(delay, uptime)
