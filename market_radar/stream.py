@@ -51,6 +51,13 @@ class EventHub:
                 "oldest_available": oldest,
                 "latest_available": high_water,
             }
+        elif last_id == 0 and high_water > limit:
+            gap = {
+                "reason": "initial_replay_truncated",
+                "requested_after": 0,
+                "oldest_available": oldest,
+                "latest_available": high_water,
+            }
         if len(available) > limit:
             gap = {
                 "reason": "replay_limit_exceeded",
