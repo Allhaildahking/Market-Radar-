@@ -263,7 +263,7 @@ def parse_statcan_schedule(html, now=None):
                         if "contact" in contact_classes or re.search(r"\b\d{3}[-.) ]\d{3}[- -]\d{4}\b", contact_text) or "@" in contact_text:
                             # Some agency templates place the reference period beside contact details.
                             periods = re.findall(
-                                r"(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}",
+                                r"((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4})",
                                 contact_text, re.I,
                             )
                             title_text = title_text.replace(contact_text, " ".join(periods))
