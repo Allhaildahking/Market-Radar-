@@ -92,6 +92,11 @@ _PREVIOUS_MONTHLY = re.compile(
     r"(?P<month>[A-Za-z]+)",
     re.IGNORECASE,
 )
+_JOLTS_OPENINGS = re.compile(r"job openings (?:were|increased to|rose to|decreased to|fell to)\\s*(?P<value>[\\d.]+)\\s*million", re.IGNORECASE)
+_JOLTS_HIRES = re.compile(r"hires (?:were|increased to|rose to|decreased to|fell to)\\s*(?P<value>[\\d.]+)\\s*million", re.IGNORECASE)
+_JOLTS_SEPARATIONS = re.compile(r"separations (?:were|increased to|rose to|decreased to|fell to)\\s*(?P<value>[\\d.]+)\\s*million", re.IGNORECASE)
+
+
 _YEARLY = re.compile(
     r"(?:over the last 12 months|over the year|12 months ending [A-Za-z]+)"
     r"[^.]{0,140}?(?:increased|rose|advanced|declined|fell|decreased)"
