@@ -117,7 +117,7 @@ def parse_bea_schedule(html, retrieved_at=None):
             if any(
                 normalized == prefix.casefold()
                 or normalized.startswith(prefix.casefold() + " ")
-                or (prefix.endswith(",") and normalized.startswith(prefix.casefold() + " "))
+                or normalized.startswith(prefix.casefold() + ", ")
                 for prefix in prefixes
             ):
                 matched = (family_key, family_title)
