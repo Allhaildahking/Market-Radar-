@@ -7,6 +7,9 @@ one blocked publisher must not stop the rest of the collection pipeline.
 FEEDS = [
     {"name": "Federal Reserve", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "category": "central_bank"},
     {"name": "European Central Bank", "url": "https://www.ecb.europa.eu/rss/press.html", "category": "central_bank"},
+    {"name": "Bank of England", "url": "https://www.bankofengland.co.uk/rss/news", "category": "central_bank"},
+    {"name": "New York Fed Liberty Street Economics", "url": "https://libertystreeteconomics.newyorkfed.org/feed/", "category": "central_bank"},
+    {"name": "FRED Blog", "url": "https://fred.stlouisfed.org/blog/rss", "category": "economic_data"},
     {"name": "US SEC", "url": "https://www.sec.gov/news/pressreleases.rss", "category": "regulator"},
     # Official BLS feeds: direct primary-source releases, not media summaries.
     {"name": "US BLS Employment Situation", "url": "https://www.bls.gov/feed/empsit.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/empsit.rss", "fallback_url": "https://www.bls.gov/news.release/empsit.nr0.htm", "category": "economic_data"},
@@ -20,6 +23,8 @@ FEEDS = [
     {"name": "The Guardian World", "url": "https://www.theguardian.com/world/rss", "category": "world_news"},
     {"name": "Deutsche Welle", "url": "https://rss.dw.com/xml/rss-en-all", "category": "world_news"},
     {"name": "CNBC Markets", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069", "category": "markets_news"},
+    {"name": "CNBC Economy", "url": "https://www.cnbc.com/id/20910258/device/rss/rss.html", "category": "markets_news"},
+    {"name": "FXStreet", "url": "https://www.fxstreet.com/rss/news", "category": "markets_news"},
     {"name": "CNBC World", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=100727362", "category": "world_news"},
     {"name": "Bloomberg Markets", "url": "https://feeds.bloomberg.com/markets/news.rss", "category": "markets_news"},
     {"name": "MarketWatch", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories", "category": "markets_news"},
