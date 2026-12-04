@@ -92,6 +92,28 @@ export default function DataSection({ section: rawSection }: { section: string }
         load();
       }
       const es = new EventSource(API + "/api/stream");
+      es.addEventListener("replay_gap", () => {
+        if (!alive) return;
+        fetch(API + "/api/market-state", { cache: "no-store" }).then(r => r.json()).then(d => {
+          if (!alive) return;
+          if (Array.isArray(d.calendar)) setEvents(d.calendar);
+          if (Array.isArray(d.liquidations)) setTape(d.liquidations);
+          if (d.liquidation_summary) setSummary(d.liquidation_summary);
+          if (d.tickers) setPrices(d.tickers);
+        }).catch(() => {});
+        if (section === "economic-calendar" || section === "releases") {
+          fetch(API + "/api/news?limit=200", { cache: "no-store" }).then(r => r.json()).then(d => {
+            if (!alive || !Array.isArray(d.items)) return;
+            if (section === "economic-calendar") setReleaseReports(d.items.filter((item: any) => item.release_metrics));
+            if (section === "releases") setStories(d.items.filter((x: any) => /federal reserve|sec|cftc|treasury|european central bank|new york fed|us bls/i.test(String(x.source || ""))));
+          }).catch(() => {});
+        }
+        if (section === "economic-calendar") {
+          fetch(API + "/api/calendar", { cache: "no-store" }).then(r => r.json()).then(d => {
+            if (alive && Array.isArray(d.events)) setEvents(d.events);
+          }).catch(() => {});
+        }
+      });
       es.onopen = () => { if (alive) setConnection("CONNECTED"); };
       es.onerror = () => { if (alive) setConnection("RECONNECTING"); };
       es.addEventListener("calendar", (e: any) => { try { const x = JSON.parse(e.data); if (alive) setEvents(v => [x, ...v.filter(y => y.id !== x.id)]); } catch {} });
