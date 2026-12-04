@@ -55,6 +55,14 @@ export default function DataSection({ section: rawSection }: { section: string }
   });
 
   useEffect(() => {
+    if (section !== "economic-calendar" || events.length === 0) return;
+    const eventId = new URLSearchParams(window.location.search).get("event");
+    if (!eventId) return;
+    const match = events.find(event => String(event.id) === eventId);
+    if (match) setSelectedEvent(match);
+  }, [events, section]);
+
+  useEffect(() => {
     if (!valid) return;
     let alive = true;
     if (API) {
