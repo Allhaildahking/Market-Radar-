@@ -45,7 +45,7 @@ def test_sse_response_has_cors_headers_before_stream_starts(tmp_path):
             headers={"Origin": "https://market-radar-web.onrender.com"},
         )
         assert response.status == 200
-        assert response.headers.get("Access-Control-Allow-Origin") == "*"
+        assert response.headers.get("Access-Control-Allow-Origin") == "https://market-radar-web.onrender.com"
         response.close()
         await client.close()
         store.close()
