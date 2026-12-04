@@ -1,15 +1,21 @@
 import asyncio
 import hashlib
 import logging
+import re
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from html import unescape
 
 import aiohttp
 import feedparser
 
 from .classifier import classify, LEVELS
+from .intelligence import source_event
+from .cross_source import publish_source_event
+from .latency import metrics
 from .telegram import format_alert
+from .release_data import parse_employment_situation
 
 log = logging.getLogger("market_radar")
 
@@ -17,23 +23,35 @@ def iso_from_entry(entry):
     parsed = entry.get("published_parsed") or entry.get("updated_parsed")
     if parsed:
         import calendar
-        stamp = calendar.timegm(parsed)
-        return datetime.fromtimestamp(stamp, timezone.utc)
+        return datetime.fromtimestamp(calendar.timegm(parsed), timezone.utc)
     raw = entry.get("published") or entry.get("updated")
     if raw:
         try:
-            dt = parsedate_to_datetime(raw)
-            return dt.astimezone(timezone.utc)
+            return parsedate_to_datetime(raw).astimezone(timezone.utc)
         except Exception:
             pass
     return None
 
-def clean_text(value: str, limit=500) -> str:
-    import re
-    from html import unescape
+def published_is_fresh(value, max_age_hours=None):
+    if max_age_hours is None:
+        import os
+        max_age_hours = max(1, int(os.getenv("NEWS_MAX_AGE_HOURS", "1")))
+
+    if not value:
+        return False
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if stamp.tzinfo is None:
+            stamp = stamp.replace(tzinfo=timezone.utc)
+        age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
+        return -300 <= age <= max_age_hours * 3600
+    except (TypeError, ValueError):
+        return False
+
+
+def clean_text(value: str, limit=500):
     value = re.sub(r"<[^>]+>", " ", value or "")
-    value = unescape(value)
-    return re.sub(r"\\s+", " ", value).strip()[:limit]
+    return re.sub(r"\s+", " ", unescape(value)).strip()[:limit]
 
 def normalize(source: str, entry: dict) -> dict | None:
     title = clean_text(entry.get("title", ""), 350)
@@ -47,84 +65,156 @@ def normalize(source: str, entry: dict) -> dict | None:
     item_id = hashlib.sha256(f"{source}|{identity}".encode()).hexdigest()
     result = classify(title, summary)
     now = datetime.now(timezone.utc)
-    delay = None
-    if published_dt:
-        seconds = max(0, (now - published_dt).total_seconds())
-        delay = f"{seconds:.1f}s"
+    delay = max(0, (now - published_dt).total_seconds()) if published_dt else None
     return {
         "id": item_id, "source": source, "title": title, "summary": summary,
         "link": link, "published": published, "detected": now.isoformat(),
-        "delay": delay, "level": result.level, "assets": result.assets,
+        "delay": f"{delay:.1f}s" if delay is not None else None,
+        "level": result.level, "score": result.score, "assets": result.assets,
         "reason": result.reason,
     }
 
+
+def display_category(feed: dict, assets: list[str] | None = None) -> str:
+    """Map publisher/source taxonomy into stable terminal categories."""
+    source_category = (feed or {}).get("category", "publisher")
+    asset_set = set(assets or [])
+    if "CRYPTO" in asset_set or source_category == "crypto_media":
+        return "Crypto"
+    if source_category in {"central_bank", "economic_data", "regulator"}:
+        return "Macro"
+    if source_category == "business_news":
+        return "Business"
+    if source_category == "world_news":
+        return "News"
+    if "EQUITIES" in asset_set or "STOCKS" in asset_set:
+        return "Stocks"
+    return "Finance"
+
 class Collector:
     def __init__(self, session, store, telegram, feeds, interval, timeout,
-                 min_level="MEDIUM", bootstrap_silent=True):
-        self.session = session
-        self.store = store
-        self.telegram = telegram
-        self.feeds = feeds
-        self.interval = interval
+                 min_level="MEDIUM", bootstrap_silent=True, hub=None):
+        self.session, self.store, self.telegram = session, store, telegram
+        self.feeds, self.interval = feeds, interval
         self.timeout = aiohttp.ClientTimeout(total=timeout)
         self.min_level = LEVELS.get(min_level, 2)
-        self.bootstrap_silent = bootstrap_silent
-        self.bootstrapped = set()
-        self.source_health = {}
+        self.bootstrap_silent, self.hub = bootstrap_silent, hub
+        self.bootstrapped, self.source_health = set(), {}
+        self.retry_until, self.retry_delay = {}, {}
 
     async def poll_one(self, feed):
         name, url = feed["name"], feed["url"]
+        remaining = self.retry_until.get(name, 0) - time.monotonic()
+        if remaining > 0:
+            prior = self.source_health.get(name, {})
+            self.source_health[name] = {**prior, "status": "cooldown",
+                                        "cooldown_seconds": round(remaining)}
+            return
         headers = self.store.source_headers(name)
-        headers["User-Agent"] = "MarketRadar/0.1 (RSS reader)"
+        headers["User-Agent"] = "MarketRadar/1.0 (public RSS reader; contact configured by operator)"
         started = time.perf_counter()
         try:
             async with self.session.get(url, headers=headers, timeout=self.timeout) as response:
                 if response.status == 304:
+                    self.retry_until.pop(name, None)
+                    self.retry_delay.pop(name, None)
                     self.store.update_source(name, success=True)
-                    self.source_health[name] = {"status": "ok", "last_ms": round((time.perf_counter()-started)*1000)}
+                    self.source_health[name] = {"status": "ok", "last_success": datetime.now(timezone.utc).isoformat(),
+                                                "last_ms": round((time.perf_counter()-started)*1000, 2), "not_modified": True}
+                    return
+                if response.status in {429, 503, 502, 504}:
+                    try:
+                        delay = int(response.headers.get("Retry-After", "60"))
+                    except ValueError:
+                        delay = 60
+                    delay = max(30, min(900, delay))
+                    self.retry_until[name] = time.monotonic() + delay
+                    self.retry_delay[name] = delay
+                    self.source_health[name] = {"status": "rate_limited" if response.status == 429 else "degraded",
+                                                "http_status": response.status, "cooldown_seconds": delay,
+                                                "last_error": f"HTTP {response.status}; retrying after cooldown"}
+                    self.store.update_source(name, error=f"HTTP {response.status}; retry in {delay}s")
                     return
                 response.raise_for_status()
                 body = await response.read()
                 parsed = feedparser.parse(body)
-                self.store.update_source(
-                    name,
-                    etag=response.headers.get("ETag"),
-                    modified=response.headers.get("Last-Modified"),
-                    success=True,
-                )
+                if parsed.bozo and not parsed.entries:
+                    raise ValueError("Feed returned invalid XML with no usable entries")
+                self.store.update_source(name, etag=response.headers.get("ETag"),
+                                         modified=response.headers.get("Last-Modified"), success=True)
             entries = parsed.entries
+            self.retry_until.pop(name, None)
+            self.retry_delay.pop(name, None)
             if name not in self.bootstrapped and self.bootstrap_silent:
-                for entry in entries:
+                visible = 0
+                archived = 0
+                for entry in reversed(entries):
                     item = normalize(name, entry)
-                    if item and not self.store.has_seen(item["id"]):
+                    if not item or self.store.has_seen(item["id"]):
+                        continue
+                    if name == "US BLS Employment Situation":
+                        item["release_metrics"] = parse_employment_situation(item["title"], clean_text(entry.get("summary", ""), 5000))
+                    # On startup, publish recent headlines to the live terminal without
+                    # sending alert notifications. Older/undated items remain archived.
+                    if published_is_fresh(item.get("published")):
+                        item["category"] = display_category(feed, item["assets"])
+                        item["feed_category"] = feed.get("category", "publisher")
+                        item["bootstrap_snapshot"] = True
+                        event = source_event(item, feed.get("category", "publisher"))
+                        event["bootstrap_snapshot"] = True
+                        if self.hub:
+                            await publish_source_event(event, self.store, self.hub)
+                        else:
+                            self.store.save_item(event)
+                        visible += 1
+                    else:
+                        item["historical_seed"] = True
                         self.store.save_item(item)
+                        archived += 1
                 self.bootstrapped.add(name)
-                log.info("Seeded %s existing items from %s", len(entries), name)
+                log.info("Loaded %s recent headlines and archived %s older items from %s (no startup alerts)",
+                         visible, archived, name)
             else:
                 self.bootstrapped.add(name)
                 for entry in reversed(entries):
                     item = normalize(name, entry)
                     if not item or self.store.has_seen(item["id"]):
                         continue
-                    self.store.save_item(item)
-                    if LEVELS[item["level"]] >= self.min_level:
-                        await self.telegram.send(format_alert(item))
-            self.source_health[name] = {
-                "status": "ok",
-                "last_ms": round((time.perf_counter()-started)*1000),
-                "entries": len(entries),
-            }
+                    if name == "US BLS Employment Situation":
+                        item["release_metrics"] = parse_employment_situation(item["title"], clean_text(entry.get("summary", ""), 5000))
+                    # Undated or older-than-24h RSS entries belong in the archive, not live alerts.
+                    if not published_is_fresh(item.get("published")):
+                        item["historical_seed"] = True
+                        self.store.save_item(item)
+                        continue
+                    item["category"] = display_category(feed, item["assets"])
+                    item["feed_category"] = feed.get("category", "publisher")
+                    event = source_event(item, feed.get("category", "publisher"))
+                    if self.hub:
+                        await publish_source_event(event, self.store, self.hub)
+                    else:
+                        self.store.save_item(event)
+                    if LEVELS[event["level"]] >= self.min_level:
+                        await self.telegram.send(format_alert(event))
+            elapsed = (time.perf_counter() - started) * 1000
+            metrics.record("rss_fetch_parse_publish", elapsed)
+            self.source_health[name] = {"status": "ok", "last_success": datetime.now(timezone.utc).isoformat(), "last_ms": round(elapsed, 2), "entries": len(entries), "published_or_seeded": sum(1 for entry in entries if normalize(name, entry) is not None)}
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            log.warning("Feed %s failed: %s", name, exc)
-            self.store.update_source(name, error=str(exc)[:250])
-            self.source_health[name] = {"status": "error", "error": str(exc)[:180]}
+            error_text = str(exc).strip() or type(exc).__name__
+            log.warning("Feed %s failed: %s", name, error_text)
+            delay = min(900, max(30, self.retry_delay.get(name, 15) * 2))
+            self.retry_delay[name] = delay
+            self.retry_until[name] = time.monotonic() + delay
+            self.store.update_source(name, error=error_text[:250])
+            self.source_health[name] = {"status": "error", "last_error": error_text[:180],
+                                        "cooldown_seconds": delay,
+                                        "last_success": self.source_health.get(name, {}).get("last_success")}
 
     async def run_forever(self):
         log.info("Starting %d feeds; interval=%ss", len(self.feeds), self.interval)
         while True:
             started = time.perf_counter()
             await asyncio.gather(*(self.poll_one(feed) for feed in self.feeds))
-            elapsed = time.perf_counter() - started
-            await asyncio.sleep(max(0.5, self.interval - elapsed))
+            await asyncio.sleep(max(0.5, self.interval - (time.perf_counter() - started)))

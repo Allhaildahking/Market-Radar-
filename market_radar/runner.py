@@ -1,64 +1,66 @@
 import asyncio
 import logging
 from aiohttp import web, ClientSession, TCPConnector
-
 from . import config
 from .collector import Collector
 from .sources import FEEDS
 from .storage import Store
 from .telegram import Telegram
+from .stream import EventHub
+from .x_intel import XIntel
+from .calendar import economic_calendar
+from .liquidations import LiquidationTracker, liquidation_stream, bybit_liquidation_stream
+from .market_data import market_ticker_stream
+from .gdelt import GDELTDiscovery
+from .api import build_app
+from .public_scraper import PublicAnnouncementScraper
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("market_radar")
 
 async def run():
-    if not config.TELEGRAM_BOT_TOKEN or not config.TELEGRAM_CHAT_ID:
-        raise SystemExit("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID in .env before starting.")
-
     store = Store(config.DATABASE_PATH)
-    connector = TCPConnector(limit=20, ttl_dns_cache=300, keepalive_timeout=30)
+    hub = EventHub()
+    connector = TCPConnector(limit=60, ttl_dns_cache=300, keepalive_timeout=30)
     async with ClientSession(connector=connector) as session:
         telegram = Telegram(session, config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_CHAT_ID)
-        if config.SEND_STARTUP_MESSAGE:
+        if config.TELEGRAM_BOT_TOKEN and config.TELEGRAM_CHAT_ID and config.SEND_STARTUP_MESSAGE:
             try:
                 await telegram.startup()
             except Exception:
-                log.exception("Could not send startup message")
+                log.exception("Telegram startup notification failed")
 
-        collector = Collector(
-            session=session,
-            store=store,
-            telegram=telegram,
-            feeds=FEEDS,
-            interval=config.POLL_INTERVAL_SECONDS,
-            timeout=config.REQUEST_TIMEOUT_SECONDS,
-            min_level=config.MIN_ALERT_LEVEL,
-            bootstrap_silent=config.BOOTSTRAP_SILENT,
-        )
-
-        async def health(_request):
-            return web.json_response({
-                "status": "ok",
-                "service": "market-radar",
-                "poll_interval_seconds": config.POLL_INTERVAL_SECONDS,
-                "sources": collector.source_health,
-            })
-
-        app = web.Application()
-        app.router.add_get("/health", health)
-        runner = web.AppRunner(app)
-        await runner.setup()
-        site = web.TCPSite(runner, config.HOST, config.PORT)
+        collector = Collector(session, store, telegram, FEEDS, config.POLL_INTERVAL_SECONDS,
+                              config.REQUEST_TIMEOUT_SECONDS, config.MIN_ALERT_LEVEL,
+                              config.BOOTSTRAP_SILENT, hub)
+        gdelt = GDELTDiscovery(session, store, hub)
+        xintel = XIntel(session, store, hub, gdelt)
+        scraper = PublicAnnouncementScraper(session, store, hub)
+        liquidation_tracker = LiquidationTracker()
+        app = build_app(hub, store, collector, xintel, gdelt, scraper)
+        web_runner = web.AppRunner(app)
+        await web_runner.setup()
+        site = web.TCPSite(web_runner, config.HOST, config.PORT)
         await site.start()
-        log.info("Health endpoint listening on %s:%s/health", config.HOST, config.PORT)
+        log.info("Market Radar API/SSE listening on %s:%s", config.HOST, config.PORT)
 
+        tasks = [
+            asyncio.create_task(collector.run_forever(), name="rss-collector"),
+            asyncio.create_task(xintel.run(), name="x-watchlist"),
+            asyncio.create_task(gdelt.run(), name="gdelt-discovery"),
+            asyncio.create_task(scraper.run(), name="official-public-scraper"),
+            asyncio.create_task(economic_calendar(session, hub), name="economic-calendar"),
+            asyncio.create_task(liquidation_stream(session, hub, liquidation_tracker), name="binance-liquidations"),
+            asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),
+            asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
+        ]
         try:
-            await collector.run_forever()
+            await asyncio.gather(*tasks)
         finally:
-            await runner.cleanup()
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await web_runner.cleanup()
             store.close()
 
 if __name__ == "__main__":
