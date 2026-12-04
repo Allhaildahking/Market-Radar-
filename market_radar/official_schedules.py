@@ -1,4 +1,4 @@
-"""Official BEA and Federal Reserve calendar adapters.
+"""Official BEA, Census and Federal Reserve calendar adapters.
 
 The reviewed parsing and validation approach is adapted from the MIT-licensed
 macro-event-telegram-alerts project:
