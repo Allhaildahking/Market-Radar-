@@ -128,8 +128,8 @@ class EventHub:
         if isinstance(payload, dict):
             payload = {**payload, "_radar_emitted_at": packet["emitted_at"]}
         body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
-        id_line = f"id: {packet['id']}\\n" if packet.get("id") is not None else ""
-        frame = f"{id_line}event: {packet['event']}\\ndata: {body}\\n\\n"
+        id_line = f"id: {packet['id']}\n" if packet.get("id") is not None else ""
+        frame = f"{id_line}event: {packet['event']}\ndata: {body}\n\n"
         await response.write(frame.encode("utf-8"))
         metrics.record("sse_publish_to_write", (time.perf_counter() - started) * 1000)
 
