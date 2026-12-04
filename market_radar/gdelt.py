@@ -5,6 +5,7 @@ import os
 import re
 import time
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 
 import feedparser
@@ -21,18 +22,28 @@ class GDELTRateLimited(Exception):
         super().__init__("GDELT rate limit reached")
         self.retry_after = retry_after
 
-def parse_retry_after(value, fallback=60):
-    try:
-        return max(60, min(900, int(value)))
-    except (TypeError, ValueError):
-        return max(60, min(900, int(fallback)))
+def parse_retry_after(value, fallback=1800):
+    """Respect Retry-After seconds or HTTP-date, with a bounded safety window."""
+    if value:
+        try:
+            return max(60, min(21600, int(value)))
+        except (TypeError, ValueError):
+            try:
+                target = parsedate_to_datetime(value)
+                if target.tzinfo is None:
+                    target = target.replace(tzinfo=timezone.utc)
+                seconds = (target - datetime.now(timezone.utc)).total_seconds()
+                return max(60, min(21600, int(seconds)))
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return max(300, min(21600, int(fallback)))
 
 class GDELTDiscovery:
     def __init__(self, session, store, hub, interval=None, queries=None):
         self.session, self.store, self.hub = session, store, hub
         self.interval = max(60, int(interval or os.getenv("GDELT_POLL_INTERVAL_SECONDS", "300")))
         self.targeted_interval = max(60, int(os.getenv("GDELT_TARGETED_INTERVAL_SECONDS", "60")))
-        self.backoff_seconds = 60
+        self.backoff_seconds = 1800
         self.cooldown_until = 0.0
         self.rate_limited = False
         self.queries = queries or [
@@ -114,10 +125,20 @@ class GDELTDiscovery:
             except GDELTRateLimited as exc:
                 delay = parse_retry_after(exc.retry_after, self.backoff_seconds)
                 self.rate_limited = True
-                self.last_error = "HTTP 429; retrying after cooldown"
+                self.last_error = "HTTP 429; discovery paused to respect upstream rate limits"
                 self.cooldown_until = time.monotonic() + delay
-                self.backoff_seconds = min(max(self.backoff_seconds * 2, delay * 2), 900)
-                log.warning("GDELT rate limited; pausing discovery for %ss", delay)
+                self.backoff_seconds = min(max(self.backoff_seconds * 2, delay * 2), 21600)
+                # Targeted searches are derived from already-seen posts; they are
+                # stale after a long cooldown and must not cause a 429 retry storm.
+                dropped = 0
+                while not self.pending.empty():
+                    try:
+                        self.pending.get_nowait()
+                        self.pending.task_done()
+                        dropped += 1
+                    except asyncio.QueueEmpty:
+                        break
+                log.warning("GDELT rate limited; paused for %ss and discarded %s stale queued searches", delay, dropped)
             except Exception as exc:
                 self.last_error = str(exc)[:300]
                 log.warning("GDELT discovery failed: %s", exc)
@@ -131,6 +152,8 @@ class GDELTDiscovery:
             "discovered": self.discovered,
             "targeted_searches": self.targeted_searches,
             "pending_targeted_searches": self.pending.qsize(),
+            "state": "rate_limited" if self.rate_limited else "active" if self.enabled else "disabled",
+            "backoff_seconds": self.backoff_seconds,
             "interval_seconds": self.interval,
             "targeted_interval_seconds": self.targeted_interval,
             "rate_limited": self.rate_limited,
