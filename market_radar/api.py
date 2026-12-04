@@ -47,15 +47,23 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     async def health(_):
         critical_names = {"US BLS Employment Situation"}
         degraded_sources = [
-            name for name, state in collector.source_health.items()
-            if name in critical_names and state.get("status") not in {"ok"}
+            name for name in critical_names
+            if collector.source_health.get(name, {}).get("status") != "ok"
         ]
-        status = "degraded" if degraded_sources else "ok"
+        degraded_components = []
+        gdelt_state = gdelt.status() if gdelt else {"enabled": False}
+        x_state = xintel.status()
+        if gdelt_state.get("rate_limited"):
+            degraded_components.append("gdelt_rate_limited")
+        if x_state.get("enabled") and x_state.get("state") == "error":
+            degraded_components.append("x_bridge_error")
+        status = "degraded" if degraded_sources or degraded_components else "ok"
         return web.json_response({
             "status": status, "service": "market-radar",
             "degraded_sources": degraded_sources,
-            "stream": hub.status(), "x_intel": xintel.status(),
-            "gdelt": gdelt.status() if gdelt else {"enabled": False},
+            "degraded_components": degraded_components,
+            "stream": hub.status(), "x_intel": x_state,
+            "gdelt": gdelt_state,
             "public_scraper": scraper.status() if scraper else {"enabled": False},
             "sources": collector.source_health, "latency": metrics.snapshot(),
         })
