@@ -5,7 +5,7 @@ summary. Missing fields stay null; it never estimates consensus or fills gaps.
 """
 import re
 
-_PAYROLL = re.compile(
+_PAYROLL_PAREN = re.compile(r"(?:payroll employment|nonfarm payroll employment)\\s*\\(\\s*(?P<value>[+-]?[\\d,]+)\\s*\\)", re.IGNORECASE)\n_JOBLESS_RATE = re.compile(r"(?:jobless|unemployment)\\s+rate\\s*\\(\\s*(?P<value>\\d+(?:\\.\\d+)?)\\s*%\\s*\\)", re.IGNORECASE)\n\n_PAYROLL = re.compile(
     r"(?:payroll employment|nonfarm payroll employment|total nonfarm payroll employment)"
     r"\s+(?P<verb>rose|increased|grew|fell|declined|decreased|edged up|edged down|rises?|drops?)"
     r"\s+by\s+(?P<value>[+-]?[\d,]+)\s+in\s+(?P<month>[A-Za-z]+)",
@@ -50,7 +50,7 @@ def parse_employment_situation(title: str, summary: str = "") -> dict | None:
     reference_month = None
     if payroll:
         payroll_change = int(payroll.group("value").replace(",", ""))
-        if payroll.group("verb").lower() in {"fell", "declined", "decreased", "edged down", "drops", "drop"}:
+        if (payroll.groupdict().get("verb") or "").lower() in {"fell", "declined", "decreased", "edged down", "drops", "drop"} or payroll.group("value").strip().startswith("-"):
             payroll_change = -abs(payroll_change)
         else:
             payroll_change = abs(payroll_change)
