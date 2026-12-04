@@ -189,41 +189,46 @@ def _parse_month(html, year, month):
 
 
 def parse_statcan_schedule(html, now=None):
-    """Parse Statistics Canada's dated schedule; The Daily publishes at 08:30 ET."""
+    """Parse Statistics Canada's official dated release list; The Daily publishes at 08:30 ET."""
     soup = BeautifulSoup(html or "", "html.parser")
-    lines = [re.sub(r"\s+", " ", x).strip() for x in soup.get_text("\n", strip=True).splitlines()]
-    lines = [x for x in lines if x]
-    date_re = re.compile(r"^(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})$", re.I)
     now = now or datetime.now(ET)
     year, current_month = now.year, now.month
-    results, active_date = [], None
-    for line in lines:
-        match = date_re.match(line)
-        if match:
-            month_num = datetime.strptime(match.group(1), "%B").month
-            if current_month == 12 and month_num == 1:
-                year = now.year + 1
-            elif current_month == 1 and month_num == 12:
-                year = now.year - 1
-            active_date = (year, month_num, int(match.group(2)))
+    results = []
+    for heading in soup.find_all("h3"):
+        match = re.match(
+            r"^(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})$",
+            heading.get_text(" ", strip=True), re.I,
+        )
+        if not match:
             continue
-        if not active_date:
-            continue
-        if line.lower() in {"upcoming releases", "the daily", "pdf version (90 kb)", "(lockup)"}:
-            continue
-        if re.match(r"^\d+\.?$", line) or line.startswith("("):
-            continue
-        if len(line) < 8 or len(line) > 220 or re.search(r"\b(contact|media relations)\b", line, re.I):
-            continue
-        try:
-            local = datetime(*active_date, 8, 30, tzinfo=ET)
-        except ValueError:
-            continue
-        event = _make_event(line, local, "Statistics Canada", STATCAN_URL, "CA",
-                            f"statcan:{active_date}:{line}")
-        if event:
-            results.append(event)
-    return list({e["id"]: e for e in results}.values())
+        month_num = datetime.strptime(match.group(1), "%B").month
+        event_year = now.year + (1 if current_month == 12 and month_num == 1 else -1 if current_month == 1 and month_num == 12 else 0)
+        day = int(match.group(2))
+        node = heading.find_next_sibling()
+        while node is not None and node.name != "h3":
+            if node.name == "ul":
+                for item in node.find_all("li", recursive=False):
+                    parts = []
+                    for child in item.children:
+                        if getattr(child, "name", None) == "p":
+                            break
+                        value = child.get_text(" ", strip=True) if hasattr(child, "get_text") else str(child).strip()
+                        if value:
+                            parts.append(value)
+                    title = re.sub(r"^\(lockup\)\s*", "", " ".join(parts), flags=re.I)
+                    title = re.sub(r"\s+", " ", title).strip()
+                    if len(title) < 8 or len(title) > 220:
+                        continue
+                    try:
+                        local = datetime(event_year, month_num, day, 8, 30, tzinfo=ET)
+                    except ValueError:
+                        continue
+                    event = _make_event(title, local, "Statistics Canada", STATCAN_URL, "CA",
+                                        f"statcan:{event_year}-{month_num:02d}-{day:02d}:{title}")
+                    if event:
+                        results.append(event)
+            node = node.find_next_sibling()
+    return list({event["id"]: event for event in results}.values())
 
 
 async def _get_text(session, url):
