@@ -308,20 +308,25 @@ def parse_census_schedule(html, retrieved_at=None):
 
     retrieved_at = retrieved_at or datetime.now(UTC)
     _require_utc(retrieved_at)
-    pattern = re.compile(
-        r"Advance Monthly Sales for Retail and Food Services.*?"
-        r"(?P<date>[A-Z][a-z]+ \d{1,2}, \d{4}).*?"
-        r"(?P<time>\d{1,2}:\d{2} [AP]M)",
-        re.I | re.S,
-    )
+    soup = BeautifulSoup(html or "", "html.parser")
     events = []
     seen = set()
-    for match in pattern.finditer(html or ""):
+    for row in soup.find_all("tr"):
+        cells = row.find_all("td", recursive=False)
+        if len(cells) < 3:
+            continue
+        title = " ".join(cells[0].stripped_strings)
+        if title.casefold() != "advance monthly sales for retail and food services":
+            continue
+        date_text = " ".join(cells[1].stripped_strings)
+        time_text = " ".join(cells[2].stripped_strings)
         try:
-            local = datetime.strptime(
-                f"{match.group('date')} {match.group('time')}",
-                "%B %d, %Y %I:%M %p",
-            ).replace(tzinfo=EASTERN)
+            scheduled = datetime.strptime(
+                f"{date_text} {time_text}", "%B %d, %Y %I:%M %p"
+            )
+            local = _eastern_datetime(
+                scheduled.year, scheduled.month, scheduled.day, time_text
+            )
         except ValueError as error:
             raise ValueError("Census retail release date or time is invalid") from error
         source_id = f"census:retail:{local.date().isoformat()}"
