@@ -87,6 +87,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         return web.json_response({
             "rss": collector.source_health, "x": xintel.status(),
             "gdelt": gdelt.status() if gdelt else {"enabled": False},
+            "calendar": {"sources": getattr(hub, "calendar_sources", {}), "events": len(getattr(hub, "calendar_events", {}))},
             "public_scraper": scraper.status() if scraper else {"enabled": False},
         })
 
