@@ -308,14 +308,11 @@ def parse_statcan_schedule(html, now=None):
                 break
             if node.name == "ul":
                 for item in node.find_all("li", recursive=False):
-                    parts = []
-                    for child in item.children:
-                        if getattr(child, "name", None) == "p":
-                            break
-                        value = child.get_text(" ", strip=True) if hasattr(child, "get_text") else str(child).strip()
-                        if value:
-                            parts.append(value)
-                    add_release(" ".join(parts), event_year, month_num, day)
+                    for contact in item.find_all("p"):
+                        contact_text = contact.get_text(" ", strip=True)
+                        if contact_text.startswith("(") or re.search(r"\b\d{3}[-.) ]\d{3}[- -]\d{4}\b", contact_text):
+                            contact.decompose()
+                    add_release(item.get_text(" ", strip=True), event_year, month_num, day)
             node = node.find_next_sibling()
 
     # Fallback for alternate agency templates that render date headings as plain text.
