@@ -177,18 +177,44 @@ class Collector:
         started = time.perf_counter()
         try:
             async with self.session.get(url, headers=headers, timeout=self.timeout) as response:
-                if response.status == 403 and feed.get("fallback_url"):
-                    async with self.session.get(feed["fallback_url"], headers=headers, timeout=self.timeout) as fallback:
-                        fallback.raise_for_status()
-                        html = await fallback.read()
-                    item = parse_bls_release_html(html, name)
+                if response.status == 403 and (feed.get("fallback_feed_url") or feed.get("fallback_url")):
+                    item = None
+                    transport = None
+                    mirror_url = feed.get("fallback_feed_url")
+                    if mirror_url:
+                        try:
+                            async with self.session.get(mirror_url, headers=headers, timeout=self.timeout) as mirror:
+                                mirror.raise_for_status()
+                                parsed_mirror = feedparser.parse(await mirror.read())
+                            for entry in reversed(parsed_mirror.entries):
+                                candidate = normalize(name, entry)
+                                if candidate:
+                                    candidate["release_metrics"] = parse_employment_situation(
+                                        candidate["title"], clean_text(entry.get("summary", ""), 5000)
+                                    )
+                                    candidate["source_fallback"] = "official_bls_rss_mirror"
+                                    candidate["source_url"] = candidate["link"]
+                                    item = candidate
+                                    break
+                            if item:
+                                transport = "official_rss_mirror"
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as mirror_error:
+                            log.warning("BLS official RSS mirror failed: %s", str(mirror_error)[:180])
+                    if item is None and feed.get("fallback_url"):
+                        async with self.session.get(feed["fallback_url"], headers=headers, timeout=self.timeout) as fallback:
+                            fallback.raise_for_status()
+                            html = await fallback.read()
+                        item = parse_bls_release_html(html, name)
+                        transport = "official_html_fallback"
                     if not item:
-                        raise ValueError("Official BLS HTML fallback returned no parseable Employment Situation release")
+                        raise ValueError("Official BLS RSS mirror and HTML fallback returned no parseable release")
                     if not self.store.has_seen(item["id"]):
                         item["category"] = "Macro"
                         item["feed_category"] = feed.get("category", "economic_data")
                         event = source_event(item, "official_economic_release")
-                        event["source_fallback"] = "official_bls_html"
+                        event["source_fallback"] = item.get("source_fallback", transport)
                         event["verification_status"] = "OFFICIAL_BLS_PRIMARY_SOURCE"
                         if self.hub:
                             await publish_source_event(event, self.store, self.hub)
@@ -198,7 +224,7 @@ class Collector:
                             await self.telegram.send(format_alert(event))
                     self.store.update_source(name, success=True)
                     self.source_health[name] = {
-                        "status": "ok", "transport": "official_html_fallback",
+                        "status": "ok", "transport": transport,
                         "rss_http_status": 403, "last_success": datetime.now(timezone.utc).isoformat(),
                         "last_ms": round((time.perf_counter()-started)*1000, 2),
                         "release_published_at": item.get("published"),
