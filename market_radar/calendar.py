@@ -305,6 +305,20 @@ async def _get_text(session, url):
 
 async def _publish_events(hub, events):
     for event in events:
+        title_key = re.sub(r"[^a-z0-9]+", "", event.get("title", "").lower())
+        duplicate = None
+        for existing in hub.calendar_events.values():
+            if existing.get("starts_at") != event.get("starts_at"):
+                continue
+            existing_key = re.sub(r"[^a-z0-9]+", "", existing.get("title", "").lower())
+            if len(title_key) > 8 and (title_key == existing_key or title_key in existing_key or existing_key in title_key):
+                duplicate = existing
+                break
+        if duplicate:
+            sources = duplicate.setdefault("also_reported_by", [])
+            if event.get("source") and event["source"] != duplicate.get("source") and event["source"] not in sources:
+                sources.append(event["source"])
+            continue
         previous = hub.calendar_events.get(event["id"])
         hub.calendar_events[event["id"]] = event
         if previous != event:
@@ -385,8 +399,9 @@ async def economic_calendar(session, hub):
             # FRED is a Federal Reserve Bank of St. Louis schedule aggregator.
             # It provides an independent fallback for dated US releases when BLS blocks requests.
             fred_total, fred_errors = 0, []
+            fred_now = datetime.now(CENTRAL)
             for offset in range(8):
-                day = (now.date() + timedelta(days=offset)).isoformat()
+                day = (fred_now.date() + timedelta(days=offset)).isoformat()
                 url = FRED_CALENDAR.format(date=day)
                 try:
                     html = await _get_text(session, url)
