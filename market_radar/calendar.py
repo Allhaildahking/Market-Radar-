@@ -303,7 +303,7 @@ async def _get_text(session, url):
         return await response.text()
 
 
-def attach_release_metrics_to_calendar(hub, release):
+async def attach_release_metrics_to_calendar(hub, release):
     """Attach an official release's parsed values to its matching scheduled event."""
     metrics = release.get("release_metrics") if isinstance(release, dict) else None
     if not isinstance(metrics, dict):
@@ -348,14 +348,7 @@ def attach_release_metrics_to_calendar(hub, release):
         event["release_source_url"] = metrics.get("source_url") or release.get("source_url") or release.get("link")
         event["release_published_at"] = release.get("published")
         event["schedule_only"] = False
-        awaitable = hub.publish("calendar", event)
-        # EventHub.publish is async; the caller awaits this coroutine below.
-        import asyncio
-        if asyncio.iscoroutine(awaitable):
-            try:
-                asyncio.get_running_loop().create_task(awaitable)
-            except RuntimeError:
-                awaitable.close()
+        await hub.publish("calendar", event)
         attached += 1
     return attached
 
@@ -367,7 +360,7 @@ async def attach_existing_release_metrics(hub):
             continue
         release = packet.get("data")
         if isinstance(release, dict) and release.get("release_metrics"):
-            attach_release_metrics_to_calendar(hub, release)
+            await attach_release_metrics_to_calendar(hub, release)
 
 
 async def _publish_events(hub, events):
@@ -487,5 +480,6 @@ async def economic_calendar(session, hub):
             delay = min(delay * 2, 3600)
         await asyncio.sleep(delay)
 
+        await attach_existing_release_metrics(hub)
 
 bls_calendar = economic_calendar
