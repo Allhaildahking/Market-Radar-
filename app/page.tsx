@@ -21,7 +21,7 @@ export default function Home(){
  const releaseStoryForEvent=(event:any)=>liveStories.find(story=>{
   const metrics=story.release_metrics;if(!metrics)return false;
   const title=String(event.title||"").toLowerCase();const indicator=String(metrics.indicator||"NFP").toUpperCase();
-  const matches=indicator==="NFP"?(title.includes("employment situation")||title.includes("nonfarm payroll")):indicator==="CPI"?(title.includes("consumer price")||title.includes("cpi")):indicator==="PPI"?(title.includes("producer price")||title.includes("ppi")):false;
+  const matches=indicator==="NFP"?(title.includes("employment situation")||title.includes("nonfarm payroll")):indicator==="CPI"?(title.includes("consumer price")||title.includes("cpi")):indicator==="PPI"?(title.includes("producer price")||title.includes("ppi")):indicator==="JOLTS"?(title.includes("job openings")||title.includes("jolts")):false;
   const publishedAt=story.timestamp?new Date(story.timestamp).getTime():NaN;const eventAt=Date.parse(event.starts_at||"");
   return matches&&Number.isFinite(publishedAt)&&Number.isFinite(eventAt)&&Math.abs(publishedAt-eventAt)<=36*60*60*1000;
  });
