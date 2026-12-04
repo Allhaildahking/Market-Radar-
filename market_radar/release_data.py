@@ -74,19 +74,20 @@ def parse_employment_situation(title: str, summary: str = "") -> dict | None:
 _CPI_MONTHLY = re.compile(
     r"(?:CPI-U|consumer price index|consumer prices|all items index)"
     r"[^.]{0,180}?(?:increased|rose|advanced|went up|declined|fell|decreased)"
-    r"\\s+(?P<value>[+-]?\\d+(?:\\.\\d+)?)\\s*percent",
+    r"\s+(?P<value>[+-]?\d+(?:\.\d+)?)\s*percent",
     re.IGNORECASE,
 )
 _PPI_MONTHLY = re.compile(
     r"(?:PPI for final demand|producer price index|prices for final demand|producer prices)"
     r"[^.]{0,180}?(?:increased|rose|advanced|went up|declined|fell|decreased)"
-    r"\\s+(?P<value>[+-]?\\d+(?:\\.\\d+)?)\\s*percent",
+    r"\s+(?P<value>[+-]?\d+(?:\.\d+)?)\s*percent",
     re.IGNORECASE,
 )
 _YEARLY = re.compile(
     r"(?:over the last 12 months|over the year|12 months ending [A-Za-z]+)"
     r"[^.]{0,140}?(?:increased|rose|advanced|declined|fell|decreased)"
-    r"\\s+(?P<value>[+-]?\\d+(?:\\.\\d+)?)\\s*percent",
+    r"\s+(?P<value>[+-]?\d+(?:\.\d+)?)\s*percent"
+    r"|(?:increased|rose|advanced|declined|fell|decreased)\s+(?P<value2>[+-]?\d+(?:\.\d+)?)\s*percent[^.]{0,80}(?:over the year|in the 12 months)",
     re.IGNORECASE,
 )
 
@@ -94,7 +95,7 @@ _YEARLY = re.compile(
 def _signed_percent(match):
     if not match:
         return None
-    value = float(match.group("value"))
+    value = float(match.group("value") or match.group("value2"))
     sentence = match.group(0).lower()
     if any(word in sentence for word in ("declined", "fell", "decreased")):
         return -abs(value)
