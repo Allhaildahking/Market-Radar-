@@ -18,7 +18,7 @@ const titles: Record<Section, string> = {
 const descriptions: Record<Section, string> = {
   "economic-calendar": "Scheduled macroeconomic events from BLS, Statistics Canada and the New York Fed. Scheduled events are not reported as released results.",
   releases: "Fresh headlines from official institutions and regulators. This feed does not invent actual, forecast or previous values.",
-  liquidations: "Forced-order snapshots from Binance USD-M. This is one exchange's stream, not a market-wide liquidation total.",
+  liquidations: "Forced-order snapshots from Binance USD-M and Bybit linear markets. Combined venue coverage is not a market-wide liquidation total.",
   "bitcoin-halving": "Bitcoin issuance schedule and current chain height, sourced from the public mempool.space API.",
   "us-debt": "Daily Treasury debt-to-the-penny data from the U.S. Treasury Fiscal Data service.",
 };
@@ -151,7 +151,8 @@ export default function DataSection({ section: rawSection }: { section: string }
     const indicator = String(item.release_metrics?.indicator || "NFP").toUpperCase();
     const matches = indicator === "NFP" ? title.includes("employment situation") || title.includes("nonfarm payroll")
       : indicator === "CPI" ? title.includes("consumer price") || title.includes("cpi")
-      : indicator === "PPI" ? title.includes("producer price") || title.includes("ppi") : false;
+      : indicator === "PPI" ? title.includes("producer price") || title.includes("ppi")
+      : indicator === "JOLTS" ? title.includes("job openings") || title.includes("jolts") : false;
     const releaseTime = Date.parse(item.published || item.detected || "");
     const eventTime = Date.parse(event?.starts_at || "");
     return matches && Number.isFinite(releaseTime) && Number.isFinite(eventTime) && Math.abs(releaseTime - eventTime) <= 36 * 60 * 60 * 1000;
