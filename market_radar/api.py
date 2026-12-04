@@ -47,11 +47,23 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     async def health(_):
         calendar_sources = getattr(hub, "calendar_sources", {})
         calendar_degraded = any(item.get("status") != "ok" for item in calendar_sources.values())
+        critical_sources = {"US BLS Employment Situation"}
+        degraded_sources = [name for name in critical_sources if collector.source_health.get(name, {}).get("status") != "ok"]
         gdelt_state = gdelt.status() if gdelt else {"enabled": False}
         x_state = xintel.status()
-        degraded = calendar_degraded or bool(gdelt_state.get("rate_limited")) or (x_state.get("enabled") and x_state.get("state") == "error")
+        degraded_components = []
+        if calendar_degraded:
+            degraded_components.append("economic_calendar")
+        if degraded_sources:
+            degraded_components.append("bls_primary_release")
+        if gdelt_state.get("rate_limited"):
+            degraded_components.append("gdelt_rate_limited")
+        if x_state.get("enabled") and x_state.get("state") == "error":
+            degraded_components.append("x_bridge_error")
+        degraded = bool(degraded_components)
         return web.json_response({
             "status": "degraded" if degraded else "ok", "service": "market-radar",
+            "degraded_sources": degraded_sources, "degraded_components": degraded_components,
             "calendar": {"events": len(getattr(hub, "calendar_events", {})), "sources": calendar_sources},
             "stream": hub.status(), "x_intel": x_state,
             "gdelt": gdelt_state,
