@@ -57,6 +57,7 @@ def parse_employment_situation(title: str, summary: str = "") -> dict | None:
         reference_month = payroll.group("month")
 
     return {
+        "indicator": "NFP",
         "source": "U.S. Bureau of Labor Statistics",
         "source_url": "https://www.bls.gov/news.release/empsit.htm",
         "status": "actuals_from_official_release",
@@ -66,5 +67,75 @@ def parse_employment_situation(title: str, summary: str = "") -> dict | None:
         "average_hourly_earnings_usd": float(earnings.group("value")) if earnings else None,
         "revisions": revisions,
         "forecast": None,
+        "forecast_status": "not_available_from_official_release",
+    }
+
+
+_CPI_MONTHLY = re.compile(
+    r"(?:CPI-U|consumer price index|consumer prices|all items index)"
+    r"[^.]{0,180}?(?:increased|rose|advanced|went up|declined|fell|decreased)"
+    r"\\s+(?P<value>[+-]?\\d+(?:\\.\\d+)?)\\s*percent",
+    re.IGNORECASE,
+)
+_PPI_MONTHLY = re.compile(
+    r"(?:PPI for final demand|producer price index|prices for final demand|producer prices)"
+    r"[^.]{0,180}?(?:increased|rose|advanced|went up|declined|fell|decreased)"
+    r"\\s+(?P<value>[+-]?\\d+(?:\\.\\d+)?)\\s*percent",
+    re.IGNORECASE,
+)
+_YEARLY = re.compile(
+    r"(?:over the last 12 months|over the year|12 months ending [A-Za-z]+)"
+    r"[^.]{0,140}?(?:increased|rose|advanced|declined|fell|decreased)"
+    r"\\s+(?P<value>[+-]?\\d+(?:\\.\\d+)?)\\s*percent",
+    re.IGNORECASE,
+)
+
+
+def _signed_percent(match):
+    if not match:
+        return None
+    value = float(match.group("value"))
+    sentence = match.group(0).lower()
+    if any(word in sentence for word in ("declined", "fell", "decreased")):
+        return -abs(value)
+    return abs(value)
+
+
+def parse_bls_release_metrics(title: str, summary: str = "") -> dict | None:
+    """Extract explicitly stated BLS actuals for payrolls, CPI and PPI.
+
+    Forecasts are deliberately not inferred: BLS releases do not publish market
+    consensus. Missing values remain null.
+    """
+    employment = parse_employment_situation(title, summary)
+    if employment:
+        return employment
+
+    text = " ".join(part for part in (title or "", summary or "") if part)
+    lowered = text.lower()
+    indicator = None
+    monthly_pattern = None
+    if any(term in lowered for term in ("consumer price index", "cpi-u", "consumer prices")):
+        indicator, monthly_pattern = "CPI", _CPI_MONTHLY
+    elif any(term in lowered for term in ("producer price index", "ppi for final demand", "producer prices")):
+        indicator, monthly_pattern = "PPI", _PPI_MONTHLY
+    if not indicator:
+        return None
+
+    monthly = monthly_pattern.search(text)
+    yearly = _YEARLY.search(text)
+    if not monthly and not yearly:
+        return None
+    return {
+        "indicator": indicator,
+        "source": "U.S. Bureau of Labor Statistics",
+        "source_url": "https://www.bls.gov/bls/news-release/",
+        "status": "actuals_from_official_release",
+        "actual": {
+            "month_over_month_percent": _signed_percent(monthly),
+            "year_over_year_percent": _signed_percent(yearly),
+        },
+        "forecast": None,
+        "previous": None,
         "forecast_status": "not_available_from_official_release",
     }
