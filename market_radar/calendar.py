@@ -109,17 +109,22 @@ def parse_bls_schedule_list(html, year, month):
     """Parse the BLS-operated mirror's official monthly list view."""
     soup = BeautifulSoup(html or "", "html.parser")
     events = []
+    seen = set()
+    date_pattern = re.compile(
+        r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+"
+        r"(?P<month>[A-Za-z]+)\s+(?P<day>\d{1,2}),\s+(?P<year>\d{4})",
+        re.I,
+    )
+    time_pattern = re.compile(r"(?P<hour>\d{1,2}:\d{2})\s*(?P<ampm>AM|PM)", re.I)
     for row in soup.select("tr"):
         cells = [cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])]
-        if len(cells) < 3:
-            continue
-        date_match = re.search(
-            r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\s+"
-            r"(?P<month>[A-Za-z]+)\s+(?P<day>\d{1,2}),\s+(?P<year>\d{4})",
-            cells[0], re.I,
-        )
-        time_match = re.search(r"(?P<hour>\d{1,2}:\d{2})\s*(?P<ampm>AM|PM)", cells[1], re.I)
-        title = re.sub(r"\s+", " ", cells[2]).strip()
+        joined = " ".join(cells)
+        date_match = date_pattern.search(joined)
+        time_match = time_pattern.search(joined)
+        title = next((value for value in reversed(cells)
+                      if value and value.lower() not in {"date", "time", "release"}
+                      and not date_pattern.search(value) and not time_pattern.search(value)), "")
+        title = re.sub(r"\s+", " ", title).strip()
         if not date_match or not time_match or not title:
             continue
         try:
@@ -131,6 +136,10 @@ def parse_bls_schedule_list(html, year, month):
             local = date_value.replace(tzinfo=ET)
         except ValueError:
             continue
+        key = (local.isoformat(), title)
+        if key in seen:
+            continue
+        seen.add(key)
         url = BLS_MIRROR_SCHEDULE.format(year=year, month=month)
         event = _make_event(title, local, "US Bureau of Labor Statistics", url, "US",
                             f"bls:{local.isoformat()}:{title}")
