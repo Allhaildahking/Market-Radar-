@@ -117,7 +117,7 @@ def parse_bls_schedule_list(html, year, month):
     )
     time_pattern = re.compile(r"(?P<hour>\d{1,2}:\d{2})\s*(?P<ampm>AM|PM)", re.I)
     for row in soup.select("tr"):
-        cells = [cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])]
+        cells = [cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"], recursive=False)]
         joined = " ".join(cells)
         date_match = date_pattern.search(joined)
         time_match = time_pattern.search(joined)
