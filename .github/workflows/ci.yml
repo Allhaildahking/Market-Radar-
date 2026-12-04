@@ -2,9 +2,9 @@ name: Market Radar CI
 
 on:
   push:
-    branches: [main, feat/terminal-foundation, 'fix/**']
+    branches: [main, feat/terminal-foundation, 'fix/**', 'feat/**']
   pull_request:
-    branches: [main, feat/terminal-foundation]
+    branches: [main, feat/terminal-foundation, 'fix/**']
 
 jobs:
   python:
