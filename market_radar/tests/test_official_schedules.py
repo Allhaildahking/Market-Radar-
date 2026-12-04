@@ -35,13 +35,15 @@ def test_bea_schedule_rejects_missing_family_and_external_links():
 def test_fomc_calendar_builds_statement_and_press_conference_for_eight_meetings():
     html = open("market_radar/tests/fixtures/fomc_calendar.html", encoding="utf-8").read()
     events = parse_fomc_calendar(html, RETRIEVED_AT)
-    assert len(events) == 16
+    assert len(events) == 32
     assert events[0]["title"] == "FOMC Policy Statement"
     assert events[1]["title"] == "FOMC Chair Press Conference"
     assert events[0]["starts_at"] == "2026-01-28T19:00:00+00:00"
     assert events[1]["starts_at"] == "2026-01-28T19:30:00+00:00"
     assert events[2]["starts_at"] == "2026-03-18T18:00:00+00:00"
     assert events[-1]["schedule_status"] == "tentative"
+    assert events[-1]["starts_at"] == "2027-11-17T19:30:00+00:00"
+    assert all(event["schedule_status"] == "tentative" for event in events[16:])
     assert events[0]["source_url"].startswith("https://www.federalreserve.gov/")
 
 
