@@ -139,12 +139,30 @@ class XIntel:
             await asyncio.sleep(self.interval)
 
     def status(self):
+        state = (
+            "connected" if self.enabled and self.last_success else
+            "error" if self.enabled and self.last_error else
+            "connecting" if self.enabled else
+            "not_configured" if not self.template else
+            "watchlist_missing" if not self.handles else "disabled"
+        )
+        message = (
+            "RSS bridge reachable; only timestamped original posts inside the live window are admitted."
+            if self.enabled and self.last_success else
+            "Bridge configured; waiting for first successful poll."
+            if self.enabled and not self.last_error else
+            "RSS bridge URL is missing. X does not provide a public unauthenticated timeline feed; configure a permitted bridge to ingest posts."
+            if not self.template else
+            "X watchlist is empty. Add account handles to X_WATCHLIST."
+            if not self.handles else
+            "X ingestion is intentionally disabled. Set X_INTEL_ENABLED=true only after validating the RSS bridge."
+        )
         return {
             "enabled": self.enabled,
-            "state": "connected" if self.enabled and self.last_success else "error" if self.enabled and self.last_error else "not_configured" if not self.template else "watchlist_missing" if not self.handles else "connecting",
+            "state": state,
             "bridge_configured": bool(self.template),
             "watchlist_configured": bool(self.handles),
-            "configuration_message": ("RSS bridge reachable; only timestamped original posts inside the live window are admitted." if self.enabled and self.last_success else "Bridge configured; waiting for first successful poll." if self.enabled and not self.last_error else "RSS bridge URL is missing. X does not provide a public unauthenticated timeline feed; configure a permitted bridge to ingest posts." if not self.template else "X watchlist is empty. Add account handles to X_WATCHLIST."),
+            "configuration_message": message,
             "handles": self.handles if self.enabled else [],
             "configured_official_handles": sorted(self.official_handles),
             "interval_seconds": self.interval,
