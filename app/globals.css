@@ -324,3 +324,21 @@ html,body{background:var(--bg);color:var(--text)}
 @media(max-width:700px){.x-intel-list{grid-template-columns:1fr}.x-intel-story>b{-webkit-line-clamp:2}.x-intel-story p{-webkit-line-clamp:1}}
 
 .data-shortcuts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:8px 0 18px}.data-shortcuts a{display:flex;flex-direction:column;gap:5px;min-width:0;padding:10px;background:#111a15;border:1px solid #26382c;border-radius:5px;text-decoration:none;transition:border-color .15s,background .15s}.data-shortcuts a:hover{border-color:#4d805b;background:#15241a}.data-shortcuts a span{font:8px var(--mono);letter-spacing:.1em;color:#7eaa87}.data-shortcuts a b{font-size:10px;color:#e3ece5}.data-shortcuts a small{font-size:9px;color:#829087;line-height:1.4}@media(max-width:640px){.data-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Story intelligence refinement */
+.story[role="button"]:focus-visible{outline:2px solid #4bc879;outline-offset:3px;border-radius:5px}
+.detail-drawer{overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#34483a transparent}
+.drawer-top{position:sticky;top:-23px;z-index:3;padding:8px 0 12px;background:#0d130f;border-bottom:1px solid var(--line);margin-bottom:5px}
+.story-evidence-strip{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 17px}
+.story-evidence-strip>div{min-width:0;padding:11px 12px;background:#121b15;border:1px solid #293a2d;border-radius:8px}
+.story-evidence-strip small,.story-evidence-strip b{display:block}
+.story-evidence-strip small{font:8px var(--mono);letter-spacing:.1em;color:#829087;margin-bottom:6px}
+.story-evidence-strip b{font-size:10px;line-height:1.4;color:#e2ebe4;overflow-wrap:anywhere}
+.story-evidence-strip .evidence-status-pending{color:#b5a77b}
+.story-evidence-strip .evidence-status-known{color:#8edba4}
+.detail-drawer .detail-headline{margin-top:14px}
+.light .drawer-top{background:#fff}
+.light .story-evidence-strip>div{background:#f3f8f4;border-color:#dce8de}
+.light .story-evidence-strip b{color:#1d3325}
+.light .story-evidence-strip small{color:#728277}
+@media(max-width:700px){.drawer-top{top:-12px}.story-evidence-strip{gap:7px}.story-evidence-strip>div{padding:9px}}
