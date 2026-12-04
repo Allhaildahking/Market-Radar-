@@ -6,6 +6,8 @@ import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
+from zoneinfo import ZoneInfo
+from bs4 import BeautifulSoup
 
 import aiohttp
 import feedparser
@@ -91,6 +93,45 @@ def display_category(feed: dict, assets: list[str] | None = None) -> str:
         return "Stocks"
     return "Finance"
 
+def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Situation") -> dict | None:
+    """Extract a newly published BLS Employment Situation report from its official page."""
+    soup = BeautifulSoup(html, "html.parser")
+    page_text = soup.get_text(" ", strip=True)
+    pre = soup.find("pre")
+    summary = clean_text(pre.get_text(" ", strip=True) if pre else page_text, 20000)
+    if "nonfarm payroll employment" not in summary.lower():
+        return None
+    embargo = re.search(
+        r"8:30\\s*a\\.m\\.\\s*\\(ET\\)\\s*(?:[A-Za-z]+,?\\s+)?"
+        r"(?P<date>[A-Za-z]+\\s+\\d{1,2},\\s+\\d{4})",
+        page_text, re.IGNORECASE,
+    )
+    if not embargo:
+        return None
+    try:
+        released = datetime.strptime(embargo.group("date"), "%B %d, %Y")
+        published = released.replace(hour=8, minute=30, tzinfo=ZoneInfo("America/New_York")).astimezone(timezone.utc)
+    except ValueError:
+        return None
+    if not published_is_fresh(published.isoformat(), max_age_hours=72):
+        return None
+    heading = soup.find(["h1", "h2"])
+    title = clean_text(heading.get_text(" ", strip=True) if heading else "The Employment Situation", 350)
+    month = re.search(r"THE EMPLOYMENT SITUATION\\s*[-–]\\s*([A-Za-z]+\\s+\\d{4})", page_text, re.I)
+    if month:
+        title = "The Employment Situation - " + month.group(1)
+    link = "https://www.bls.gov/news.release/empsit.nr0.htm"
+    item_id = hashlib.sha256(f"{source_name}|{published.isoformat()}|{link}".encode()).hexdigest()
+    result = classify(title, summary)
+    return {
+        "id": item_id, "source": source_name, "title": title, "summary": summary,
+        "link": link, "source_url": link, "published": published.isoformat(),
+        "detected": datetime.now(timezone.utc).isoformat(), "level": result.level,
+        "score": result.score, "assets": result.assets, "reason": result.reason,
+        "release_metrics": parse_employment_situation(title, summary),
+        "source_fallback": "official_bls_html",
+    }
+
 class Collector:
     def __init__(self, session, store, telegram, feeds, interval, timeout,
                  min_level="MEDIUM", bootstrap_silent=True, hub=None):
@@ -115,6 +156,61 @@ class Collector:
         started = time.perf_counter()
         try:
             async with self.session.get(url, headers=headers, timeout=self.timeout) as response:
+                if response.status == 403 and (feed.get("fallback_feed_url") or feed.get("fallback_url")):
+                    item, transport = None, None
+                    mirror_url = feed.get("fallback_feed_url")
+                    if mirror_url:
+                        try:
+                            async with self.session.get(mirror_url, headers=headers, timeout=self.timeout) as mirror:
+                                mirror.raise_for_status()
+                                parsed_mirror = feedparser.parse(await mirror.read())
+                            for entry in reversed(parsed_mirror.entries):
+                                candidate = normalize(name, entry)
+                                if candidate and published_is_fresh(candidate.get("published"), max_age_hours=72):
+                                    candidate["release_metrics"] = parse_employment_situation(candidate["title"], clean_text(entry.get("summary", ""), 5000))
+                                    candidate["source_fallback"] = "official_bls_rss_mirror"
+                                    candidate["source_url"] = candidate["link"]
+                                    item, transport = candidate, "official_rss_mirror"
+                                    break
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as mirror_error:
+                            log.warning("Official BLS RSS mirror failed: %s", str(mirror_error)[:180])
+                    if item is None and feed.get("fallback_url"):
+                        try:
+                            async with self.session.get(feed["fallback_url"], headers=headers, timeout=self.timeout) as fallback:
+                                fallback.raise_for_status()
+                                html = await fallback.read()
+                            item = parse_bls_release_html(html, name)
+                            if item:
+                                transport = "official_html_fallback"
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as fallback_error:
+                            log.warning("Official BLS HTML fallback failed: %s", str(fallback_error)[:180])
+                    if item is None:
+                        raise ValueError("BLS RSS returned 403 and official fallbacks had no current report")
+                    if not self.store.has_seen(item["id"]):
+                        item["category"] = "Macro"
+                        item["feed_category"] = feed.get("category", "economic_data")
+                        event = source_event(item, "official_economic_release")
+                        event["source_fallback"] = item.get("source_fallback", transport)
+                        event["verification_status"] = "OFFICIAL_BLS_PRIMARY_SOURCE"
+                        if self.hub:
+                            await publish_source_event(event, self.store, self.hub)
+                        else:
+                            self.store.save_item(event)
+                        if published_is_fresh(item.get("published")) and LEVELS[event["level"]] >= self.min_level:
+                            await self.telegram.send(format_alert(event))
+                    self.source_health[name] = {
+                        "status": "ok", "transport": transport, "rss_http_status": 403,
+                        "last_success": datetime.now(timezone.utc).isoformat(),
+                        "last_ms": round((time.perf_counter()-started)*1000, 2),
+                        "release_published_at": item.get("published"),
+                        "release_metrics_available": bool(item.get("release_metrics")),
+                    }
+                    self.store.update_source(name, success=True)
+                    return
                 if response.status == 304:
                     self.retry_until.pop(name, None)
                     self.retry_delay.pop(name, None)
