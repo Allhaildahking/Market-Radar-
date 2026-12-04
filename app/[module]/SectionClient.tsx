@@ -31,7 +31,7 @@ export default function DataSection({ section: rawSection }: { section: string }
   const valid = Object.prototype.hasOwnProperty.call(titles, section);
   const [menu, setMenu] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
-  const [timeZoneChoice, setTimeZoneChoice] = useState<string>("Africa/Lagos");
+  const [timeZoneChoice, setTimeZoneChoice] = useState<string>("local");
   const [releaseReports, setReleaseReports] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
   const [stories, setStories] = useState<any[]>([]);
@@ -51,7 +51,8 @@ export default function DataSection({ section: rawSection }: { section: string }
     const saved = window.localStorage.getItem("market-radar-theme");
     if (saved === "light" || saved === "dark") setTheme(saved);
     const zone = window.localStorage.getItem(TIME_ZONE_STORAGE_KEY);
-    if (TIME_ZONE_OPTIONS.some(option => option.value === zone)) setTimeZoneChoice(zone as any);
+    if (zone && zone !== "Africa/Lagos" && TIME_ZONE_OPTIONS.some(option => option.value === zone)) setTimeZoneChoice(zone as any);
+    else if (zone === "Africa/Lagos") window.localStorage.removeItem(TIME_ZONE_STORAGE_KEY);
   }, []);
   const displayTimeZone = resolveTimeZone(timeZoneChoice);
   const date = (value: string) => formatInTimeZone(value, displayTimeZone, { dateStyle: "medium", timeStyle: "short" });
