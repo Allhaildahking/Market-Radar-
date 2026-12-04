@@ -228,3 +228,35 @@ def test_calendar_reconciles_release_metrics_from_persisted_store(tmp_path):
     assert event["schedule_only"] is False
     assert hub.published[-1][0] == "calendar"
     store.close()
+
+
+def test_calendar_duplicate_merge_does_not_erase_attached_release_actuals():
+    import asyncio
+    from market_radar.calendar import _publish_events
+
+    class Hub:
+        def __init__(self):
+            self.calendar_events = {
+                "original": {
+                    "id": "original", "title": "Employment Situation",
+                    "starts_at": "2026-12-04T13:30:00+00:00",
+                    "release_metrics": {"indicator": "NFP"},
+                    "actual": {"nonfarm_payroll_change": 165000},
+                    "schedule_only": False,
+                }
+            }
+            self.recent = []
+        async def publish(self, *_):
+            pass
+
+    hub = Hub()
+    incoming = {
+        "id": "more-descriptive", "title": "Employment Situation for November 2026",
+        "starts_at": "2026-12-04T13:30:00+00:00", "source": "Second official source",
+    }
+    asyncio.run(_publish_events(hub, [incoming]))
+    event = next(iter(hub.calendar_events.values()))
+    assert event["title"] == "Employment Situation for November 2026"
+    assert event["release_metrics"] == {"indicator": "NFP"}
+    assert event["actual"]["nonfarm_payroll_change"] == 165000
+    assert event["schedule_only"] is False
