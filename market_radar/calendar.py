@@ -253,12 +253,18 @@ def parse_statcan_schedule(html, now=None):
                 break
             if node.name == "ul":
                 for item in node.find_all("li", recursive=False):
+                    title_text = item.get_text(" ", strip=True)
                     for contact in item.find_all("p"):
                         contact_text = contact.get_text(" ", strip=True)
                         contact_classes = contact.get("class", [])
                         if "contact" in contact_classes or re.search(r"\b\d{3}[-.) ]\d{3}[- -]\d{4}\b", contact_text) or "@" in contact_text:
-                            contact.decompose()
-                    add_release(item.get_text(" ", strip=True), event_year, month_num, day)
+                            # Some agency templates place the reference period beside contact details.
+                            periods = re.findall(
+                                r"(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{4}",
+                                contact_text, re.I,
+                            )
+                            title_text = title_text.replace(contact_text, " ".join(periods))
+                    add_release(title_text, event_year, month_num, day)
             node = node.find_next_sibling()
 
     # Fallback for alternate agency templates that render date headings as plain text.
