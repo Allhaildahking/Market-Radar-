@@ -34,3 +34,33 @@ def test_parse_negative_payroll_change_without_inventing_missing_values():
 
 def test_unrecognized_headline_does_not_create_release_metrics():
     assert parse_employment_situation("BLS publishes a labor market report") is None
+
+
+def test_bls_cpi_actuals_are_parsed_without_inventing_consensus():
+    from market_radar.release_data import parse_bls_release_metrics
+
+    metrics = parse_bls_release_metrics(
+        "Consumer Price Index - October 2026",
+        "The Consumer Price Index for All Urban Consumers (CPI-U) increased 0.3 percent "
+        "in October on a seasonally adjusted basis. Over the last 12 months, the all items "
+        "index increased 3.0 percent.",
+    )
+    assert metrics["indicator"] == "CPI"
+    assert metrics["actual"]["month_over_month_percent"] == 0.3
+    assert metrics["actual"]["year_over_year_percent"] == 3.0
+    assert metrics["forecast"] is None
+    assert metrics["previous"] is None
+
+
+def test_bls_ppi_actuals_are_parsed_without_inventing_consensus():
+    from market_radar.release_data import parse_bls_release_metrics
+
+    metrics = parse_bls_release_metrics(
+        "Producer Price Index - October 2026",
+        "The Producer Price Index for final demand advanced 0.2 percent in October. "
+        "Prices for final demand increased 2.7 percent over the year.",
+    )
+    assert metrics["indicator"] == "PPI"
+    assert metrics["actual"]["month_over_month_percent"] == 0.2
+    assert metrics["actual"]["year_over_year_percent"] == 2.7
+    assert metrics["forecast"] is None
