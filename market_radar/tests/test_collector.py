@@ -36,3 +36,15 @@ def test_display_category_separates_macro_business_and_world_sources():
     assert display_category({"category": "world_news"}) == "News"
     assert display_category({"category": "crypto_media"}) == "Crypto"
     assert display_category({"category": "markets_news"}, ["EQUITIES"]) == "Stocks"
+
+
+def test_rss_retry_after_honors_rate_limit_cooldown_and_http_dates():
+    from datetime import datetime, timedelta, timezone
+    from email.utils import format_datetime
+    from market_radar.collector import retry_after_seconds
+
+    assert retry_after_seconds("60", fallback=900, minimum=900, maximum=21600) == 900
+    assert retry_after_seconds("invalid", fallback=900, minimum=900, maximum=21600) == 900
+    future = datetime.now(timezone.utc) + timedelta(hours=2)
+    delay = retry_after_seconds(format_datetime(future), fallback=900, minimum=900, maximum=21600)
+    assert 7190 <= delay <= 7200
