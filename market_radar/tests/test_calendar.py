@@ -50,7 +50,7 @@ def test_bls_monthly_schedule_mirror_parses_release_time_and_timezone():
     <td><p><strong>Employment Situation</strong> for November 2026</p></td></tr>
     <tr><td><p>Tuesday, December 8, 2026</p></td><td><p>08:30 AM</p></td>
     <td><p><strong>Productivity and Costs (R)</strong> for Third Quarter 2026</p></td></tr></tbody></table>
-    </td></tr></table>"""
+    </td></tr></table><p>Last Modified Date: November 09, 2026</p>"""
     events = parse_bls_schedule_list(html, 2026, 12)
     assert len(events) == 2
     event = next(item for item in events if "Employment Situation" in item["title"])
