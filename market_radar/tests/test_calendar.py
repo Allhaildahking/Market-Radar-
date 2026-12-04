@@ -147,3 +147,44 @@ def test_event_utc_timestamp_converts_to_lagos_time_during_us_daylight_time():
     lagos_time = utc_time.astimezone(ZoneInfo("Africa/Lagos"))
     assert event["starts_at"] == "2026-07-10T12:30:00+00:00"
     assert lagos_time.strftime("%Y-%m-%d %H:%M") == "2026-07-10 13:30"
+
+
+def test_official_release_metrics_attach_to_matching_calendar_event():
+    import asyncio
+    from market_radar.calendar import attach_release_metrics_to_calendar
+
+    class Hub:
+        def __init__(self):
+            self.calendar_events = {
+                "nfp": {
+                    "id": "nfp",
+                    "title": "Employment Situation for November 2026",
+                    "starts_at": "2026-12-04T13:30:00+00:00",
+                    "schedule_only": True,
+                }
+            }
+            self.published = []
+
+        async def publish(self, event_name, data):
+            self.published.append((event_name, data.copy()))
+
+    hub = Hub()
+    release = {
+        "published": "2026-12-04T13:30:02+00:00",
+        "source": "US BLS Employment Situation",
+        "link": "https://www.bls.gov/news.release/empsit.nr0.htm",
+        "release_metrics": {
+            "indicator": "NFP",
+            "status": "actuals_from_official_release",
+            "nonfarm_payroll_change": -6000,
+            "unemployment_rate_percent": 4.0,
+            "forecast": None,
+        },
+    }
+    attached = asyncio.run(attach_release_metrics_to_calendar(hub, release))
+    event = hub.calendar_events["nfp"]
+    assert attached == 1
+    assert event["actual"]["nonfarm_payroll_change"] == -6000
+    assert event["actual"]["unemployment_rate_percent"] == 4.0
+    assert event["schedule_only"] is False
+    assert hub.published[-1][0] == "calendar"
