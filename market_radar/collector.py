@@ -296,7 +296,7 @@ class Collector:
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name in {"US BLS Employment Situation", "US BLS Principal Economic Indicators"}:
-                        item["release_metrics"] = parse_employment_situation(item["title"], clean_text(entry.get("summary", ""), 5000))
+                        item["release_metrics"] = parse_bls_release_metrics(item["title"], clean_text(entry.get("summary", ""), 5000))
                     # Undated or older-than-24h RSS entries belong in the archive, not live alerts.
                     if not published_is_fresh(item.get("published")):
                         item["historical_seed"] = True
