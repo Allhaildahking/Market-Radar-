@@ -353,17 +353,22 @@ async def attach_release_metrics_to_calendar(hub, release):
     return attached
 
 
-async def attach_existing_release_metrics(hub):
-    """Reconcile recent official release stories against newly loaded schedule rows."""
+async def attach_existing_release_metrics(hub, store=None):
+    """Reconcile persisted official releases against the current in-memory schedule."""
+    releases = {}
     for packet in tuple(getattr(hub, "recent", ())):
-        if packet.get("event") not in {"news", "story_update"}:
-            continue
-        release = packet.get("data")
-        if isinstance(release, dict) and release.get("release_metrics"):
-            await attach_release_metrics_to_calendar(hub, release)
+        if packet.get("event") in {"news", "story_update"}:
+            release = packet.get("data")
+            if isinstance(release, dict) and release.get("release_metrics"):
+                releases[release.get("id") or release.get("link")] = release
+    if store is not None and hasattr(store, "latest_release_items"):
+        for release in store.latest_release_items(500):
+            releases[release.get("id") or release.get("link")] = release
+    for release in releases.values():
+        await attach_release_metrics_to_calendar(hub, release)
 
 
-async def _publish_events(hub, events):
+async def _publish_events(hub, events, store=None):
     for event in events:
         title_key = re.sub(r"[^a-z0-9]+", "", event.get("title", "").lower())
         duplicate = None
@@ -394,10 +399,10 @@ async def _publish_events(hub, events):
         if previous != event:
             await hub.publish("calendar", event)
 
-    await attach_existing_release_metrics(hub)
+    await attach_existing_release_metrics(hub, store)
 
 
-async def economic_calendar(session, hub):
+async def economic_calendar(session, hub, store=None):
     """Refresh each official schedule independently so one outage cannot blank the calendar."""
     if not hasattr(hub, "calendar_events"):
         hub.calendar_events = {}
@@ -433,7 +438,7 @@ async def economic_calendar(session, hub):
                             bls_error = bls_error or str(exc)[:200]
                             log.warning("BLS monthly schedule source failed for %s-%02d: %s", year, month, exc)
             if bls_events:
-                await _publish_events(hub, bls_events)
+                await _publish_events(hub, bls_events, store)
                 hub.calendar_sources["BLS"] = {"status": "ok", "events": len(bls_events),
                     "transport": "official_ical" if not bls_error else "official_monthly_html_mirror",
                     "last_success": datetime.now(UTC).isoformat(), "url": BLS_ICS}
@@ -443,7 +448,7 @@ async def economic_calendar(session, hub):
             try:
                 html = await _get_text(session, STATCAN_URL)
                 events = parse_statcan_schedule(html, now=now)
-                await _publish_events(hub, events)
+                await _publish_events(hub, events, store)
                 hub.calendar_sources["Statistics Canada"] = {
                     "status": "ok" if events else "degraded", "events": len(events),
                     "last_success": datetime.now(UTC).isoformat() if events else None,
@@ -482,6 +487,6 @@ async def economic_calendar(session, hub):
             delay = min(delay * 2, 3600)
         await asyncio.sleep(delay)
 
-        await attach_existing_release_metrics(hub)
+        await attach_existing_release_metrics(hub, store)
 
 bls_calendar = economic_calendar
