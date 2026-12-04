@@ -107,3 +107,17 @@ def test_statcan_parser_preserves_reference_period_near_contact_details():
     events = parse_statcan_schedule(html, now=now)
     assert len(events) == 1
     assert events[0]["title"] == "Labour Force Survey, November 2026"
+
+
+def test_statcan_labour_force_survey_uses_previous_month_reference_period():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from market_radar.calendar import parse_statcan_schedule
+
+    html = """<html><body><h3>December 4</h3><ul>
+    <li>Labour Force Survey,</li>
+    </ul></body></html>"""
+    now = datetime(2026, 12, 4, 9, 0, tzinfo=ZoneInfo("America/New_York"))
+    events = parse_statcan_schedule(html, now=now)
+    assert len(events) == 1
+    assert events[0]["title"] == "Labour Force Survey, November 2026"
