@@ -37,3 +37,17 @@ def test_statcan_schedule_includes_today_release_at_official_daily_time():
     assert labour["starts_at"] == "2026-12-04T13:30:00+00:00"
     assert labour["country"] == "CA"
     assert labour["source"] == "Statistics Canada"
+
+
+def test_bls_monthly_schedule_mirror_parses_release_time_and_timezone():
+    from market_radar.calendar import parse_bls_schedule_list
+
+    html = """<table><tr><th>Date</th><th>Time</th><th>Release</th></tr>
+    <tr><td>Friday, December 4, 2026</td><td>08:30 AM</td>
+    <td>Employment Situation for November 2026</td></tr></table>"""
+    events = parse_bls_schedule_list(html, 2026, 12)
+    assert len(events) == 1
+    event = events[0]
+    assert event["starts_at"] == "2026-12-04T13:30:00+00:00"
+    assert event["country"] == "US"
+    assert event["source"] == "US Bureau of Labor Statistics"
