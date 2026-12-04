@@ -170,7 +170,8 @@ class Collector:
                                         "cooldown_seconds": round(remaining)}
             return
         headers = self.store.source_headers(name)
-        headers["User-Agent"] = "MarketRadar/1.0 (public RSS reader; contact configured by operator)"
+        headers["User-Agent"] = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        headers["Accept"] = "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"
         started = time.perf_counter()
         feed_timeout = aiohttp.ClientTimeout(total=max(20, self.timeout.total or 8)) if name.startswith("US BLS") else self.timeout
         try:
