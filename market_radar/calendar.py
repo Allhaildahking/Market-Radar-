@@ -387,7 +387,17 @@ async def _publish_events(hub, events, store=None):
             if len(event.get("title", "")) > len(duplicate.get("title", "")):
                 old_id = duplicate.get("id")
                 reported_by = list(sources)
+                release_fields = {
+                    key: duplicate.get(key) for key in (
+                        "release_metrics", "actual", "forecast", "previous",
+                        "release_status", "release_source", "release_source_url",
+                        "release_published_at",
+                    ) if duplicate.get(key) is not None
+                }
                 duplicate.update(event)
+                for key, value in release_fields.items():
+                    if duplicate.get(key) is None:
+                        duplicate[key] = value
                 duplicate["also_reported_by"] = reported_by
                 if old_id:
                     hub.calendar_events.pop(old_id, None)
