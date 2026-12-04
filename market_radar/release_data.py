@@ -144,6 +144,6 @@ def parse_bls_release_metrics(title: str, summary: str = "") -> dict | None:
             "year_over_year_percent": _signed_percent(yearly),
         },
         "forecast": None,
-        "previous": {"month_over_month_percent": float(previous.group("value")), "reference_month": previous.group("month")} if previous else None,
+        "previous": {"month_over_month_percent": _signed_percent(previous), "reference_month": previous.group("month")} if previous else None,
         "forecast_status": "not_available_from_official_release",
     }
