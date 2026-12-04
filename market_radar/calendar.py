@@ -14,7 +14,7 @@ from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 
 from .bls_failover import canonical_bls_identity, parse_new_york_fed_bls_calendar
-from .official_schedules import BEA_SCHEDULE_URL, FOMC_CALENDAR_URL, parse_bea_schedule, parse_fomc_calendar
+from .official_schedules import BEA_SCHEDULE_URL, CENSUS_CALENDAR_URL, FOMC_CALENDAR_URL, parse_bea_schedule, parse_census_schedule, parse_fomc_calendar
 
 log = logging.getLogger("market_radar.calendar")
 ET = ZoneInfo("America/New_York")
@@ -453,6 +453,7 @@ async def economic_calendar(session, hub, store=None):
     delay = 900
     last_bea_fetch = 0.0
     last_fomc_fetch = 0.0
+    last_census_fetch = 0.0
     while True:
         try:
             now = datetime.now(ET)
@@ -536,6 +537,29 @@ async def economic_calendar(session, hub, store=None):
                         "url": FOMC_CALENDAR_URL,
                     }
                     log.warning("FOMC calendar refresh failed: %s", exc)
+
+            now_mono = time.monotonic()
+            if now_mono - last_census_fetch >= 6 * 3600:
+                try:
+                    census_html = await _get_text(session, CENSUS_CALENDAR_URL)
+                    census_events = parse_census_schedule(census_html)
+                    await _publish_events(hub, census_events, store)
+                    hub.calendar_sources["Census"] = {
+                        "status": "ok", "events": len(census_events),
+                        "last_success": datetime.now(UTC).isoformat(),
+                        "url": CENSUS_CALENDAR_URL,
+                    }
+                    last_census_fetch = time.monotonic()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    last_census_fetch = time.monotonic() - 5 * 3600
+                    hub.calendar_sources["Census"] = {
+                        "status": "degraded",
+                        "last_error": str(exc)[:200],
+                        "url": CENSUS_CALENDAR_URL,
+                    }
+                    log.warning("Census calendar refresh failed: %s", exc)
 
             try:
                 html = await _get_text(session, STATCAN_URL)
