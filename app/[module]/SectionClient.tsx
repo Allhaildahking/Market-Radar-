@@ -149,8 +149,8 @@ export default function DataSection({ section: rawSection }: { section: string }
     const title = String(selectedEvent.title || "").toLowerCase();
     const indicator = String(item.release_metrics?.indicator || "NFP").toUpperCase();
     const indicatorMatches = indicator === "NFP" ? /employment situation|nonfarm payroll/.test(title)
-      : indicator === "CPI" ? /consumer price|\\bcpi\\b/.test(title)
-      : indicator === "PPI" ? /producer price|\\bppi\\b/.test(title) : false;
+      : indicator === "CPI" ? /consumer price|\bcpi\b/.test(title)
+      : indicator === "PPI" ? /producer price|\bppi\b/.test(title) : false;
     const releaseTime = Date.parse(item.published || item.detected || "");
     const eventTime = Date.parse(selectedEvent.starts_at || "");
     return indicatorMatches && Number.isFinite(releaseTime) && Number.isFinite(eventTime) && Math.abs(releaseTime - eventTime) <= 36 * 60 * 60 * 1000;
