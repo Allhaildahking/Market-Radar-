@@ -448,6 +448,7 @@ async def economic_calendar(session, hub):
             # FRED is a Federal Reserve Bank of St. Louis schedule aggregator.
             # It provides an independent fallback for dated US releases when BLS blocks requests.
             fred_total, fred_errors = 0, []
+            hub.calendar_sources["FRED"] = {"status": "loading", "events": 0, "url": "https://fred.stlouisfed.org/releases/calendar"}
             fred_now = datetime.now(CENTRAL)
             fred_days = [(fred_now.date() + timedelta(days=offset)).isoformat() for offset in range(8)]
             fred_urls = [FRED_CALENDAR.format(date=day) for day in fred_days]
