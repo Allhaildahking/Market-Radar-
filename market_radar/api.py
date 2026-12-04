@@ -45,10 +45,16 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     app.on_response_prepare.append(cors_prepare)
 
     async def health(_):
+        calendar_sources = getattr(hub, "calendar_sources", {})
+        calendar_degraded = any(item.get("status") != "ok" for item in calendar_sources.values())
+        gdelt_state = gdelt.status() if gdelt else {"enabled": False}
+        x_state = xintel.status()
+        degraded = calendar_degraded or bool(gdelt_state.get("rate_limited")) or (x_state.get("enabled") and x_state.get("state") == "error")
         return web.json_response({
-            "status": "ok", "service": "market-radar",
-            "stream": hub.status(), "x_intel": xintel.status(),
-            "gdelt": gdelt.status() if gdelt else {"enabled": False},
+            "status": "degraded" if degraded else "ok", "service": "market-radar",
+            "calendar": {"events": len(getattr(hub, "calendar_events", {})), "sources": calendar_sources},
+            "stream": hub.status(), "x_intel": x_state,
+            "gdelt": gdelt_state,
             "public_scraper": scraper.status() if scraper else {"enabled": False},
             "sources": collector.source_health, "latency": metrics.snapshot(),
         })
@@ -79,9 +85,15 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         return web.json_response({"events": list(hub.recent)[-200:]})
 
     async def calendar(_):
-        items = [packet["data"] for packet in hub.recent if packet.get("event") == "calendar"]
-        unique = {item.get("id"): item for item in items if item.get("id")}
-        return web.json_response({"events": sorted(unique.values(), key=lambda item: item.get("starts_at", ""))})
+        events = getattr(hub, "calendar_events", {})
+        sources = getattr(hub, "calendar_sources", {})
+        items = sorted(events.values(), key=lambda item: item.get("starts_at", ""))
+        return web.json_response({
+            "events": items,
+            "sources": sources,
+            "status": "ok" if items else "loading" if not sources else "degraded",
+            "updated_at": max((s.get("last_success", "") for s in sources.values()), default=None),
+        })
 
     async def market_state(_):
         packets = list(hub.recent)
@@ -98,7 +110,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "liquidations": list(reversed(liquidations)),
             "liquidation_summary": summaries[-1] if summaries else None,
             "tickers": tickers,
-            "calendar": list({item.get("id"): item for item in calendars if item.get("id")}.values()),
+            "calendar": list(getattr(hub, "calendar_events", {}).values()),
         })
 
     async def ingest(request):
