@@ -26,7 +26,7 @@ def test_statcan_schedule_includes_today_release_at_official_daily_time():
     html = """<html><body>
     <h2>Upcoming releases</h2>
     <h3>December 4</h3>
-    <ul><li>(lockup)Labour Force Survey, November 2026<p class="contact">(Andrew Fields, 613-290-1655)</p></li>
+    <ul><li><p>(lockup)Labour Force Survey, November 2026</p><p class="contact">(Andrew Fields, 613-290-1655)</p></li>
     <li>Production of principal field crops, November 2026<p class="contact">(John Seay, 613-796-2719)</p></li></ul>
     <h2>December 8</h2><ul><li>Canadian international merchandise trade, October 2026<p class="contact">(Benoît Carrière, 613-415-5305)</p></li></ul>
     <p>Produced by Statistics Canada, November 27, 2026.</p>
