@@ -94,7 +94,7 @@ export default function DataSection({ section: rawSection }: { section: string }
       es.onopen = () => { if (alive) setConnection("CONNECTED"); };
       es.onerror = () => { if (alive) setConnection("RECONNECTING"); };
       es.addEventListener("calendar", (e: any) => { try { const x = JSON.parse(e.data); if (alive) setEvents(v => [x, ...v.filter(y => y.id !== x.id)]); } catch {} });
-      es.addEventListener("news", (e: any) => { try { const x = JSON.parse(e.data); if (alive && /federal reserve|sec|cftc|treasury|european central bank|new york fed/i.test(String(x.source || ""))) setStories(v => [x, ...v.filter(y => y.id !== x.id)].slice(0, 200)); } catch {} });
+      es.addEventListener("news", (e: any) => { try { const x = JSON.parse(e.data); if (alive && x.release_metrics) setReleaseReports(v => [x, ...v.filter(y => y.id !== x.id)].slice(0, 200)); if (alive && /federal reserve|sec|cftc|treasury|european central bank|new york fed|us bls/i.test(String(x.source || ""))) setStories(v => [x, ...v.filter(y => y.id !== x.id)].slice(0, 200)); } catch {} });
       es.addEventListener("liquidation", (e: any) => { try { const x = JSON.parse(e.data); if (alive) setTape(v => [x, ...v.filter(y => y.id !== x.id)].slice(0, 100)); } catch {} });
       es.addEventListener("liquidation_summary", (e: any) => { try { if (alive) setSummary(JSON.parse(e.data)); } catch {} });
       es.addEventListener("ticker", (e: any) => { try { const x = JSON.parse(e.data); if (alive) setPrices(v => ({ ...v, [x.symbol]: x })); } catch {} });
