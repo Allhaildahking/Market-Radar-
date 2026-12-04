@@ -13,6 +13,8 @@ from zoneinfo import ZoneInfo
 from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 
+from .bls_failover import canonical_bls_identity, parse_new_york_fed_bls_calendar
+
 log = logging.getLogger("market_radar.calendar")
 ET = ZoneInfo("America/New_York")
 UTC = timezone.utc
@@ -90,8 +92,15 @@ def parse_icalendar(text, source="US Bureau of Labor Statistics", country="US", 
                             local = None
                         if local:
                             url = _unescape_ical(current.get("URL", "")) or (BLS_URL if country == "US" else STATCAN_URL)
-                            event = _make_event(summary, local, source, url, country,
-                                                current.get("UID") or None, str(local.tzinfo))
+                            identity = (
+                                canonical_bls_identity(summary, local)
+                                if source == "US Bureau of Labor Statistics" and country == "US"
+                                else None
+                            )
+                            event = _make_event(
+                                summary, local, source, url, country,
+                                identity or current.get("UID") or None, str(local.tzinfo)
+                            )
                             if event:
                                 events.append(event)
                     except (ValueError, KeyError):
@@ -198,6 +207,13 @@ def _parse_month(html, year, month):
         for link in cell.select("a"):
             title = " ".join(link.stripped_strings).strip()
             if not title or title.lower() in {"image", "pdf"}:
+                continue
+            # BLS release families are attributed to BLS, not duplicated as
+            # ordinary New York Fed macro-calendar entries.
+            if title.casefold() in {
+                "consumer price index", "producer price index (ppi)",
+                "employment situation", "jolts",
+            }:
                 continue
             tail, node = [], link.next_sibling
             for _ in range(6):
@@ -488,6 +504,7 @@ async def economic_calendar(session, hub, store=None):
 
             months = [(now.year, now.month), (now.year + (1 if now.month == 12 else 0), 1 if now.month == 12 else now.month + 1)]
             total = 0
+            bls_fallback_events = []
             for year, month in months:
                 try:
                     url = BASE.format(mon=MONTHS[month], yy=str(year)[-2:])
@@ -495,10 +512,26 @@ async def economic_calendar(session, hub, store=None):
                     events = _parse_month(html, year, month)
                     await _publish_events(hub, events, store)
                     total += len(events)
+                    if not bls_events:
+                        bls_fallback_events.extend(
+                            parse_new_york_fed_bls_calendar(html, year, month)
+                        )
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
                     log.warning("New York Fed calendar refresh failed for %s-%02d: %s", year, month, exc)
+            if not bls_events and bls_fallback_events:
+                await _publish_events(hub, bls_fallback_events, store)
+                hub.calendar_sources["BLS"] = {
+                    "status": "fallback",
+                    "events": len(bls_fallback_events),
+                    "transport": "new_york_fed_fallback",
+                    "active_source": "Federal Reserve Bank of New York",
+                    "primary_error": bls_error or "No parseable BLS schedule events",
+                    "last_success": datetime.now(UTC).isoformat(),
+                    "url": BLS_ICS,
+                    "fallback_url": "https://www.newyorkfed.org/research/calendars/",
+                }
             hub.calendar_sources["New York Fed"] = {"status": "ok" if total else "degraded", "events": total,
                 "last_success": datetime.now(UTC).isoformat() if total else None,
                 "url": "https://www.newyorkfed.org/research/calendars/"}
