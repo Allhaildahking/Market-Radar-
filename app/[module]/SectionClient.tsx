@@ -40,6 +40,8 @@ export default function DataSection({ section: rawSection }: { section: string }
   const [debtError, setDebtError] = useState("");
   const [chainError, setChainError] = useState("");
   const [connection, setConnection] = useState("CONNECTING");
+  const [goldQuote, setGoldQuote] = useState<any>(null);
+  const [goldQuoteError, setGoldQuoteError] = useState("");
 
   useEffect(() => {
     const saved = window.localStorage.getItem("market-radar-theme");
@@ -100,6 +102,25 @@ export default function DataSection({ section: rawSection }: { section: string }
     }
   }, [section]);
 
+  useEffect(() => {
+    if (section !== "economic-calendar") return;
+    let alive = true;
+    const loadGold = async () => {
+      try {
+        const response = await fetch("https://api.gold-api.com/price/XAU", { cache: "no-store" });
+        if (!response.ok) throw new Error("Gold price source unavailable");
+        const quote = await response.json();
+        if (typeof quote.price !== "number" || !Number.isFinite(quote.price) || !quote.updatedAt) throw new Error("Invalid gold price response");
+        if (alive) { setGoldQuote(quote); setGoldQuoteError(""); }
+      } catch (error: any) {
+        if (alive) setGoldQuoteError(error?.message || "Gold price unavailable");
+      }
+    };
+    loadGold();
+    const timer = window.setInterval(loadGold, 30000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, [section]);
+
   const upcoming = useMemo(() => events.filter(e => e.starts_at && Date.parse(e.starts_at) >= Date.now()).sort((a,b) => Date.parse(a.starts_at)-Date.parse(b.starts_at)), [events]);
   const halving = 210000;
   const nextHeight = height === null ? null : (Math.floor(height / halving) + 1) * halving;
@@ -121,7 +142,7 @@ export default function DataSection({ section: rawSection }: { section: string }
       <div className="section-content"><Link href="/" className="section-back"><ArrowLeft size={14}/> Back to News Terminal</Link>
         <div className="section-heading"><div><small>MARKET INTELLIGENCE / DATA DESK</small><h1>{titles[section]}</h1><p>{descriptions[section]}</p></div><span className="section-live-state">{connection}</span></div>
 
-        {section === "economic-calendar" && <section className="data-panel"><div className="data-panel-head"><div><small>OFFICIAL SCHEDULE</small><h2>{upcoming.length} upcoming events</h2></div><span>New York Fed · schedule only</span></div>{upcoming.length ? upcoming.map(e => <article className="data-row" key={e.id}><div className="data-row-time">{date(e.starts_at)}</div><div><b>{e.title}</b><small>{e.country || "US"} · {e.source} · {e.timezone || "Source timezone"}</small><p>Actual: — <span>Forecast: —</span> <span>Previous: —</span></p><a href={e.source_url} target="_blank" rel="noreferrer">Official calendar <ExternalLink size={12}/></a></div><em className={"impact-" + String(e.impact || "low").toLowerCase()}>{e.impact || "LOW"}</em></article>) : <div className="data-empty">No verified upcoming events returned by the calendar source. No sample events are shown.</div>}<p className="data-footnote">The current backend ingests the New York Fed schedule. It does not yet ingest actual, forecast or previous values.</p></section>}
+        {section === "economic-calendar" && <><section className="data-panel"><div className="data-panel-head"><div><small>PRECIOUS METALS · SPOT REFERENCE</small><h2>XAU/USD · Gold</h2></div><span>Gold API · refreshes every 30 seconds</span></div><div className="data-metric-grid"><div className="data-metric"><small>GOLD SPOT · USD / TROY OUNCE</small><b>{goldQuote ? "$" + Number(goldQuote.price).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "—"}</b><small>{goldQuote ? "Updated " + new Date(goldQuote.updatedAt).toLocaleString() : goldQuoteError || "Loading XAU/USD…"}</small></div></div><p className="data-footnote">Indicative spot reference, not a broker execution quote. Gold API reports USD per troy ounce; verify your broker’s XAUUSD price before trading.</p><a className="data-source-link" href="https://gold-api.com/docs" target="_blank" rel="noreferrer">Price source & methodology <ExternalLink size={13}/></a></section><section className="data-panel"><div className="data-panel-head><div><small>OFFICIAL SCHEDULE</small><h2>{upcoming.length} upcoming events</h2></div><span>New York Fed · schedule only</span></div>{upcoming.length ? upcoming.map(e => <article className="data-row" key={e.id}><div className="data-row-time">{date(e.starts_at)}</div><div><b>{e.title}</b><small>{e.country || "US"} · {e.source} · {e.timezone || "Source timezone"}</small><p>Actual: — <span>Forecast: —</span> <span>Previous: —</span></p><a href={e.source_url} target="_blank" rel="noreferrer">Official calendar <ExternalLink size={12}/></a></div><em className={"impact-" + String(e.impact || "low").toLowerCase()}>{e.impact || "LOW"}</em></article>) : <div className="data-empty">No verified upcoming events returned by the calendar source. No sample events are shown.</div>}<p className="data-footnote">The current backend ingests the New York Fed schedule. It does not yet ingest actual, forecast or previous values.</p></section></>}
 
         {section === "releases" && <section className="data-panel"><div className="data-panel-head"><div><small>OFFICIAL INSTITUTION HEADLINES</small><h2>{stories.length} recent source items</h2></div><span>Live news stream · filtered</span></div>{stories.length ? stories.map(s => <article className="data-row" key={s.id}><div className="data-row-time">{s.published ? date(s.published) : s.detected ? date(s.detected) : "Time not supplied"}</div><div><b>{s.title}</b><small>{s.source} · {s.publication_status || "Publisher headline"}</small><p>{s.summary || "No summary was supplied by the publisher."}</p><a href={s.source_url || s.link} target="_blank" rel="noreferrer">Open source <ExternalLink size={12}/></a></div></article>) : <div className="data-empty">No recent official-source headlines are currently available in the live news window.</div>}<p className="data-footnote">This is an official-source headline stream, not a structured macro release-values feed.</p></section>}
 
