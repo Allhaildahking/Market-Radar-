@@ -106,8 +106,8 @@ def parse_icalendar(text, source="US Bureau of Labor Statistics", country="US", 
     return list({e["id"]: e for e in events}.values())
 
 
-def parse_bls_schedule_list(html, year, month, source_url=None):
-    """Parse a fresh BLS monthly list view, requiring its Date/Time/Release table."""
+def parse_bls_schedule_list(html, year, month, source_url=None, now=None):
+    """Parse a BLS monthly list, validating event dates when mirror metadata is stale."""
     soup = BeautifulSoup(html or "", "html.parser")
     page_text = soup.get_text(" ", strip=True)
     modified = re.search(r"Last Modified Date:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})", page_text, re.I)
@@ -117,7 +117,12 @@ def parse_bls_schedule_list(html, year, month, source_url=None):
         modified_at = datetime.strptime(modified.group(1), "%B %d, %Y").replace(tzinfo=UTC)
     except ValueError:
         return []
-    if (datetime.now(UTC) - modified_at).total_seconds() > 90 * 86400:
+    now = now or datetime.now(ET)
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=ET)
+    metadata_stale = (now.astimezone(UTC) - modified_at).total_seconds() > 90 * 86400
+    mirror_source = bool(source_url and urlparse(source_url).hostname == "blsmon1.bls.gov")
+    if metadata_stale and not mirror_source:
         return []
 
     table = None
@@ -154,7 +159,16 @@ def parse_bls_schedule_list(html, year, month, source_url=None):
                 f"{time_match.group('hour')} {time_match.group('ampm')}",
                 "%B %d %Y %I:%M %p",
             )
+            if date_value.year != year or date_value.month != month:
+                continue
             local = date_value.replace(tzinfo=ET)
+            if metadata_stale:
+                # The BLS mirror's Last Modified footer is frozen, even while its
+                # official schedule rows are refreshed. Trust only rows in a tight
+                # date window around now, never an old month copied forward.
+                day_delta = (local.date() - now.date()).days
+                if not mirror_source or day_delta < -7 or day_delta > 90:
+                    continue
         except ValueError:
             continue
         key = (local.isoformat(), title)
