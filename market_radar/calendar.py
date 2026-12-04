@@ -22,6 +22,7 @@ BLS_ICS = "https://www.bls.gov/schedule/news_release/bls.ics"
 STATCAN_URL = "https://www150.statcan.gc.ca/n1/dai-quo/cal2-eng.htm"
 BLS_URL = "https://blsmon1.bls.gov/news.release/empsit.nr0.htm"
 FRED_CALENDAR = "https://fred.stlouisfed.org/releases/calendar?ve={date}&view=week&vs={date}"
+BLS_MAIN_SCHEDULE = "https://www.bls.gov/schedule/{year}/{month:02d}_sched_list.htm"
 BLS_MIRROR_SCHEDULE = "https://blsmon1.bls.gov/schedule/{year}/{month:02d}_sched_list.htm"
 IMPACT_HIGH = ("initial claims", "employment situation", "labour force survey", "labor force survey",
                "consumer price", "producer price", "personal income", "pce", "gross domestic product",
@@ -107,9 +108,19 @@ def parse_icalendar(text, source="US Bureau of Labor Statistics", country="US", 
     return list({e["id"]: e for e in events}.values())
 
 
-def parse_bls_schedule_list(html, year, month):
+def parse_bls_schedule_list(html, year, month, source_url=None):
     """Parse the BLS-operated mirror's official monthly list view."""
     soup = BeautifulSoup(html or "", "html.parser")
+    page_text = soup.get_text(" ", strip=True)
+    modified = re.search(r"Last Modified Date:\s*([A-Za-z]+\s+\d{1,2},\s+\d{4})", page_text, re.I)
+    if not modified:
+        return []
+    try:
+        modified_at = datetime.strptime(modified.group(1), "%B %d, %Y").replace(tzinfo=UTC)
+    except ValueError:
+        return []
+    if (datetime.now(UTC) - modified_at).total_seconds() > 90 * 86400:
+        return []
     events = []
     seen = set()
     date_pattern = re.compile(
@@ -142,7 +153,7 @@ def parse_bls_schedule_list(html, year, month):
         if key in seen:
             continue
         seen.add(key)
-        url = BLS_MIRROR_SCHEDULE.format(year=year, month=month)
+        url = source_url or BLS_MIRROR_SCHEDULE.format(year=year, month=month)
         event = _make_event(title, local, "US Bureau of Labor Statistics", url, "US",
                             f"bls:{local.isoformat()}:{title}")
         if event:
@@ -322,15 +333,19 @@ async def economic_calendar(session, hub):
                 log.warning("BLS iCalendar feed unavailable; using official monthly schedule mirror: %s", exc)
             if not bls_events:
                 for year, month in [(now.year, now.month), (now.year + (1 if now.month == 12 else 0), 1 if now.month == 12 else now.month + 1)]:
-                    try:
-                        url = BLS_MIRROR_SCHEDULE.format(year=year, month=month)
-                        html = await _get_text(session, url)
-                        bls_events.extend(parse_bls_schedule_list(html, year, month))
-                    except asyncio.CancelledError:
-                        raise
-                    except Exception as exc:
-                        bls_error = str(exc)[:200]
-                        log.warning("BLS monthly schedule mirror failed for %s-%02d: %s", year, month, exc)
+                    for template in (BLS_MAIN_SCHEDULE, BLS_MIRROR_SCHEDULE):
+                        try:
+                            url = template.format(year=year, month=month)
+                            html = await _get_text(session, url)
+                            month_events = parse_bls_schedule_list(html, year, month, url)
+                            bls_events.extend(month_events)
+                            if month_events:
+                                break
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as exc:
+                            bls_error = str(exc)[:200]
+                            log.warning("BLS monthly schedule source failed for %s-%02d: %s", year, month, exc)
             if bls_events:
                 await _publish_events(hub, bls_events)
                 hub.calendar_sources["BLS"] = {"status": "ok", "events": len(bls_events),
