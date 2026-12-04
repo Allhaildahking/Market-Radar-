@@ -342,3 +342,40 @@ html,body{background:var(--bg);color:var(--text)}
 .light .story-evidence-strip b{color:#1d3325}
 .light .story-evidence-strip small{color:#728277}
 @media(max-width:700px){.drawer-top{top:-12px}.story-evidence-strip{gap:7px}.story-evidence-strip>div{padding:9px}}
+
+/* Economic calendar event detail */
+.calendar-event-row{cursor:pointer;transition:background .15s,border-color .15s}
+.calendar-event-row:hover,.calendar-event-row:focus-visible{background:#14221a;outline:none}
+.calendar-event-row:focus-visible{box-shadow:0 0 0 2px #4bc879}
+.release-modal-backdrop{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:18px;background:#020806c9;backdrop-filter:blur(5px)}
+.release-modal{width:min(680px,100%);max-height:min(88vh,850px);overflow:auto;padding:22px;background:#0e1712;border:1px solid #304436;border-radius:12px;color:#e7efe9;box-shadow:0 24px 90px #0009}
+.release-modal-head{display:flex;justify-content:space-between;gap:18px;padding-bottom:16px;border-bottom:1px solid #293a2e}
+.release-modal-head small,.release-result-grid small,.release-analysis>small,.release-sources>small{display:block;font:9px var(--mono);letter-spacing:.11em;color:#8fa394}
+.release-modal-head h2{font-size:20px;margin:8px 0 5px;line-height:1.3}
+.release-modal-head p{font-size:11px;color:#9aab9f;margin:0}
+.release-modal-head button{flex:none;width:32px;height:32px;border:1px solid #34483a;border-radius:6px;background:#17241b;color:#dce8df;font-size:22px;cursor:pointer}
+.release-result-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:16px 0}
+.release-result-grid>div{min-width:0;padding:13px;background:#142119;border:1px solid #2b4030;border-radius:8px}
+.release-result-grid b{display:block;font-size:24px;margin:8px 0 3px;font-variant-numeric:tabular-nums}
+.release-result-grid em{display:block;color:#9eafa2;font-size:10px;font-style:normal;line-height:1.4}
+.release-result-grid .result-negative{color:#ff8b8b}
+.release-result-grid.secondary{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:0}
+.release-analysis{padding:15px;background:#121d16;border:1px solid #2b3b2f;border-radius:8px}
+.release-analysis p{font-size:12px;line-height:1.7;color:#c0cec3;margin:10px 0 0}
+.release-analysis p b{color:#eef5ef}
+.release-sources{display:flex;flex-direction:column;gap:9px;margin:16px 0}
+.release-sources a,.release-modal .data-source-link{display:inline-flex;align-items:center;gap:6px;color:#8fdbab;text-decoration:none;font-size:11px}
+.release-pending{padding:16px;background:#171f19;border:1px solid #344338;border-radius:8px;margin:16px 0}
+.release-pending p{color:#adbbb0;font-size:12px;line-height:1.65;margin:8px 0 0}
+.release-modal-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:14px;border-top:1px solid #293a2e;color:#8fa394;font-size:10px}
+.release-modal-footer button{padding:8px 13px;border:1px solid #395442;border-radius:6px;background:#193323;color:#dff3e4;cursor:pointer}
+.light .calendar-event-row:hover,.light .calendar-event-row:focus-visible{background:#eff7f1}
+.light .release-modal{background:#fff;color:#1c3022;border-color:#d6e3d9}
+.light .release-modal-head{border-color:#e0e9e2}.light .release-modal-head small,.light .release-result-grid small,.light .release-analysis>small,.light .release-sources>small{color:#687d6d}
+.light .release-modal-head p,.light .release-result-grid em,.light .release-pending p,.light .release-modal-footer{color:#617467}
+.light .release-modal-head button{background:#f4f8f4;border-color:#dce7dd;color:#294331}
+.light .release-result-grid>div,.light .release-analysis,.light .release-pending{background:#f5f9f5;border-color:#dce8de}
+.light .release-analysis p{color:#4c6251}.light .release-analysis p b{color:#203b28}
+.light .release-sources a,.light .release-modal .data-source-link{color:#14794f}
+.light .release-modal-footer{border-color:#e0e9e2}.light .release-modal-footer button{background:#e8f5eb;border-color:#c9e1ce;color:#17623b}
+@media(max-width:600px){.release-modal{padding:16px;max-height:92vh}.release-modal-head h2{font-size:17px}.release-result-grid{gap:6px}.release-result-grid>div{padding:10px}.release-result-grid b{font-size:20px}.release-result-grid em{font-size:9px}}
