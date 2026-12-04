@@ -26,15 +26,17 @@ def test_statcan_schedule_includes_today_release_at_official_daily_time():
     html = """<html><body>
     <h2>Upcoming releases</h2>
     <h3>December 4</h3>
-    <ul><li>Labour Force Survey, November 2026</li>
-    <li>Production of principal field crops, November 2026</li></ul>
-    <h3>December 8</h3><ul><li>Canadian international merchandise trade, October 2026</li></ul>
+    <ul><li>(lockup)Labour Force Survey, November 2026<p class="contact">(Andrew Fields, 613-290-1655)</p></li>
+    <li>Production of principal field crops, November 2026<p class="contact">(John Seay, 613-796-2719)</p></li></ul>
+    <h3>December 8</h3><ul><li>Canadian international merchandise trade, October 2026<p class="contact">(Benoît Carrière, 613-415-5305)</p></li></ul>
+    <p>Produced by Statistics Canada, November 27, 2026.</p>
     </body></html>"""
     now = datetime(2026, 12, 4, 9, 0, tzinfo=ZoneInfo("America/New_York"))
     events = parse_statcan_schedule(html, now=now)
     assert len(events) == 3
     labour = next(event for event in events if "Labour Force Survey" in event["title"])
     assert labour["starts_at"] == "2026-12-04T13:30:00+00:00"
+    assert labour["title"] == "Labour Force Survey, November 2026"
     assert labour["country"] == "CA"
     assert labour["source"] == "Statistics Canada"
 
