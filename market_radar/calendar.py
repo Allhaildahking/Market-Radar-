@@ -1,8 +1,8 @@
 """Official economic-calendar ingestion from agency-owned schedules.
 
-BLS events come from its public iCalendar feed, Statistics Canada events from
-its official release schedule, and US indicators from the New York Fed.
-All timestamps are normalized to UTC; clients render them in local time.
+BLS, BEA, Census, FOMC and Statistics Canada provide primary release schedules.
+The New York Fed supplies a narrowly scoped BLS fallback and supplementary US
+macro events. All timestamps are normalized to UTC for client-side display.
 """
 import asyncio
 import hashlib
@@ -15,7 +15,14 @@ from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 
 from .bls_failover import canonical_bls_identity, parse_new_york_fed_bls_calendar
-from .official_schedules import BEA_SCHEDULE_URL, CENSUS_CALENDAR_URL, FOMC_CALENDAR_URL, parse_bea_schedule, parse_census_schedule, parse_fomc_calendar
+from .official_schedules import (
+    BEA_SCHEDULE_URL,
+    CENSUS_CALENDAR_URL,
+    FOMC_CALENDAR_URL,
+    parse_bea_schedule,
+    parse_census_schedule,
+    parse_fomc_calendar,
+)
 
 log = logging.getLogger("market_radar.calendar")
 ET = ZoneInfo("America/New_York")
