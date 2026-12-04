@@ -121,3 +121,29 @@ def test_statcan_labour_force_survey_uses_previous_month_reference_period():
     events = parse_statcan_schedule(html, now=now)
     assert len(events) == 1
     assert events[0]["title"] == "Labour Force Survey, November 2026"
+
+
+def test_event_utc_timestamp_converts_to_lagos_time_during_us_standard_time():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from market_radar.calendar import _make_event
+
+    source_time = datetime(2026, 12, 4, 8, 30, tzinfo=ZoneInfo("America/New_York"))
+    event = _make_event("Employment Situation", source_time, "BLS", "https://www.bls.gov", "US")
+    utc_time = datetime.fromisoformat(event["starts_at"])
+    lagos_time = utc_time.astimezone(ZoneInfo("Africa/Lagos"))
+    assert event["starts_at"] == "2026-12-04T13:30:00+00:00"
+    assert lagos_time.strftime("%Y-%m-%d %H:%M") == "2026-12-04 14:30"
+
+
+def test_event_utc_timestamp_converts_to_lagos_time_during_us_daylight_time():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from market_radar.calendar import _make_event
+
+    source_time = datetime(2026, 7, 10, 8, 30, tzinfo=ZoneInfo("America/New_York"))
+    event = _make_event("Employment Situation", source_time, "BLS", "https://www.bls.gov", "US")
+    utc_time = datetime.fromisoformat(event["starts_at"])
+    lagos_time = utc_time.astimezone(ZoneInfo("Africa/Lagos"))
+    assert event["starts_at"] == "2026-07-10T12:30:00+00:00"
+    assert lagos_time.strftime("%Y-%m-%d %H:%M") == "2026-07-10 13:30"
