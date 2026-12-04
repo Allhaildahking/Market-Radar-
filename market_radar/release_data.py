@@ -28,7 +28,8 @@ _AHE = re.compile(
     re.IGNORECASE,
 )
 _REVISION = re.compile(
-    r"(?:change|payroll employment)\s+for\s+(?P<month>[A-Za-z]+)\s+was revised\s+"
+    r"(?:change(?:\s+in\s+(?:total\s+)?nonfarm\s+payroll employment)?|payroll employment)"
+    r"\s+for\s+(?P<month>[A-Za-z]+)\s+was revised\s+"
     r"(?P<direction>up|down)\s+by\s+(?P<amount>[\d,]+),\s+from\s+"
     r"(?P<old>[+-]?[\d,]+)\s+to\s+(?P<new>[+-]?[\d,]+)",
     re.IGNORECASE,
