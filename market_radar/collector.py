@@ -15,6 +15,7 @@ from .intelligence import source_event
 from .cross_source import publish_source_event
 from .latency import metrics
 from .telegram import format_alert
+from .release_data import parse_employment_situation
 
 log = logging.getLogger("market_radar")
 
@@ -151,6 +152,8 @@ class Collector:
                     item = normalize(name, entry)
                     if not item or self.store.has_seen(item["id"]):
                         continue
+                    if name == "US BLS Employment Situation":
+                        item["release_metrics"] = parse_employment_situation(item["title"], item["summary"])
                     # On startup, publish recent headlines to the live terminal without
                     # sending alert notifications. Older/undated items remain archived.
                     if published_is_fresh(item.get("published")):
@@ -177,6 +180,8 @@ class Collector:
                     item = normalize(name, entry)
                     if not item or self.store.has_seen(item["id"]):
                         continue
+                    if name == "US BLS Employment Situation":
+                        item["release_metrics"] = parse_employment_situation(item["title"], item["summary"])
                     # Undated or older-than-24h RSS entries belong in the archive, not live alerts.
                     if not published_is_fresh(item.get("published")):
                         item["historical_seed"] = True
