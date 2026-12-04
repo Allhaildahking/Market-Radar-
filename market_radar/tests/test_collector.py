@@ -23,3 +23,16 @@ def test_published_is_fresh_rejects_missing_and_old_timestamps():
     assert not published_is_fresh(None)
     assert not published_is_fresh((datetime.now(timezone.utc) - timedelta(days=3)).isoformat())
     assert published_is_fresh(datetime.now(timezone.utc).isoformat())
+
+
+
+def test_display_category_separates_macro_business_and_world_sources():
+    from market_radar.collector import display_category
+
+    assert display_category({"category": "economic_data"}) == "Macro"
+    assert display_category({"category": "central_bank"}) == "Macro"
+    assert display_category({"category": "regulator"}) == "Macro"
+    assert display_category({"category": "business_news"}) == "Business"
+    assert display_category({"category": "world_news"}) == "News"
+    assert display_category({"category": "crypto_media"}) == "Crypto"
+    assert display_category({"category": "markets_news"}, ["EQUITIES"]) == "Stocks"
