@@ -79,3 +79,30 @@ def test_bls_mirror_schedule_rejects_stale_snapshot():
     <td>Employment Situation for November 2026</td></tr></table>
     <p>Last Modified Date: September 29, 2025</p>"""
     assert parse_bls_schedule_list(html, 2026, 12) == []
+
+
+def test_calendar_deduplication_keeps_the_most_descriptive_title():
+    import asyncio
+    from market_radar.calendar import _publish_events
+
+    class Hub:
+        def __init__(self):
+            self.calendar_events = {}
+            self.published = []
+
+        async def publish(self, name, event):
+            self.published.append((name, event.copy()))
+
+    hub = Hub()
+    short = {
+        "id": "short", "title": "Labour Force Survey,", "starts_at": "2026-12-04T13:30:00+00:00",
+        "source": "Statistics Canada",
+    }
+    detailed = {
+        "id": "detailed", "title": "Labour Force Survey, November 2026",
+        "starts_at": "2026-12-04T13:30:00+00:00", "source": "Statistics Canada",
+    }
+    asyncio.run(_publish_events(hub, [short, detailed]))
+    assert len(hub.calendar_events) == 1
+    event = next(iter(hub.calendar_events.values()))
+    assert event["title"] == "Labour Force Survey, November 2026"
