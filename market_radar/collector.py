@@ -153,7 +153,7 @@ class Collector:
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name == "US BLS Employment Situation":
-                        item["release_metrics"] = parse_employment_situation(item["title"], item["summary"])
+                        item["release_metrics"] = parse_employment_situation(item["title"], clean_text(entry.get("summary", ""), 5000))
                     # On startup, publish recent headlines to the live terminal without
                     # sending alert notifications. Older/undated items remain archived.
                     if published_is_fresh(item.get("published")):
@@ -181,7 +181,7 @@ class Collector:
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name == "US BLS Employment Situation":
-                        item["release_metrics"] = parse_employment_situation(item["title"], item["summary"])
+                        item["release_metrics"] = parse_employment_situation(item["title"], clean_text(entry.get("summary", ""), 5000))
                     # Undated or older-than-24h RSS entries belong in the archive, not live alerts.
                     if not published_is_fresh(item.get("published")):
                         item["historical_seed"] = True
