@@ -22,5 +22,8 @@ def source_event(item, source_type="publisher"):
         "first_seen_at": item.get("detected") or now,
         "source_url": url,
         "source_author": item.get("author") or item.get("source") or "Unknown source",
-        "is_original_source": True,
+        "is_original_source": bool(item.get("is_original_source", source_type in {
+            "official_announcement", "official_economic_release",
+            "official_social", "configured_official_x_account",
+        })),
     }
