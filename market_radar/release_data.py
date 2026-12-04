@@ -128,6 +128,24 @@ def parse_bls_release_metrics(title: str, summary: str = "") -> dict | None:
 
     text = " ".join(part for part in (title or "", summary or "") if part)
     lowered = text.lower()
+    if "job openings and labor turnover" in lowered or "jolts" in lowered:
+        openings, hires, separations = _JOLTS_OPENINGS.search(text), _JOLTS_HIRES.search(text), _JOLTS_SEPARATIONS.search(text)
+        if not any((openings, hires, separations)):
+            return None
+        return {
+            "indicator": "JOLTS",
+            "source": "U.S. Bureau of Labor Statistics",
+            "source_url": "https://www.bls.gov/news.release/jolts.htm",
+            "status": "actuals_from_official_release",
+            "actual": {
+                "job_openings_millions": float(openings.group("value")) if openings else None,
+                "hires_millions": float(hires.group("value")) if hires else None,
+                "separations_millions": float(separations.group("value")) if separations else None,
+            },
+            "forecast": None,
+            "previous": None,
+            "forecast_status": "not_available_from_official_release",
+        }
     indicator = None
     monthly_pattern = None
     if any(term in lowered for term in ("consumer price index", "cpi-u", "consumer prices")):
