@@ -17,7 +17,7 @@ from .intelligence import source_event
 from .cross_source import publish_source_event
 from .latency import metrics
 from .telegram import format_alert
-from .release_data import parse_employment_situation
+from .release_data import parse_bls_release_metrics, parse_employment_situation
 
 log = logging.getLogger("market_radar")
 
@@ -187,7 +187,7 @@ class Collector:
                             for entry in reversed(parsed_mirror.entries):
                                 candidate = normalize(name, entry)
                                 if candidate and published_is_fresh(candidate.get("published"), max_age_hours=72):
-                                    candidate["release_metrics"] = parse_employment_situation(candidate["title"], clean_text(entry.get("summary", ""), 5000))
+                                    candidate["release_metrics"] = parse_bls_release_metrics(candidate["title"], clean_text(entry.get("summary", ""), 5000))
                                     candidate["source_fallback"] = "official_bls_rss_mirror"
                                     candidate["source_url"] = candidate["link"]
                                     item, transport = candidate, "official_rss_mirror"
@@ -268,7 +268,7 @@ class Collector:
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name == "US BLS Employment Situation":
-                        item["release_metrics"] = parse_employment_situation(item["title"], clean_text(entry.get("summary", ""), 5000))
+                        item["release_metrics"] = parse_bls_release_metrics(item["title"], clean_text(entry.get("summary", ""), 5000))
                     # On startup, publish recent headlines to the live terminal without
                     # sending alert notifications. Older/undated items remain archived.
                     if published_is_fresh(item.get("published")):
