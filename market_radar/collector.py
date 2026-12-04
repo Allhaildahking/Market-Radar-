@@ -133,8 +133,13 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
         except ValueError:
             published = None
 
+    # The stable current-release URL may still contain the previous month
+    # until BLS publishes the new edition. Never mark an old release as live.
+    if not published or not published_is_fresh(published, max_age_hours=72):
+        return None
+
     link = "https://www.bls.gov/news.release/empsit.nr0.htm"
-    identity = f"{source_name}|{published or title}|{link}"
+    identity = f"{source_name}|{published}|{link}"
     item_id = hashlib.sha256(identity.encode()).hexdigest()
     classification = classify(title, summary)
     detected = datetime.now(timezone.utc).isoformat()
