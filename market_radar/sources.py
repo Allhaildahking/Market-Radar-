@@ -9,7 +9,7 @@ FEEDS = [
     {"name": "European Central Bank", "url": "https://www.ecb.europa.eu/rss/press.html", "category": "central_bank"},
     {"name": "US SEC", "url": "https://www.sec.gov/news/pressreleases.rss", "category": "regulator"},
     # Official BLS feeds: direct primary-source releases, not media summaries.
-    {"name": "US BLS Employment Situation", "url": "https://www.bls.gov/feed/empsit.rss", "category": "economic_data"},
+    {"name": "US BLS Employment Situation", "url": "https://www.bls.gov/feed/empsit.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/empsit.rss", "fallback_url": "https://www.bls.gov/news.release/empsit.nr0.htm", "category": "economic_data"},
     {"name": "US BLS Principal Economic Indicators", "url": "https://www.bls.gov/feed/bls_latest.rss", "category": "economic_data"},
     {"name": "BBC World", "url": "https://feeds.bbci.co.uk/news/world/rss.xml", "category": "world_news"},
     {"name": "BBC Business", "url": "https://feeds.bbci.co.uk/news/business/rss.xml", "category": "business_news"},
