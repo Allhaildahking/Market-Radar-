@@ -358,7 +358,7 @@ async def economic_calendar(session, hub):
                         except asyncio.CancelledError:
                             raise
                         except Exception as exc:
-                            bls_error = str(exc)[:200]
+                            bls_error = bls_error or str(exc)[:200]
                             log.warning("BLS monthly schedule source failed for %s-%02d: %s", year, month, exc)
             if bls_events:
                 await _publish_events(hub, bls_events)
