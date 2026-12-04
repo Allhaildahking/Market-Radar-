@@ -76,3 +76,15 @@ def test_bls_cpi_previous_month_is_parsed_when_explicit():
     )
     assert metrics["previous"]["month_over_month_percent"] == 0.2
     assert metrics["previous"]["reference_month"] == "September"
+
+
+def test_parse_current_bls_parenthesized_nfp_headline():
+    from market_radar.release_data import parse_bls_release_metrics
+
+    metrics = parse_bls_release_metrics(
+        "Nov. payroll employment (-6,000) essentially unchanged; jobless rate (4.0%) changes little",
+        "Total nonfarm payroll employment was essentially unchanged in November (-6,000), and the unemployment rate changed little at 4.0 percent.",
+    )
+    assert metrics["indicator"] == "NFP"
+    assert metrics["nonfarm_payroll_change"] == -6000
+    assert metrics["unemployment_rate_percent"] == 4.0
