@@ -27,9 +27,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-## BEA and FOMC calendar adapters
+## BEA, FOMC and Census calendar adapters
 
-The official BEA and Federal Reserve calendar parser approach in
+The official BEA, Federal Reserve and Census calendar parser approach in
 market_radar/official_schedules.py is adapted from
 https://github.com/bockuden/macro-event-telegram-alerts.
 
