@@ -59,12 +59,13 @@ class EventHub:
                 "latest_available": high_water,
             }
         if len(available) > limit:
-            gap = {
-                "reason": "replay_limit_exceeded",
-                "requested_after": last_id,
-                "oldest_available": oldest,
-                "latest_available": high_water,
-            }
+            if gap is None:
+                gap = {
+                    "reason": "replay_limit_exceeded",
+                    "requested_after": last_id,
+                    "oldest_available": oldest,
+                    "latest_available": high_water,
+                }
             available = available[-limit:]
         return high_water, available, gap
 
