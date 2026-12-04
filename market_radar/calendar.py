@@ -468,7 +468,7 @@ async def economic_calendar(session, hub, store=None):
                     url = BASE.format(mon=MONTHS[month], yy=str(year)[-2:])
                     html = await _get_text(session, url)
                     events = _parse_month(html, year, month)
-                    await _publish_events(hub, events)
+                    await _publish_events(hub, events, store)
                     total += len(events)
                 except asyncio.CancelledError:
                     raise
