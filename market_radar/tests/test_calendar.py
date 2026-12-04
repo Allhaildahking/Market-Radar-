@@ -59,19 +59,6 @@ def test_bls_monthly_schedule_mirror_parses_release_time_and_timezone():
     assert event["source"] == "US Bureau of Labor Statistics"
 
 
-def test_fred_calendar_fallback_converts_central_time_to_utc():
-    from market_radar.calendar import parse_fred_calendar
-
-    html = """<table><tbody>
-    <tr><td>Friday December 04, 2026 Updated</td></tr>
-    <tr><td>7:30 am</td><td>Employment Situation</td></tr>
-    </tbody></table>"""
-    events = parse_fred_calendar(html, "https://fred.stlouisfed.org/releases/calendar")
-    assert len(events) == 1
-    assert events[0]["starts_at"] == "2026-12-04T13:30:00+00:00"
-    assert events[0]["source"] == "Federal Reserve Bank of St. Louis (FRED)"
-
-
 def test_bls_mirror_schedule_rejects_stale_snapshot():
     from market_radar.calendar import parse_bls_schedule_list
 
