@@ -19,7 +19,8 @@ MONTHS = {1:"jan",2:"feb",3:"mar",4:"apr",5:"may",6:"jun",7:"jul",8:"aug",9:"sep
 BASE = "https://www.newyorkfed.org/research/calendars/i-{mon}{yy}.html"
 BLS_ICS = "https://www.bls.gov/schedule/news_release/bls.ics"
 STATCAN_URL = "https://www150.statcan.gc.ca/n1/dai-quo/cal2-eng.htm"
-BLS_URL = "https://www.bls.gov/schedule/news_release/empsit.htm"
+BLS_URL = "https://blsmon1.bls.gov/news.release/empsit.nr0.htm"
+BLS_MIRROR_SCHEDULE = "https://blsmon1.bls.gov/schedule/{year}/{month:02d}_sched_list.htm"
 IMPACT_HIGH = ("initial claims", "employment situation", "labour force survey", "labor force survey",
                "consumer price", "producer price", "personal income", "pce", "gross domestic product",
                "fomc", "interest rate", "employment change", "unemployment")
@@ -102,6 +103,40 @@ def parse_icalendar(text, source="US Bureau of Labor Statistics", country="US", 
         if key in {"DTSTART", "SUMMARY", "URL", "UID"}:
             current[key] = (prop, value) if key == "DTSTART" else value
     return list({e["id"]: e for e in events}.values())
+
+
+def parse_bls_schedule_list(html, year, month):
+    """Parse the BLS-operated mirror's official monthly list view."""
+    soup = BeautifulSoup(html or "", "html.parser")
+    events = []
+    for row in soup.select("tr"):
+        cells = [cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])]
+        if len(cells) < 3:
+            continue
+        date_match = re.search(
+            r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday),?\\s+"
+            r"(?P<month>[A-Za-z]+)\\s+(?P<day>\\d{1,2}),\\s+(?P<year>\\d{4})",
+            cells[0], re.I,
+        )
+        time_match = re.search(r"(?P<hour>\\d{1,2}:\\d{2})\\s*(?P<ampm>AM|PM)", cells[1], re.I)
+        title = re.sub(r"\\s+", " ", cells[2]).strip()
+        if not date_match or not time_match or not title:
+            continue
+        try:
+            date_value = datetime.strptime(
+                f"{date_match.group('month')} {date_match.group('day')} {date_match.group('year')} "
+                f"{time_match.group('hour')} {time_match.group('ampm')}",
+                "%B %d %Y %I:%M %p",
+            )
+            local = date_value.replace(tzinfo=ET)
+        except ValueError:
+            continue
+        url = BLS_MIRROR_SCHEDULE.format(year=year, month=month)
+        event = _make_event(title, local, "US Bureau of Labor Statistics", url, "US",
+                            f"bls:{local.isoformat()}:{title}")
+        if event:
+            events.append(event)
+    return list({event["id"]: event for event in events}.values())
 
 
 def _parse_month(html, year, month):
@@ -206,16 +241,34 @@ async def economic_calendar(session, hub):
     while True:
         try:
             now = datetime.now(ET)
+            bls_events = []
+            bls_error = None
             try:
                 ics = await _get_text(session, BLS_ICS)
-                events = parse_icalendar(ics)
-                await _publish_events(hub, events)
-                hub.calendar_sources["BLS"] = {"status": "ok", "events": len(events), "last_success": datetime.now(UTC).isoformat(), "url": BLS_ICS}
+                bls_events = parse_icalendar(ics)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
-                hub.calendar_sources["BLS"] = {"status": "degraded", "last_error": str(exc)[:200], "url": BLS_ICS}
-                log.warning("BLS calendar refresh failed: %s", exc)
+                bls_error = str(exc)[:200]
+                log.warning("BLS iCalendar feed unavailable; using official monthly schedule mirror: %s", exc)
+            if not bls_events:
+                for year, month in [(now.year, now.month), (now.year + (1 if now.month == 12 else 0), 1 if now.month == 12 else now.month + 1)]:
+                    try:
+                        url = BLS_MIRROR_SCHEDULE.format(year=year, month=month)
+                        html = await _get_text(session, url)
+                        bls_events.extend(parse_bls_schedule_list(html, year, month))
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception as exc:
+                        bls_error = str(exc)[:200]
+                        log.warning("BLS monthly schedule mirror failed for %s-%02d: %s", year, month, exc)
+            if bls_events:
+                await _publish_events(hub, bls_events)
+                hub.calendar_sources["BLS"] = {"status": "ok", "events": len(bls_events),
+                    "transport": "official_ical" if not bls_error else "official_monthly_html_mirror",
+                    "last_success": datetime.now(UTC).isoformat(), "url": BLS_ICS}
+            else:
+                hub.calendar_sources["BLS"] = {"status": "degraded", "last_error": bls_error or "No parseable official BLS schedule entries", "url": BLS_ICS}
 
             try:
                 html = await _get_text(session, STATCAN_URL)
