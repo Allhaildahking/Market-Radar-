@@ -88,3 +88,16 @@ def test_parse_current_bls_parenthesized_nfp_headline():
     assert metrics["indicator"] == "NFP"
     assert metrics["nonfarm_payroll_change"] == -6000
     assert metrics["unemployment_rate_percent"] == 4.0
+
+
+def test_parse_jolts_actuals_from_public_bls_summary():
+    from market_radar.release_data import parse_bls_release_metrics
+
+    metrics = parse_bls_release_metrics(
+        "Job Openings and Labor Turnover Survey - October 2026",
+        "Job openings were little changed at 7.7 million. Hires were little changed at 5.1 million and separations were little changed at 5.0 million.",
+    )
+    assert metrics["indicator"] == "JOLTS"
+    assert metrics["actual"]["job_openings_millions"] == 7.7
+    assert metrics["actual"]["hires_millions"] == 5.1
+    assert metrics["actual"]["separations_millions"] == 5.0
