@@ -22,7 +22,7 @@ log = logging.getLogger("market_radar")
 async def run():
     store = Store(config.DATABASE_PATH)
     await store.start_writer()
-    hub = EventHub()
+    hub = EventHub(store=store)
     # Restore the durable calendar independently from the high-churn SSE replay buffer.
     hub.calendar_events = {
         event["id"]: event for event in store.latest_calendar_events(20000)
