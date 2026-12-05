@@ -8,6 +8,12 @@ import re
 
 _CONDITIONAL = re.compile(r"\b(may|might|could)\s+(?:still\s+|further\s+)?(raise|cut|hike|lower|increase|decrease|hold|announce|introduce|impose|intervene|tighten|ease|be|face|consider|signal|move|fall|rise|surge|drop)\b|\b(possible|potential|potentially|considering|weighing|expects? to|plans? to)\b", re.I)
 
+def _has_marker(text, marker):
+    if marker.isalpha() and len(marker) <= 4:
+        return re.search(r"\b" + re.escape(marker) + r"\b", text) is not None
+    return marker in text
+
+
 def analyze_story(item):
     title = str(item.get("title") or "")
     summary = str(item.get("summary") or "")
@@ -80,7 +86,7 @@ def analyze_story(item):
                 ("USD/CHF", "Direct CHF exposure"), ("EUR/CHF", "Direct CHF exposure")]),
         ]
         for markers, candidates in pair_map:
-            if any(marker in lower for marker in markers):
+            if any(_has_marker(lower, marker) for marker in markers):
                 pairs = [{"pair": pair, "relationship": relation, "direction": "Unresolved",
                           "confidence": "Low",
                           "reason": "The named currency is exposed to this policy or macro development. The net pair move also depends on the other currency, expectations already priced in and risk sentiment."}
