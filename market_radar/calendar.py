@@ -368,7 +368,8 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
     if not title_needles:
         return 0
     try:
-        published = datetime.fromisoformat(str(release.get("published") or "").replace("Z", "+00:00"))
+        published_value = release.get("source_published_at") or release.get("published") or release.get("detected")
+        published = datetime.fromisoformat(str(published_value or "").replace("Z", "+00:00"))
         if published.tzinfo is None:
             published = published.replace(tzinfo=UTC)
     except (TypeError, ValueError):
@@ -404,7 +405,8 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
         event["release_status"] = metrics.get("status") or "actuals_from_official_release"
         event["release_source"] = metrics.get("source") or release.get("source")
         event["release_source_url"] = metrics.get("source_url") or release.get("source_url") or release.get("link")
-        event["release_published_at"] = release.get("published")
+        event["release_published_at"] = release.get("source_published_at") or release.get("published")
+        event["release_detected_at"] = release.get("detected")
         event["schedule_only"] = False
         await _persist_store_write(store, "save_calendar_event", event)
         await hub.publish("calendar", event)
