@@ -43,3 +43,25 @@ def test_same_identity_calendar_event_refreshes_status_and_preserves_release_dat
     assert updated["release_metrics"]["actual"] == 3.75
     assert updated["also_reported_by"] == ["Federal Reserve"]
     assert hub.published[-1] == ("calendar", updated)
+
+
+def test_calendar_events_are_persisted_without_relying_on_stream_history():
+    class Store:
+        def __init__(self):
+            self.saved = {}
+        def save_calendar_event(self, event):
+            self.saved[event["id"]] = dict(event)
+        def delete_calendar_event(self, event_id):
+            self.saved.pop(event_id, None)
+
+    hub = Hub()
+    store = Store()
+    event = {
+        "id": "persisted-event",
+        "title": "US CPI",
+        "starts_at": "2027-01-13T13:30:00+00:00",
+        "source": "BLS",
+    }
+    asyncio.run(_publish_events(hub, [event], store))
+    assert store.saved["persisted-event"] == event
+    assert hub.recent == []
