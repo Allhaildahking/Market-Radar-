@@ -158,7 +158,7 @@ async def run_fred_macro_fallback(session, store, hub, collector):
                 item = build_nfp_snapshot_from_feed(body)
                 if item is None:
                     raise ValueError("FRED mirror has no recent paired PAYEMS/UNRATE observations")
-                item["source_url"] = mirror_url
+                item["source_url"] = item["link"]
                 if not store.has_seen(item["id"]):
                     await publish_source_event(item, store, hub)
                 else:
