@@ -79,6 +79,7 @@ def find_related(item, store, threshold=0.42, limit=5, max_age_hours=72):
         "source": candidate.get("source"),
         "title": candidate.get("title"),
         "url": candidate.get("source_url") or candidate.get("link"),
+        "timestamp": candidate.get("source_timestamp") or candidate.get("published"),
         "similarity": round(score, 3),
     } for score, candidate in matches[:limit]]
 
@@ -115,7 +116,7 @@ async def publish_source_event(item, store, hub):
         return {
             "id": row.get("id"), "source": row.get("source"), "title": row.get("title"),
             "url": row.get("source_url") or row.get("link"),
-            "timestamp": row.get("source_timestamp") or row.get("published"),
+            "timestamp": row.get("timestamp") or row.get("source_timestamp") or row.get("published"),
             "development_type": development_type(row.get("title")),
         }
     item["related_coverage"] = [dict(row, development_type=development_type(row.get("title"))) for row in related]
