@@ -60,3 +60,35 @@ def test_known_official_publishers_are_recognized_for_older_stories():
 def test_explicit_non_official_flag_overrides_publisher_name_inference():
     analysis = analyze_story({"title": "Commentary", "summary": "", "source": "Federal Reserve", "is_original_source": False})
     assert analysis["source_role"] == "Publisher report"
+
+
+def test_hormuz_aircraft_report_uses_conditional_energy_and_shipping_context():
+    analysis = analyze_story({
+        "title": "Iranian air defenses reportedly shoot down US F-16 over Strait of Hormuz",
+        "summary": "A fighter aircraft crash is reported near the Strait of Hormuz.",
+        "source": "Publisher",
+    })
+    exposure = {row["market"]: row for row in analysis["market_exposure"]}
+    relevance = {row["market"]: row["status"] for row in analysis["market_relevance"]}
+    assert "Crude oil / energy" in exposure
+    assert "Commercial shipping and war-risk insurance" in exposure
+    assert exposure["Crude oil / energy"]["direction"] == "Unresolved"
+    assert relevance["Commodities"] == "POTENTIAL EXPOSURE"
+    assert analysis["currency_pairs"] == []
+    assert "does not establish a shipping disruption" in analysis["why_it_matters"]
+
+
+def test_withdrawn_claim_changes_story_status_without_rewriting_original_headline():
+    analysis = analyze_story({
+        "title": "Iranian air defenses reportedly shoot down US F-16 over Hormuz",
+        "summary": "Initial report.",
+        "source": "Publisher",
+        "related_coverage": [{
+            "id": "correction-1",
+            "source": "Reuters",
+            "title": "Mehr withdraws claim Iran shot down US F-16; military blames friendly fire",
+            "url": "https://example.com/correction",
+        }],
+    })
+    assert analysis["story_status"] == "UPDATED / CONTESTED"
+    assert analysis["why_it_matters"]
