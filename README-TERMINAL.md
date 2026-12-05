@@ -26,7 +26,14 @@ then reads:
 
 The backend persists news and calendar records in SQLite. Live prices and
 liquidation updates use a bounded in-memory SSE replay buffer; economic calendar
-events do not share that buffer and remain available after a process restart.
+events do not share that buffer and are restored from their own SQLite table.
+
+**Storage note:** the default database path is `data/market_radar.sqlite3`.
+SQLite survives application-level restarts only while that file remains on the
+same filesystem. Render Free services use ephemeral filesystems, so a redeploy
+or instance replacement can still erase the database. Configure
+`DATABASE_PATH` to a mounted persistent disk or move the store to an external
+database if calendar history must survive deployments.
 
 ## Terminal features
 
