@@ -141,6 +141,7 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
             payload = await allowed.json()
             self.assertEqual(payload["count"], 1)
             self.assertEqual(payload["events"][0]["data"]["title"], "Test")
+            self.assertEqual(payload["cursor"], 2)
             self.assertTrue(payload["durable"])
             bad_origin = await client.get("/api/history", headers={
                 "Authorization": "Bearer test-secret", "Origin": "https://attacker.invalid"
