@@ -42,6 +42,12 @@ _RULES = {
         "import_export_prices",
         "https://www.bls.gov/news.release/ximpim.nr0.htm",
     ),
+    # The NY Fed uses this shorter label on some monthly calendar pages.
+    "imports and exports": (
+        "U.S. Import and Export Price Indexes",
+        "import_export_prices",
+        "https://www.bls.gov/news.release/ximpim.nr0.htm",
+    ),
     "real earnings": (
         "Real Earnings",
         "real_earnings",
@@ -69,6 +75,7 @@ _IDENTITY_ALIASES = {
     "productivity and costs": _RULES["productivity & costs"],
     "u.s. import and export price indexes": _RULES["u.s. import and export price indexes"],
     "import and export price indexes": _RULES["u.s. import and export price indexes"],
+    "imports and exports": _RULES["u.s. import and export price indexes"],
     "real earnings": _RULES["real earnings"],
     "employment cost index": _RULES["employment cost index"],
 }
