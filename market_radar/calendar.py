@@ -391,7 +391,7 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
         if isinstance(existing_metrics, dict):
             if existing_metrics == metrics:
                 # Repair legacy snapshots that used detection time as publication time.
-                if str(metrics.get("status") or "").startswith("actuals_from_secondary") and event.get("release_published_at"):
+                if str(metrics.get("status") or "").startswith("actuals_from_secondary") and not release.get("published") and event.get("release_published_at"):
                     event["release_published_at"] = None
                     event["release_detected_at"] = release.get("detected")
                     await _persist_store_write(store, "save_calendar_event", event)
