@@ -255,7 +255,7 @@ def _parse_month(html, year, month):
                 continue
             # BLS release families are attributed to BLS, not duplicated as
             # ordinary New York Fed macro-calendar entries.
-            bls_label = re.sub(r"\s*\((?:revised|preliminary)\)\s*$", "", title).strip().casefold()
+            bls_label = re.sub(r"\s*\((?:revised|preliminary)\)\s*$", "", title, flags=re.IGNORECASE).strip().casefold()
             if bls_label in {
                 "consumer price index", "producer price index (ppi)",
                 "employment situation", "jolts",
