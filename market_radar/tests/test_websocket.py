@@ -26,7 +26,9 @@ def test_websocket_event_maps_to_canonical_contract_and_matches_rss():
 
 def test_websocket_config_rejects_non_websocket_urls():
     assert load_websocket_feeds("") == []
+    assert load_websocket_feeds("not-json") == []
     assert load_websocket_feeds('[{"name":"bad","url":"https://example.com"}]') == []
+    assert load_websocket_feeds('[{"name":"bad","url":"wss://"}]') == []
     assert load_websocket_feeds('[{"name":"wire","url":"wss://example.com/ws"}]')[0]["name"] == "wire"
 
 
