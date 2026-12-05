@@ -27,8 +27,8 @@ def _similarity(left, right):
 
 
 def _timestamp(item):
-    """Prefer publisher time; fall back to ingestion time for sources without it."""
-    for field in ("published", "detected"):
+    """Return publisher-supplied chronology only; ingestion time is not publication time."""
+    for field in ("source_timestamp", "source_published_at", "published"):
         value = item.get(field)
         if not value:
             continue
