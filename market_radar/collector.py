@@ -105,7 +105,8 @@ def normalize(source: str, entry: dict, transport="rss") -> dict | None:
         payload={"summary": summary, "delay": f"{delay:.1f}s" if delay is not None else None,
                  "updated_at": updated_dt.isoformat() if updated_dt else None,
                  "level": result.level, "score": result.score, "assets": result.assets, "reason": result.reason,
-                 "impact": result.impact, "bias": result.bias},
+                 "impact": result.impact, "bias": result.bias,
+                 "importance_breakdown": result.importance_breakdown, "scoring_model": "weighted_v2"},
         impact=result.impact, assets=result.assets, bias=result.bias,
     )
     return event.to_item()
@@ -162,6 +163,7 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
         "link": link, "source_url": link, "published": published.isoformat(),
         "detected": datetime.now(timezone.utc).isoformat(), "level": result.level,
         "score": result.score, "assets": result.assets, "reason": result.reason,
+        "bias": result.bias, "importance_breakdown": result.importance_breakdown, "scoring_model": "weighted_v2",
         "release_metrics": parse_employment_situation(title, summary),
         "source_fallback": "official_bls_html",
     }

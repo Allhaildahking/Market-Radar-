@@ -6,6 +6,7 @@ export type Story = {
   source: string;
   category: string;
   score: number;
+  scoring_model?: string;
   headline: string;
   summary: string;
   tickers: string[];

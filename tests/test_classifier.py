@@ -1,27 +1,44 @@
 from market_radar.classifier import classify
 
-def test_cpi_tags_gold_and_dollar():
+def test_cpi_tags_gold_and_dollar_and_scores_market_impact():
     result = classify("US CPI inflation rises more than expected")
     assert result.level in {"HIGH", "CRITICAL"}
+    assert 65 <= result.score <= 100
     assert "GOLD / XAUUSD" in result.assets
     assert "USD / DXY" in result.assets
+    assert result.importance_breakdown["event"] == 27
+    assert result.importance_breakdown["crypto"] == 0
 
-def test_crypto_tags_crypto():
+def test_crypto_tags_crypto_and_category_score():
     result = classify("Bitcoin ETF sees major inflows")
     assert "CRYPTO" in result.assets
+    assert result.importance_breakdown["crypto"] == result.score
 
-def test_plain_story_is_low():
+def test_plain_story_is_low_and_not_inflated():
     result = classify("A company opens a new office")
     assert result.level == "LOW"
-
+    assert result.score < 35
 
 def test_routine_regulatory_court_order_is_low_impact():
     result = classify("CFTC Secures Court Order Directing Louisiana Man in Civil Fraud Case")
     assert result.level == "LOW"
-    assert result.score == 1
-
+    assert result.score <= 15
+    assert result.reason == "routine regulatory notice"
 
 def test_regulator_research_pilot_is_low_impact():
     result = classify("ECB launches statistical research pilot programme")
     assert result.level == "LOW"
-    assert result.score == 1
+    assert result.score <= 15
+
+def test_emergency_event_outscores_routine_commentary():
+    emergency = classify("Emergency central bank intervention after sovereign debt default")
+    routine = classify("ECB publishes technical paper on the AI opportunity")
+    assert emergency.score >= 85
+    assert emergency.score > routine.score + 50
+
+def test_breakdown_is_bounded_and_explains_weighted_components():
+    result = classify("OPEC cuts oil production after supply disruption")
+    assert 0 <= result.score <= 100
+    for key in ("event", "severity", "asset_relevance", "scope", "specificity"):
+        assert key in result.importance_breakdown
+    assert all(0 <= value <= 100 for value in result.importance_breakdown.values())

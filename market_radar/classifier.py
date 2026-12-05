@@ -1,12 +1,14 @@
-"""Deterministic market-event classification.
+"""Deterministic market-impact scoring.
 
-Account prominence is not a relevance signal. X ingestion uses is_market_relevant()
-to keep personal chatter out of the live terminal.
+The 0-100 score estimates the potential market consequence of an event.
+It is not a probability, price forecast, or source-confidence rating.
+Source attribution and independent verification remain separate fields.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 
 LEVELS = {"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+LEVEL_THRESHOLDS = ((85, "CRITICAL"), (65, "HIGH"), (35, "MEDIUM"))
 
 @dataclass
 class Classification:
@@ -15,19 +17,17 @@ class Classification:
     assets: list[str]
     reason: str
     bias: str = "NEUTRAL"
+    importance_breakdown: dict[str, int] = field(default_factory=dict)
 
     @property
     def impact(self) -> str:
         return self.level
 
-# Terms are matched as words/phrases, never arbitrary substrings ("sec" in
-# "securities"/"second", for example).
 RULES = [
     (4, ["emergency rate", "unexpected rate", "rate cut", "rate hike", "interest rate decision", "sovereign default", "debt default", "bank collapse", "bank failure", "bank run", "capital controls", "military invasion", "missile strike", "market halt", "emergency intervention"]),
     (3, ["federal reserve", "fomc", "interest rate", "inflation", "consumer price index", "producer price index", "cpi", "pce", "nonfarm payroll", "payrolls", "unemployment rate", "ecb", "boj", "boe", "central bank", "sanction", "ceasefire", "opec", "treasury yield", "debt ceiling", "tariff", "trade war", "export ban", "import ban", "rate decision", "monetary policy", "fiscal policy"]),
     (2, ["gold", "bullion", "xauusd", "bitcoin", "btc", "ethereum", "crypto", "oil", "crude", "dollar", "dxy", "forex", "earnings", "sec", "etf", "exchange", "stablecoin", "liquidation", "whale transfer"]),
 ]
-
 ASSET_TERMS = {
     "GOLD / XAUUSD": ["gold", "bullion", "xauusd", "precious metal", "inflation", "cpi", "pce", "federal reserve", "fed", "interest rate", "fomc", "treasury yield"],
     "USD / DXY": ["dollar", "dxy", "federal reserve", "fed", "cpi", "pce", "payroll", "treasury yield"],
@@ -36,13 +36,6 @@ ASSET_TERMS = {
     "OIL / ENERGY": ["oil", "crude", "opec", "brent", "wti", "natural gas"],
     "EQUITIES": ["stock", "shares", "nasdaq", "s&p", "dow", "earnings", "sec", "nvidia", "apple", "microsoft"],
 }
-
-def _contains(text: str, term: str) -> bool:
-    pattern = r"(?<![a-z0-9])" + r"\s+".join(map(re.escape, term.lower().split())) + r"(?![a-z0-9])"
-    return re.search(pattern, text, flags=re.IGNORECASE) is not None
-
-# A post needs an actual event, decision, data release, flow, or financial
-# consequence. Being written by a prominent account is deliberately ignored.
 MARKET_EVENT_PATTERNS = [
     r"\b(rate|rates|interest rate)\b.{0,45}\b(cut|hike|hold|raise|lower|unchanged|decision)\b",
     r"\b(fed|federal reserve|ecb|boj|boe|central bank|fomc)\b.{0,80}\b(rate|policy|meeting|decision|purchase|qt|qe|tightening|easing)\b",
@@ -51,7 +44,7 @@ MARKET_EVENT_PATTERNS = [
     r"\b(earnings|revenue|profit|guidance|forecast|dividend|buyback)\b.{0,80}\b(beats?|misses?|cuts?|raises?|falls?|rises?|record|loss|profit|forecast|guidance)\b",
     r"\b(acquire[sd]?|acquisition|merger|takeover|bankruptcy|default|debt restructuring|layoffs?|job cuts|ipo|public offering)\b",
     r"\b(etf)\b.{0,70}\b(approved?|rejected?|launch|inflow|outflow|filing)\b",
-    r"\b(SEC|CFTC)\b.{0,80}\b(approve[sd]?|reject[sd]?|sue[sd]?|settle[sd]?|charges?|rule|regulation|investigation)\b",
+    r"\b(sec|cftc)\b.{0,80}\b(approve[sd]?|reject[sd]?|sue[sd]?|settle[sd]?|charges?|rule|regulation|investigation)\b",
     r"\b(bitcoin|btc|ethereum|eth|crypto|token)\b.{0,90}\b(etf|liquidat|inflow|outflow|hack|exploit|ban|approval|reserve|treasury|adoption|lawsuit|regulation|transfer|whale)\b",
     r"\b(whale|wallet|exchange)\b.{0,80}\b(transfer|deposit|withdraw|inflow|outflow|liquidat)\w*\b",
     r"\b(opec|oil|crude|brent|natural gas|lng)\b.{0,80}\b(cut|raise|supply|production|output|embargo|disruption|shortage|attack|halt)\b",
@@ -61,44 +54,93 @@ MARKET_EVENT_PATTERNS = [
     r"\b(stock|shares|equities|market)\b.{0,70}\b(surge|rally|selloff|sell-off|crash|halt|record high|record low)\b",
 ]
 _COMPILED_EVENT_PATTERNS = [re.compile(p, re.IGNORECASE) for p in MARKET_EVENT_PATTERNS]
+_ROUTINE = re.compile(
+    r"\b(court order|civil fraud|staff advisory|staff notice|research pilot|pilot programme|"
+    r"pilot program|technical paper|research paper|administrative order|routine filing)\b",
+    re.IGNORECASE,
+)
+_EMERGENCY = re.compile(
+    r"\b(sovereign default|debt default|bank collapse|bank failure|bank run|capital controls|"
+    r"military invasion|missile strike|market halt|emergency intervention|emergency rate|"
+    r"unexpected rate|emergency cut|emergency hike)\b", re.IGNORECASE,
+)
+_POLICY = re.compile(
+    r"\b(rate decision|rate cut|rate hike|fomc|central bank|monetary policy|cpi|pce|"
+    r"nonfarm payroll|payrolls|unemployment|inflation|gdp|tariff|sanction|ceasefire|"
+    r"export ban|import ban|opec|debt ceiling)\b", re.IGNORECASE,
+)
+_CORPORATE = re.compile(
+    r"\b(earnings|revenue|profit|guidance|merger|acquisition|bankruptcy|default|"
+    r"layoffs?|job cuts|ipo|buyback|dividend|etf approval|hack|exploit|liquidation)\b",
+    re.IGNORECASE,
+)
+
+def _contains(text: str, term: str) -> bool:
+    pattern = r"(?<![a-z0-9])" + r"\s+".join(map(re.escape, term.lower().split())) + r"(?![a-z0-9])"
+    return re.search(pattern, text, flags=re.IGNORECASE) is not None
 
 def is_market_relevant(title: str, summary: str = "") -> bool:
     text = f"{title or ''} {summary or ''}"
     return any(pattern.search(text) for pattern in _COMPILED_EVENT_PATTERNS)
 
-def classify(title: str, summary: str = "") -> Classification:
-    text = f"{title or ''} {summary or ''}".lower()
-    # Routine regulator housekeeping is not a market-moving event. Explicitly
-    # suppress generic enforcement/court/advisory/research notices before the
-    # broad regulator keywords below can inflate them.
-    routine_regulatory = re.search(
-        r"\b(court order|civil fraud|staff advisory|staff notice|research pilot|pilot programme|"
-        r"pilot program|technical paper|research paper|administrative order|routine filing)\b",
-        text,
-    )
-    score = 1
-    matched = []
-    for points, terms in RULES:
-        found = [term for term in terms if _contains(text, term)]
-        if found:
-            score = max(score, points)
-            matched.extend(found[:3])
-    if routine_regulatory:
-        score = 1
-        matched = ["routine regulatory notice"]
+def _score_event(text: str, assets: list[str], matched_event: bool, routine: bool) -> tuple[int, dict[str, int]]:
+    """Return transparent weighted components; no source reputation is guessed here."""
+    if routine:
+        return 8, {"event": 2, "severity": 1, "asset_relevance": 2, "scope": 1, "specificity": 2}
+    if _EMERGENCY.search(text):
+        event, severity = 30, 25
+    elif _POLICY.search(text):
+        event, severity = 27, 21
+    elif _CORPORATE.search(text) or matched_event:
+        event, severity = 22, 16
+    else:
+        event, severity = 5, 4
 
-    assets = [
-        asset for asset, terms in ASSET_TERMS.items()
-        if any(_contains(text, term) for term in terms)
-    ]
+    asset_relevance = 20 if len(assets) >= 2 else 16 if assets and assets[0] != "GENERAL MARKETS" else 5
+    if re.search(r"\b(global|worldwide|across markets|systemic|sovereign|international|cross-border)\b", text, re.I):
+        scope = 15
+    elif re.search(r"\b(us|u\.s\.|united states|china|europe|euro area|japan|uk|britain|india|opec|federal reserve|ecb|boj|boe)\b", text, re.I):
+        scope = 12
+    elif re.search(r"\b(company|firm|issuer|exchange|bank|corporate)\b", text, re.I):
+        scope = 8
+    else:
+        scope = 5
+    specificity = 10 if matched_event else 6 if _CORPORATE.search(text) or _POLICY.search(text) else 2
+    parts = {"event": event, "severity": severity, "asset_relevance": asset_relevance, "scope": scope, "specificity": specificity}
+    return max(0, min(100, sum(parts.values()))), parts
+
+def classify(title: str, summary: str = "") -> Classification:
+    text = f"{title or ''} {summary or ''}".strip()
+    lower = text.lower()
+    routine = bool(_ROUTINE.search(lower))
+    matched = []
+    legacy_rank = 1
+    for points, terms in RULES:
+        found = [term for term in terms if _contains(lower, term)]
+        if found:
+            legacy_rank = max(legacy_rank, points)
+            matched.extend(found[:3])
+
+    assets = [asset for asset, terms in ASSET_TERMS.items()
+              if any(_contains(lower, term) for term in terms)]
     if not assets:
         assets = ["GENERAL MARKETS"]
+    matched_event = is_market_relevant(title, summary)
+    score, components = _score_event(lower, assets, matched_event, routine)
+    if routine:
+        matched = ["routine regulatory notice"]
+    level = next((name for threshold, name in LEVEL_THRESHOLDS if score >= threshold), "LOW")
 
-    level = next(name for name, value in LEVELS.items() if value == score)
+    crypto = min(100, score) if "CRYPTO" in assets else 0
+    tech = min(100, score - 8) if re.search(r"\b(ai|artificial intelligence|semiconductor|chip|nvidia|apple|microsoft|technology)\b", lower) else 0
+    business = min(100, score) if ("EQUITIES" in assets or _CORPORATE.search(lower)) else 0
+    breakdown = {"crypto": max(0, crypto), "tech": max(0, tech), "business": max(0, business), **components}
+
     reason = ", ".join(dict.fromkeys(matched)) if matched else "General market headline"
     positive = ("beats", "beat", "surges", "rallies", "record profit", "rate cut", "approval", "inflows", "ceasefire")
     negative = ("misses", "missed", "falls", "drops", "crashes", "default", "bankruptcy", "outflows", "rate hike", "sanction", "invasion")
-    up = any(_contains(text, term) for term in positive)
-    down = any(_contains(text, term) for term in negative)
+    up = any(_contains(lower, term) for term in positive)
+    down = any(_contains(lower, term) for term in negative)
     bias = "MIXED" if up and down else "BULLISH" if up else "BEARISH" if down else "NEUTRAL"
-    return Classification(level=level, score=score, assets=assets, reason=reason, bias=bias)
+    return Classification(level=level, score=score, assets=assets, reason=reason,
+                          bias=bias, importance_breakdown=breakdown)
