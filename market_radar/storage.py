@@ -19,6 +19,7 @@ class Store:
         self.db = sqlite3.connect(str(database), check_same_thread=False, timeout=15)
         self.db.execute("PRAGMA busy_timeout = 15000")
         self.db.execute("PRAGMA journal_mode = WAL")
+        self.db.execute("PRAGMA synchronous = NORMAL")
         self.db.execute(
             """CREATE TABLE IF NOT EXISTS seen (
                 item_id TEXT PRIMARY KEY,
