@@ -50,6 +50,15 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row["event"] for row in snapshot["events"]], ["liquidation", "news"])
         self.assertGreater(third, second)
 
+    async def test_secondary_macro_snapshot_is_excluded_from_public_replay(self):
+        hub = EventHub(store=self.store)
+        await hub.publish("news", {"title": "Secondary monthly snapshot",
+                                   "event_type": "macro_release_snapshot"})
+        visible_id = await hub.publish("news", {"title": "Official market report"})
+        high, rows, _ = await hub._replay(0, 10)
+        self.assertEqual(high, visible_id)
+        self.assertEqual([row["data"]["title"] for row in rows], ["Official market report"])
+
     async def test_initial_replay_returns_latest_bounded_window(self):
         hub = EventHub(store=self.store)
         ids = [await hub.publish("ticker", {"n": n}) for n in range(8)]
@@ -88,12 +97,16 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
     async def test_news_endpoint_keeps_archived_items_and_caps_at_200(self):
         class NewsOnlyStore:
             def latest_items(self, limit):
-                return [
+                items = [
                     {"id": str(i), "title": f"Headline {i}",
                      "published": f"2026-12-05T09:{i % 60:02d}:00+00:00",
                      "historical_seed": 150 <= i < 155, "stale_archive": 155 <= i < 160}
                     for i in range(205)
-                ][:limit]
+                ]
+                items.append({"id": "secondary", "title": "Secondary monthly snapshot",
+                              "event_type": "macro_release_snapshot",
+                              "published": "2026-12-05T10:00:00+00:00"})
+                return items[:limit]
 
         app = build_app(EventHub(), NewsOnlyStore(), FakeCollector(), FakeXIntel())
         client = TestClient(TestServer(app))
@@ -104,6 +117,7 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
             payload = await response.json()
             self.assertEqual(payload["count"], 200)
             self.assertEqual(payload["available"], 205)
+            self.assertFalse(any(item.get("event_type") == "macro_release_snapshot" for item in payload["items"]))
             self.assertTrue(any(item["is_historical"] for item in payload["items"]))
             capped = await client.get("/api/news?limit=500")
             self.assertEqual((await capped.json())["count"], 200)
@@ -112,6 +126,9 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_history_read_token_and_origin_enforcement(self):
         await self.store.write("save_stream_event", "news", {"title": "Test"})
+        await self.store.write("save_stream_event", "news", {
+            "title": "Secondary monthly snapshot", "event_type": "macro_release_snapshot"
+        })
         os.environ["MARKET_RADAR_READ_TOKEN"] = "test-secret"
         app = build_app(EventHub(store=self.store), self.store, FakeCollector(), FakeXIntel())
         client = TestClient(TestServer(app))
@@ -123,6 +140,7 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(allowed.status, 200)
             payload = await allowed.json()
             self.assertEqual(payload["count"], 1)
+            self.assertEqual(payload["events"][0]["data"]["title"], "Test")
             self.assertTrue(payload["durable"])
             bad_origin = await client.get("/api/history", headers={
                 "Authorization": "Bearer test-secret", "Origin": "https://attacker.invalid"
