@@ -6,7 +6,7 @@ explicit source metadata already present in the feed.
 """
 import re
 
-_CONDITIONAL = re.compile(r"\b(may|might|could|possibly|possible|potential|potentially|consider|considering|weighing|expects? to|plans? to|signals? it may)\b", re.I)
+_CONDITIONAL = re.compile(r"\b(may|might|could)\s+(?:still\s+|further\s+)?(raise|cut|hike|lower|increase|decrease|hold|announce|introduce|impose|intervene|tighten|ease|be|face|consider|signal|move|fall|rise|surge|drop)\b|\b(possible|potential|potentially|considering|weighing|expects? to|plans? to)\b", re.I)
 
 def analyze_story(item):
     title = str(item.get("title") or "")
