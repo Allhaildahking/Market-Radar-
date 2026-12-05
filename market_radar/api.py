@@ -9,7 +9,7 @@ from .cross_source import publish_source_event
 from .intelligence import source_event
 from .latency import metrics
 
-_ALLOWED = [value.strip() for value in os.getenv("MARKET_RADAR_CORS_ORIGINS", "*").split(",") if value.strip()]
+_ALLOWED = [value.strip() for value in os.getenv("MARKET_RADAR_CORS_ORIGINS", "https://market-radar-web.onrender.com,http://localhost:3000,http://127.0.0.1:3000").split(",") if value.strip()]
 
 @web.middleware
 async def cors_middleware(request, handler):

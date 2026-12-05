@@ -68,6 +68,30 @@ def test_bls_mirror_schedule_rejects_stale_snapshot():
     assert parse_bls_schedule_list(html, 2026, 12) == []
 
 
+def test_bls_mirror_accepts_current_schedule_rows_with_frozen_footer_date():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from market_radar.calendar import parse_bls_schedule_list
+
+    html = """<table><tr><td>Date</td><td>Time</td><td>Release</td></tr>
+    <tr><td>Friday, December 4, 2026</td><td>08:30 AM</td>
+    <td>Employment Situation for November 2026</td></tr>
+    <tr><td>Thursday, December 10, 2026</td><td>08:30 AM</td>
+    <td>Consumer Price Index for November 2026</td></tr></table>
+    <p>Last Modified Date: September 29, 2025</p>"""
+    now = datetime(2026, 12, 4, 9, 0, tzinfo=ZoneInfo("America/New_York"))
+    events = parse_bls_schedule_list(
+        html, 2026, 12,
+        source_url="https://blsmon1.bls.gov/schedule/2026/12_sched_list.htm",
+        now=now,
+    )
+    assert len(events) == 2
+    assert {event["title"] for event in events} == {
+        "Employment Situation for November 2026",
+        "Consumer Price Index for November 2026",
+    }
+
+
 def test_calendar_deduplication_keeps_the_most_descriptive_title():
     import asyncio
     from market_radar.calendar import _publish_events
@@ -188,3 +212,75 @@ def test_official_release_metrics_attach_to_matching_calendar_event():
     assert event["actual"]["unemployment_rate_percent"] == 4.0
     assert event["schedule_only"] is False
     assert hub.published[-1][0] == "calendar"
+
+
+def test_calendar_reconciles_release_metrics_from_persisted_store(tmp_path):
+    import asyncio
+    from market_radar.calendar import attach_existing_release_metrics
+    from market_radar.storage import Store
+
+    class Hub:
+        def __init__(self):
+            self.calendar_events = {
+                "nfp": {
+                    "id": "nfp", "title": "Employment Situation for November 2026",
+                    "starts_at": "2026-12-04T13:30:00+00:00", "schedule_only": True,
+                }
+            }
+            self.recent = []
+            self.published = []
+        async def publish(self, name, data):
+            self.published.append((name, data.copy()))
+
+    store = Store(str(tmp_path / "calendar-reconcile.sqlite3"))
+    store.save_item({
+        "id": "release-1", "source": "US BLS Employment Situation",
+        "title": "The Employment Situation - November 2026",
+        "link": "https://www.bls.gov/news.release/empsit.nr0.htm",
+        "published": "2026-12-04T13:30:02+00:00",
+        "detected": "2026-12-04T13:31:00+00:00", "level": "HIGH",
+        "release_metrics": {
+            "indicator": "NFP", "status": "actuals_from_official_release",
+            "nonfarm_payroll_change": 165000, "unemployment_rate_percent": 4.1,
+        },
+    })
+    hub = Hub()
+    asyncio.run(attach_existing_release_metrics(hub, store))
+    event = hub.calendar_events["nfp"]
+    assert event["actual"]["nonfarm_payroll_change"] == 165000
+    assert event["actual"]["unemployment_rate_percent"] == 4.1
+    assert event["schedule_only"] is False
+    assert hub.published[-1][0] == "calendar"
+    store.close()
+
+
+def test_calendar_duplicate_merge_does_not_erase_attached_release_actuals():
+    import asyncio
+    from market_radar.calendar import _publish_events
+
+    class Hub:
+        def __init__(self):
+            self.calendar_events = {
+                "original": {
+                    "id": "original", "title": "Employment Situation",
+                    "starts_at": "2026-12-04T13:30:00+00:00",
+                    "release_metrics": {"indicator": "NFP"},
+                    "actual": {"nonfarm_payroll_change": 165000},
+                    "schedule_only": False,
+                }
+            }
+            self.recent = []
+        async def publish(self, *_):
+            pass
+
+    hub = Hub()
+    incoming = {
+        "id": "more-descriptive", "title": "Employment Situation for November 2026",
+        "starts_at": "2026-12-04T13:30:00+00:00", "source": "Second official source",
+    }
+    asyncio.run(_publish_events(hub, [incoming]))
+    event = next(iter(hub.calendar_events.values()))
+    assert event["title"] == "Employment Situation for November 2026"
+    assert event["release_metrics"] == {"indicator": "NFP"}
+    assert event["actual"]["nonfarm_payroll_change"] == 165000
+    assert event["schedule_only"] is False

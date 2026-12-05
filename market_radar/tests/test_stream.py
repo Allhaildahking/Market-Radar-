@@ -41,3 +41,40 @@ def test_heartbeat_frame_does_not_advance_last_event_id():
         assert b"id:" not in response.body
         assert b'"_radar_emitted_at":1764720000.25' in response.body
     asyncio.run(scenario())
+
+
+def test_replay_plan_signals_when_requested_cursor_has_expired():
+    hub = EventHub(replay_size=3)
+    async def seed():
+        for number in range(5):
+            await hub.publish("news", {"n": number})
+    asyncio.run(seed())
+    high_water, replay, gap = hub.replay_plan(1)
+    assert high_water == 5
+    assert [packet["id"] for packet in replay] == [3, 4, 5]
+    assert gap["reason"] == "replay_buffer_expired"
+    assert gap["oldest_available"] == 3
+
+
+def test_replay_plan_signals_when_replay_would_exceed_limit():
+    hub = EventHub(replay_size=250)
+    async def seed():
+        for number in range(150):
+            await hub.publish("news", {"n": number})
+    asyncio.run(seed())
+    high_water, replay, gap = hub.replay_plan(1, limit=100)
+    assert high_water == 150
+    assert len(replay) == 100
+    assert replay[0]["id"] == 51
+    assert gap["reason"] == "replay_limit_exceeded"
+
+
+def test_initial_connection_signals_snapshot_recovery_when_replay_is_truncated():
+    hub = EventHub(replay_size=250)
+    async def seed():
+        for number in range(150):
+            await hub.publish("news", {"n": number})
+    asyncio.run(seed())
+    _, replay, gap = hub.replay_plan(0, limit=100)
+    assert len(replay) == 100
+    assert gap["reason"] == "initial_replay_truncated"

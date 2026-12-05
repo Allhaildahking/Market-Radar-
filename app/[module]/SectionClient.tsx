@@ -18,7 +18,7 @@ const titles: Record<Section, string> = {
 const descriptions: Record<Section, string> = {
   "economic-calendar": "Scheduled macroeconomic events from BLS, Statistics Canada and the New York Fed. Scheduled events are not reported as released results.",
   releases: "Fresh headlines from official institutions and regulators. This feed does not invent actual, forecast or previous values.",
-  liquidations: "Forced-order snapshots from Binance USD-M. This is one exchange's stream, not a market-wide liquidation total.",
+  liquidations: "Forced-order snapshots from Binance USD-M and Bybit linear markets. Combined venue coverage is not a market-wide liquidation total.",
   "bitcoin-halving": "Bitcoin issuance schedule and current chain height, sourced from the public mempool.space API.",
   "us-debt": "Daily Treasury debt-to-the-penny data from the U.S. Treasury Fiscal Data service.",
 };
@@ -92,6 +92,28 @@ export default function DataSection({ section: rawSection }: { section: string }
         load();
       }
       const es = new EventSource(API + "/api/stream");
+      es.addEventListener("replay_gap", () => {
+        if (!alive) return;
+        fetch(API + "/api/market-state", { cache: "no-store" }).then(r => r.json()).then(d => {
+          if (!alive) return;
+          if (Array.isArray(d.calendar)) setEvents(d.calendar);
+          if (Array.isArray(d.liquidations)) setTape(d.liquidations);
+          if (d.liquidation_summary) setSummary(d.liquidation_summary);
+          if (d.tickers) setPrices(d.tickers);
+        }).catch(() => {});
+        if (section === "economic-calendar" || section === "releases") {
+          fetch(API + "/api/news?limit=200", { cache: "no-store" }).then(r => r.json()).then(d => {
+            if (!alive || !Array.isArray(d.items)) return;
+            if (section === "economic-calendar") setReleaseReports(d.items.filter((item: any) => item.release_metrics));
+            if (section === "releases") setStories(d.items.filter((x: any) => /federal reserve|sec|cftc|treasury|european central bank|new york fed|us bls/i.test(String(x.source || ""))));
+          }).catch(() => {});
+        }
+        if (section === "economic-calendar") {
+          fetch(API + "/api/calendar", { cache: "no-store" }).then(r => r.json()).then(d => {
+            if (alive && Array.isArray(d.events)) setEvents(d.events);
+          }).catch(() => {});
+        }
+      });
       es.onopen = () => { if (alive) setConnection("CONNECTED"); };
       es.onerror = () => { if (alive) setConnection("RECONNECTING"); };
       es.addEventListener("calendar", (e: any) => { try { const x = JSON.parse(e.data); if (alive) setEvents(v => [x, ...v.filter(y => y.id !== x.id)]); } catch {} });
@@ -151,7 +173,8 @@ export default function DataSection({ section: rawSection }: { section: string }
     const indicator = String(item.release_metrics?.indicator || "NFP").toUpperCase();
     const matches = indicator === "NFP" ? title.includes("employment situation") || title.includes("nonfarm payroll")
       : indicator === "CPI" ? title.includes("consumer price") || title.includes("cpi")
-      : indicator === "PPI" ? title.includes("producer price") || title.includes("ppi") : false;
+      : indicator === "PPI" ? title.includes("producer price") || title.includes("ppi")
+      : indicator === "JOLTS" ? title.includes("job openings") || title.includes("jolts") : false;
     const releaseTime = Date.parse(item.published || item.detected || "");
     const eventTime = Date.parse(event?.starts_at || "");
     return matches && Number.isFinite(releaseTime) && Number.isFinite(eventTime) && Math.abs(releaseTime - eventTime) <= 36 * 60 * 60 * 1000;

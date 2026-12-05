@@ -9,7 +9,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 
 import feedparser
-from .collector import normalize
+from .collector import normalize, published_is_fresh
 from .intelligence import source_event
 from .cross_source import publish_source_event
 
@@ -60,6 +60,9 @@ class GDELTDiscovery:
         self.last_error = None
         self.discovered = 0
         self.targeted_searches = 0
+        self.max_age_hours = max(1, int(os.getenv("GDELT_MAX_AGE_HOURS", "24")))
+        self.rejected_stale = 0
+        self.rejected_undated = 0
 
     def enqueue(self, item):
         title = (item.get("title") or "").strip()
@@ -76,6 +79,16 @@ class GDELTDiscovery:
             log.warning("GDELT targeted search queue full; skipping %s", item.get("id"))
             return False
 
+    def _fresh_for_live_feed(self, item):
+        published = item.get("published")
+        if not published:
+            self.rejected_undated += 1
+            return False
+        if not published_is_fresh(published, self.max_age_hours):
+            self.rejected_stale += 1
+            return False
+        return True
+
     async def _search(self, query, targeted=False):
         params = urlencode({"query": query, "mode": "ArtList", "format": "rss", "sort": "DateDesc", "maxrecords": 50})
         async with self.session.get(BASE + "?" + params, headers={"User-Agent": "MarketRadar/1.0"}) as response:
@@ -85,9 +98,10 @@ class GDELTDiscovery:
             parsed = feedparser.parse(await response.read())
         for entry in reversed(parsed.entries):
             item = normalize("GDELT", entry)
-            if not item or self.store.has_seen(item["id"]):
+            if not item or not self._fresh_for_live_feed(item) or self.store.has_seen(item["id"]):
                 continue
-            item.update({"category": "News", "discovery_source": "GDELT", "discovery_query": query})
+            item.update({"category": "News", "discovery_source": "GDELT", "discovery_query": query,
+                         "source_freshness": "original_timestamp_verified"})
             enriched = source_event(item, "news_publisher")
             await publish_source_event(enriched, self.store, self.hub)
             self.discovered += 1
@@ -154,5 +168,8 @@ class GDELTDiscovery:
             "interval_seconds": self.interval,
             "targeted_interval_seconds": self.targeted_interval,
             "rate_limited": self.rate_limited,
+            "max_age_hours": self.max_age_hours,
+            "rejected_stale": self.rejected_stale,
+            "rejected_undated": self.rejected_undated,
             "cooldown_seconds": max(0, round(self.cooldown_until - time.monotonic())),
         }

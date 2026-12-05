@@ -15,3 +15,31 @@ def test_cross_source_match_finds_other_publisher_without_claiming_truth(tmp_pat
     assert len(matches) == 1
     assert matches[0]["source"] == "X @official"
     store.close()
+
+
+def test_cross_source_match_rejects_stale_headline_even_when_titles_match(tmp_path):
+    store = Store(str(tmp_path / "stale.sqlite3"))
+    old = _item("old", "Old publisher", "Central bank announces emergency interest rate decision",
+                "https://old.example/story")
+    old["published"] = "2026-11-01T00:00:00+00:00"
+    store.save_item(old)
+    incoming = _item("new", "Current publisher",
+                     "Central bank announces emergency interest rate decision today",
+                     "https://new.example/story")
+    incoming["published"] = "2026-12-03T00:00:00+00:00"
+    assert find_related(incoming, store) == []
+    store.close()
+
+
+def test_cross_source_match_uses_publication_time_within_window(tmp_path):
+    store = Store(str(tmp_path / "fresh.sqlite3"))
+    old = _item("prior", "Publisher A", "Central bank announces emergency interest rate decision",
+                "https://a.example/story")
+    old["published"] = "2026-12-03T10:00:00+00:00"
+    store.save_item(old)
+    incoming = _item("current", "Publisher B",
+                     "Central bank announces emergency interest rate decision today",
+                     "https://b.example/story")
+    incoming["published"] = "2026-12-03T11:00:00+00:00"
+    assert len(find_related(incoming, store)) == 1
+    store.close()

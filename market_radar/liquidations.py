@@ -1,4 +1,4 @@
-"""Public Binance USD-M forced-order WebSocket adapter and rolling totals."""
+"""Public Binance USD-M and Bybit liquidation streams with rolling totals."""
 import asyncio
 import json
 import logging
@@ -7,6 +7,27 @@ from collections import deque
 
 log = logging.getLogger("market_radar.liquidations")
 URL = "wss://fstream.binance.com/ws/!forceOrder@arr"
+
+
+def next_reconnect_delay(current_delay, connection_uptime):
+    """Reset backoff only after a stable connection; flap loops keep backing off."""
+    if connection_uptime is not None and connection_uptime >= 60:
+        return 1
+    return min(max(1, int(current_delay) * 2), 60)
+
+
+def liquidation_side(exchange_side):
+    """Map the exchange's closing order side to the position being liquidated.
+
+    A SELL closes a long; a BUY closes a short. Both exchanges use this
+    convention for their liquidation order side field.
+    """
+    side = str(exchange_side or "").strip().upper()
+    if side == "SELL":
+        return "LONG LIQUIDATED"
+    if side == "BUY":
+        return "SHORT LIQUIDATED"
+    raise ValueError(f"Unknown liquidation order side: {exchange_side!r}")
 
 
 class LiquidationTracker:
@@ -44,10 +65,11 @@ class LiquidationTracker:
 async def liquidation_stream(session, hub, tracker):
     delay = 1
     while True:
+        connected_at = None
         try:
             async with session.ws_connect(URL, heartbeat=25, autoping=True, receive_timeout=60) as ws:
+                connected_at = time.monotonic()
                 log.info("Connected to Binance force-order stream")
-                delay = 1
                 async for msg in ws:
                     if msg.type == 1:
                         try:
@@ -56,7 +78,7 @@ async def liquidation_stream(session, hub, tracker):
                             price = float(o.get("ap") or o.get("p") or 0)
                             notional = round(price * qty, 2)
                             stamp = int(o.get("T") or time.time() * 1000)
-                            side = "LONG LIQUIDATED" if o.get("S") == "SELL" else "SHORT LIQUIDATED"
+                            side = liquidation_side(o.get("S"))
                             event = {"id": f"binance:{o.get('s')}:{stamp}:{o.get('S')}",
                                 "exchange": "BINANCE", "symbol": o.get("s"), "side": side,
                                 "price": price, "quantity": qty, "notional_usd": notional, "timestamp": stamp}
@@ -70,8 +92,9 @@ async def liquidation_stream(session, hub, tracker):
             raise
         except Exception as exc:
             log.warning("Binance stream disconnected: %s", exc)
+        uptime = time.monotonic() - connected_at if connected_at is not None else None
         await asyncio.sleep(delay)
-        delay = min(delay * 2, 60)
+        delay = next_reconnect_delay(delay, uptime)
 
 
 BYBIT_URL = "wss://stream.bybit.com/v5/public/linear"
@@ -85,12 +108,13 @@ async def bybit_liquidation_stream(session, hub, tracker):
     delay = 1
     topics = [f"allLiquidation.{symbol}" for symbol in BYBIT_SYMBOLS]
     while True:
+        connected_at = None
         try:
             async with session.ws_connect(BYBIT_URL, heartbeat=25, autoping=True,
                                           receive_timeout=60) as ws:
+                connected_at = time.monotonic()
                 await ws.send_json({"op": "subscribe", "args": topics})
                 log.info("Connected to Bybit liquidation stream (%s symbols)", len(topics))
-                delay = 1
                 async for msg in ws:
                     if msg.type == 1:
                         try:
@@ -104,7 +128,7 @@ async def bybit_liquidation_stream(session, hub, tracker):
                                 stamp = int(order.get("T") or payload.get("ts") or time.time() * 1000)
                                 if not symbol or qty <= 0 or price <= 0:
                                     continue
-                                side = "LONG LIQUIDATED" if order.get("S") == "Buy" else "SHORT LIQUIDATED"
+                                side = liquidation_side(order.get("S"))
                                 event = {
                                     "id": f"bybit:{symbol}:{stamp}:{order.get('S')}:{qty}",
                                     "exchange": "BYBIT", "symbol": symbol, "side": side,
@@ -122,5 +146,6 @@ async def bybit_liquidation_stream(session, hub, tracker):
             raise
         except Exception as exc:
             log.warning("Bybit liquidation stream disconnected: %s", exc)
+        uptime = time.monotonic() - connected_at if connected_at is not None else None
         await asyncio.sleep(delay)
-        delay = min(delay * 2, 60)
+        delay = next_reconnect_delay(delay, uptime)

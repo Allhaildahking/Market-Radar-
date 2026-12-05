@@ -5,7 +5,12 @@ summary. Missing fields stay null; it never estimates consensus or fills gaps.
 """
 import re
 
-_PAYROLL_PAREN = re.compile(r"(?:payroll employment|nonfarm payroll employment)\s*\(\s*(?P<value>[+-]?[\d,]+)\s*\)", re.IGNORECASE)
+_PAYROLL_PAREN = re.compile(
+    r"(?:payroll employment|nonfarm payroll employment)\s*"
+    r"(?:was\s+(?:essentially\s+)?unchanged\s+in\s+(?P<month>[A-Za-z]+)\s*)?"
+    r"\(\s*(?P<value>[+-]?[\d,]+)\s*\)",
+    re.IGNORECASE,
+)
 _JOBLESS_RATE = re.compile(r"(?:jobless|unemployment)\s+rate\s*\(\s*(?P<value>\d+(?:\.\d+)?)\s*%\s*\)", re.IGNORECASE)
 
 _PAYROLL = re.compile(
@@ -15,7 +20,7 @@ _PAYROLL = re.compile(
     re.IGNORECASE,
 )
 _UNEMPLOYMENT = re.compile(
-    r"unemployment rate\s+(?:changed little at|held at|remained at|was|stood at|increased to|rose to|declined to|fell to|edged down to|edged up to)\s*(?P<value>\d+(?:\.\d+)?)\s*(?:percent|%)",
+    r"unemployment rate\s+(?:changes little at|changed little at|holds? at|remained at|was|stood at|increased to|rose to|declined to|fell to|edged down to|edged up to)\s*(?P<value>\d+(?:\.\d+)?)\s*(?:percent|%)",
     re.IGNORECASE,
 )
 _AHE = re.compile(
@@ -23,7 +28,8 @@ _AHE = re.compile(
     re.IGNORECASE,
 )
 _REVISION = re.compile(
-    r"(?:change|payroll employment)\s+for\s+(?P<month>[A-Za-z]+)\s+was revised\s+"
+    r"(?:change(?:\s+in\s+(?:total\s+)?nonfarm\s+payroll employment)?|payroll employment)"
+    r"\s+for\s+(?P<month>[A-Za-z]+)\s+was revised\s+"
     r"(?P<direction>up|down)\s+by\s+(?P<amount>[\d,]+),\s+from\s+"
     r"(?P<old>[+-]?[\d,]+)\s+to\s+(?P<new>[+-]?[\d,]+)",
     re.IGNORECASE,
