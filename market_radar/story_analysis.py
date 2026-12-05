@@ -57,6 +57,37 @@ def analyze_story(item):
                "The available headline and summary do not establish a reliable directional trade view.")
         watch = "Look for an official announcement, additional independent reporting and observable price or yield reactions before drawing a stronger conclusion."
 
+    # Only infer FX pairs when a country/currency and a market-moving macro
+    # channel are both present. No direction is asserted without expectations data.
+    macro_channel = bool(re.search(r"\\b(rate|rates|interest|monetary policy|central bank|inflation|cpi|pce|payroll|employment|unemployment|gdp|trade balance|intervention)\\b", lower))
+    if not pairs and macro_channel:
+        pair_map = [
+            (("federal reserve", "fed ", "united states", "u.s.", "us inflation", "us cpi", "nonfarm payroll"), [
+                ("EUR/USD", "Direct USD exposure"), ("GBP/USD", "Direct USD exposure"), ("USD/JPY", "Direct USD exposure")]),
+            (("european central bank", "ecb", "euro area", "eurozone", "european inflation"), [
+                ("EUR/USD", "Direct EUR exposure"), ("EUR/GBP", "Direct EUR exposure"), ("EUR/JPY", "Direct EUR exposure")]),
+            (("bank of england", "boe", "britain", "british", "united kingdom", "uk inflation"), [
+                ("GBP/USD", "Direct GBP exposure"), ("EUR/GBP", "Direct GBP exposure"), ("GBP/JPY", "Direct GBP exposure")]),
+            (("bank of japan", "boj", "japan", "japanese"), [
+                ("USD/JPY", "Direct JPY exposure"), ("EUR/JPY", "Direct JPY exposure"), ("GBP/JPY", "Direct JPY exposure")]),
+            (("reserve bank of australia", "rba", "australia", "australian"), [
+                ("AUD/USD", "Direct AUD exposure"), ("AUD/JPY", "Direct AUD exposure")]),
+            (("reserve bank of new zealand", "rbnz", "new zealand", "new zealand's"), [
+                ("NZD/USD", "Direct NZD exposure"), ("NZD/JPY", "Direct NZD exposure")]),
+            (("bank of canada", "canada", "canadian"), [
+                ("USD/CAD", "Direct CAD exposure")]),
+            (("swiss national bank", "snb", "switzerland", "swiss"), [
+                ("USD/CHF", "Direct CHF exposure"), ("EUR/CHF", "Direct CHF exposure")]),
+        ]
+        for markers, candidates in pair_map:
+            if any(marker in lower for marker in markers):
+                pairs = [{"pair": pair, "relationship": relation, "direction": "Unresolved",
+                          "confidence": "Low",
+                          "reason": "The named currency is exposed to this policy or macro development. The net pair move also depends on the other currency, expectations already priced in and risk sentiment."}
+                         for pair, relation in candidates]
+                topics = list(dict.fromkeys(topics + ["Foreign exchange"]))
+                break
+
     source_role = "Official source" if original else "Publisher report"
     source_status = ("Official-source publication" if original else
                      "Publisher identified; independent corroboration not established")
