@@ -322,7 +322,7 @@ class Collector:
             else:
                 self.bootstrapped.add(name)
                 for entry in reversed(entries):
-                    item = normalize(name, entry)
+                    item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")) )
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
