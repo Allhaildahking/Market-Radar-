@@ -1,6 +1,6 @@
 import unittest
 
-from market_radar.gdelt import GDELTDiscovery, parse_retry_after
+from market_radar.gdelt import GDELTDiscovery, REQUEST_TIMEOUT, parse_retry_after
 
 
 class GDELTBackoffTests(unittest.TestCase):
@@ -21,6 +21,11 @@ class GDELTBackoffTests(unittest.TestCase):
         self.assertEqual(discovery.backoff_seconds, 240)
         self.assertEqual(discovery.consecutive_failures, 2)
         self.assertGreater(discovery.status()["next_retry_in_seconds"], 0)
+
+    def test_gdelt_http_requests_have_bounded_timeouts(self):
+        self.assertEqual(REQUEST_TIMEOUT.total, 20)
+        self.assertEqual(REQUEST_TIMEOUT.connect, 5)
+        self.assertEqual(REQUEST_TIMEOUT.sock_read, 15)
 
     def test_success_resets_failure_state(self):
         discovery = GDELTDiscovery(None, None, None, interval=900, queries=["gold"])
