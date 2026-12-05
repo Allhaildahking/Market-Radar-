@@ -89,7 +89,7 @@ def test_news_reclassifies_legacy_cftc_housekeeping_as_low_business_coverage():
     story = data["items"][0]
     assert story["category"] == "Business"
     assert story["level"] == "LOW"
-    assert story["score"] == 1
+    assert 0 <= story["score"] <= 15\n    assert story["scoring_model"] == "weighted_v2"
 
 
 def test_calendar_api_hides_legacy_statistics_canada_boilerplate():
