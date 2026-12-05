@@ -39,6 +39,10 @@ def load_websocket_feeds(raw: str | None = None) -> list[dict[str, Any]]:
     return result
 
 
+def next_reconnect_delay(backoff: float, jitter: float = 0.0) -> float:
+    return min(max(0.0, float(backoff)) + max(0.0, float(jitter)), 30.0)
+
+
 def event_from_ws_payload(source: str, data: Any) -> MarketEvent | None:
     if not isinstance(data, dict):
         return None
@@ -98,13 +102,13 @@ async def run_ws_adapter(feed: dict[str, Any], queue: asyncio.Queue[MarketEvent]
         except asyncio.CancelledError:
             raise
         except (websockets.WebSocketException, OSError, asyncio.TimeoutError) as exc:
-            delay = min(backoff + random.uniform(0, 0.5), 30.0)
+            delay = next_reconnect_delay(backoff, random.uniform(0, 0.5))
             log.warning("WebSocket %s disconnected (%s); retrying in %.1fs", name, exc, delay)
             await asyncio.sleep(delay)
             backoff = min(backoff * 2, 30.0)
         except Exception:
             log.exception("Unexpected WebSocket adapter failure for %s", name)
-            await asyncio.sleep(min(backoff, 30.0))
+            await asyncio.sleep(next_reconnect_delay(backoff))
             backoff = min(backoff * 2, 30.0)
 
 
