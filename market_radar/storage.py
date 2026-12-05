@@ -2,6 +2,7 @@
 import asyncio
 import json
 import inspect
+import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -16,6 +17,7 @@ class Store:
         database = Path(path)
         database.parent.mkdir(parents=True, exist_ok=True)
         self._lock = RLock()
+        self.stream_event_max_rows = max(1000, int(os.getenv("STREAM_EVENT_MAX_ROWS", "100000")))
         self.db = sqlite3.connect(str(database), check_same_thread=False, timeout=15)
         self.db.execute("PRAGMA busy_timeout = 15000")
         self.db.execute("PRAGMA journal_mode = WAL")
@@ -87,8 +89,12 @@ class Store:
                 "INSERT INTO stream_events (event_type, payload, created_at) VALUES (?, ?, ?)",
                 (str(event_type), encoded, created_at),
             )
+            event_id = int(cursor.lastrowid)
+            if event_id > self.stream_event_max_rows:
+                cutoff = event_id - self.stream_event_max_rows
+                self.db.execute("DELETE FROM stream_events WHERE event_id <= ?", (cutoff,))
             self.db.commit()
-            return int(cursor.lastrowid)
+            return event_id
 
     def stream_event_bounds(self):
         with self._lock:
