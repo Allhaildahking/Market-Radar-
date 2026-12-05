@@ -58,8 +58,8 @@ def build_dedupe_key(title: str, url: str | None, detected_at: datetime) -> str:
     if canonical_url:
         raw = "url:" + canonical_url
     else:
-        normalized = re.sub(r"[^a-z0-9\\s]", " ", (title or "").lower())
-        normalized = re.sub(r"\\s+", " ", normalized).strip()
+        normalized = re.sub(r"[^a-z0-9\s]", " ", (title or "").lower())
+        normalized = re.sub(r"\s+", " ", normalized).strip()
         day = detected_at.astimezone(timezone.utc).strftime("%Y-%m-%d")
         raw = f"title:{day}:{normalized}"
     return sha256(raw.encode("utf-8")).hexdigest()
