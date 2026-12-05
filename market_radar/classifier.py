@@ -125,6 +125,10 @@ def classify(title: str, summary: str = "") -> Classification:
 
     assets = [asset for asset, terms in ASSET_TERMS.items()
               if any(_contains(lower, term) for term in terms)]
+    us_macro = bool(re.search(r"\b(us|u\.s\.|united states|federal reserve|fed|fomc)\b", lower) and
+                    re.search(r"\b(cpi|inflation|pce|payrolls?|interest rate|monetary policy)\b", lower))
+    if us_macro and "USD / DXY" not in assets:
+        assets.append("USD / DXY")
     if not assets:
         assets = ["GENERAL MARKETS"]
     matched_event = is_market_relevant(title, summary)
