@@ -2,6 +2,7 @@ export type Story = {
   id: number;
   time: string;
   timestamp?: string | number;
+  isHistorical?: boolean;
   source: string;
   category: string;
   score: number;
