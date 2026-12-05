@@ -82,7 +82,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "calendar": {"status": "ok" if calendar_healthy else "degraded",
                          "events": len(getattr(hub, "calendar_events", {})), "sources": calendar_sources},
             "stream": hub.status(), "active_sse_clients": len(hub.clients),
-            "source_freshness": {name: {key: state.get(key) for key in ("status","last_success","last_checked","last_error","consecutive_failures","lag_ms") if key in state}
+            "source_freshness": {name: {key: state.get(key) for key in ("status","last_success","last_checked","last_error","consecutive_failures","lag_ms","last_ms") if key in state}
                                  for name,state in collector.source_health.items()},
             "x_intel": x_state,
             "gdelt": gdelt_state,
