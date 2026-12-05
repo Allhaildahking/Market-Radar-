@@ -52,6 +52,14 @@ export function useMarketRadar({
   const base=process.env.NEXT_PUBLIC_MARKET_RADAR_API_URL;
   if(!base){setConnection("DEMO MODE");return ()=>{alive=false;window.clearInterval(goldQuoteTimer);};}
   const mapScore=(x:any)=>{const levelScore=(({CRITICAL:95,HIGH:80,MEDIUM:55,LOW:30} as Record<string,number>)[String(x.level)]??Math.min(100,Math.max(0,Number(x.score||50)*25)));return levelScore;};
+  const isValidCalendarEvent=(event:any)=>{
+   const title=String(event?.title||"").trim();
+   if(!title||!event?.starts_at||title.length<8||title.length>220||title.includes("@"))return false;
+   if(String(event?.source||"").toLowerCase()!=="statistics canada")return true;
+   const lower=title.toLowerCase();
+   return title.length<=120&&!/[.!?]/.test(title)&&!/^\d{1,2},\s*\d{4}$/.test(title)&&
+    !["[email protected]","email protected","this list is compiled","planning purposes","releases are published","each working day","media relations","date modified","upcoming releases","produced by statistics canada","for more information","may also be updated"].some(token=>lower.includes(token));
+  };
   const mapTicker=(raw:any)=>{
    const value=raw?.timestamp??raw?.updated_at??raw?.received_at;
    const numeric=typeof value==="number"?value:Number(value);
@@ -70,13 +78,13 @@ export function useMarketRadar({
    return {id:stableStoryId(String(x.id||x.link||Date.now())),time,timestamp:validTimestamp?timestamp:undefined,isHistorical:historical,source:x.source||"Market Radar",category:x.category||"Finance",score:mapScore(x),headline:x.title||"Untitled headline",summary:x.summary||"",tickers:x.assets||[],breaking:x.level==="CRITICAL",source_url:x.source_url||x.link,author:x.author||x.source_author,platform:x.platform,verification_status:x.verification_status,related_coverage:x.related_coverage||[],coverage_count:x.coverage_count||0,importance_breakdown:x.importance_breakdown,topics:x.topics,release_metrics:x.release_metrics};
   };
   fetch(base+"/api/news?limit=200").then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
-  fetch(base+"/api/market-state",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar);if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...Object.fromEntries(Object.entries(data.tickers).map(([symbol,quote])=>[symbol,mapTicker(quote)]))}));}}).catch(()=>{});
-  fetch(base+"/api/calendar",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events);}).catch(()=>{});
+  fetch(base+"/api/market-state",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar.filter(isValidCalendarEvent));if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...Object.fromEntries(Object.entries(data.tickers).map(([symbol,quote])=>[symbol,mapTicker(quote)]))}));}}).catch(()=>{});
+  fetch(base+"/api/calendar",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events.filter(isValidCalendarEvent));}).catch(()=>{});
   const loadSourceHealth=()=>fetch(base+"/api/sources",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive){setSourceHealth(data);setXStatus(data.x||null);}}).catch(()=>{});
   loadSourceHealth(); const sourceHealthTimer=window.setInterval(loadSourceHealth,30000);
   const refreshSnapshots=()=>{
    fetch(base+"/api/news?limit=200",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
-   fetch(base+"/api/market-state",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar);if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...data.tickers}));}}).catch(()=>{});
+   fetch(base+"/api/market-state",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar);if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...Object.fromEntries(Object.entries(data.tickers).map(([symbol,quote])=>[symbol,mapTicker(quote)]))}));}}).catch(()=>{});
    fetch(base+"/api/calendar",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events);}).catch(()=>{});
   };
   const es=new EventSource(base+"/api/stream");
@@ -86,7 +94,7 @@ export function useMarketRadar({
   es.addEventListener("heartbeat",(event:any)=>{try{measureEvent(JSON.parse(event.data));}catch{}});
   es.addEventListener("news",(event:any)=>{try{const item=mapStory(measureEvent(JSON.parse(event.data)));if(alive)setLiveStories(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,200));}catch{}});
   es.addEventListener("story_update",(event:any)=>{try{const item=mapStory(JSON.parse(event.data));if(alive)setLiveStories(v=>v.map(x=>x.id===item.id?item:x));}catch{}});
-  es.addEventListener("calendar",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive)setLiveCalendar(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,100));}catch{}});
+  es.addEventListener("calendar",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive&&isValidCalendarEvent(item))setLiveCalendar(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,100));}catch{}});
   es.addEventListener("liquidation",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive)setLiveLiquidations(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,100));}catch{}}); es.addEventListener("ticker",(event:any)=>{try{const item=mapTicker(measureEvent(JSON.parse(event.data)));if(alive)setLivePrices(v=>({...v,[item.symbol]:item}));}catch{}}); es.addEventListener("liquidation_summary",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive)setLiquidationSummary(item);}catch{}});
   return ()=>{alive=false;window.clearInterval(goldQuoteTimer);window.clearInterval(sourceHealthTimer);es.close();};
  },[browserTimeZone]);
