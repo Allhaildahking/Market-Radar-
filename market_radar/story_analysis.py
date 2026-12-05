@@ -88,6 +88,14 @@ def analyze_story(item):
                 topics = list(dict.fromkeys(topics + ["Foreign exchange"]))
                 break
 
+    market_scores = {
+        "FX": int(item.get("score") or 0) if pairs else 0,
+        "Bonds": int(item.get("score") or 0) if any("bond" in row["market"].lower() for row in exposure) else 0,
+        "Equities": int(item.get("score") or 0) if any("equity" in row["market"].lower() for row in exposure) or "EQUITIES" in (item.get("assets") or []) else 0,
+        "Commodities": int(item.get("score") or 0) if any(x in lower for x in ("gold", "bullion", "oil", "crude", "brent", "natural gas")) else 0,
+        "Crypto": int(item.get("score") or 0) if any(x in lower for x in ("bitcoin", "crypto", "ethereum", "token")) else 0,
+        "Technology": int(item.get("score") or 0) if any(x in lower for x in ("semiconductor", "artificial intelligence", "technology", "chip")) else 0,
+    }
     source_role = "Official source" if original else "Publisher report"
     source_status = ("Official-source publication" if original else
                      "Publisher identified; independent corroboration not established")
@@ -99,7 +107,7 @@ def analyze_story(item):
         "additional_reporting_count": len(related),
         "why_it_matters": why,
         "what_to_watch": watch,
-        "market_exposure": exposure,
+        "market_exposure": exposure,\n        "market_scores": market_scores,
         "currency_pairs": pairs,
         "editorial_topics": topics,
         "analysis_is_conditional": conditional,
