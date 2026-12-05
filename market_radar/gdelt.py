@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from urllib.parse import urlencode
 
+import aiohttp
 import feedparser
 from .collector import normalize, published_is_fresh
 from .intelligence import source_event
@@ -15,6 +16,7 @@ from .cross_source import publish_source_event
 
 log = logging.getLogger("market_radar.gdelt")
 BASE = "https://api.gdeltproject.org/api/v2/doc/doc"
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=20, connect=5, sock_read=15)
 STOP = {"the","and","for","with","from","that","this","after","before","says","said","into","over","will","has","have","are","was","were","its","new","today","about"}
 
 class GDELTRateLimited(Exception):
@@ -95,7 +97,8 @@ class GDELTDiscovery:
     async def _search(self, query, targeted=False):
         self.last_attempt = datetime.now(timezone.utc).isoformat()
         params = urlencode({"query": query, "mode": "ArtList", "format": "rss", "sort": "DateDesc", "maxrecords": 30})
-        async with self.session.get(BASE + "?" + params, headers={"User-Agent": "MarketRadar/1.0"}) as response:
+        async with self.session.get(BASE + "?" + params, headers={"User-Agent": "MarketRadar/1.0"},
+                                       timeout=REQUEST_TIMEOUT) as response:
             if response.status == 429:
                 raise GDELTRateLimited(response.headers.get("Retry-After"))
             response.raise_for_status()
