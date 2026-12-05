@@ -119,7 +119,7 @@ class _MonthlyBlsParser(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "a" and self._anchor_text:
             label = re.sub(r"\s+", " ", "".join(self._anchor_parts)).strip().casefold()
-            label = re.sub(r"\\s*\\((?:revised|preliminary)\\)\\s*$", "", label)
+            label = re.sub(r"\s*\((?:revised|preliminary)\)\s*$", "", label)
             self._pending_rule = _RULES.get(label)
             self._anchor_text = None
         elif tag == "td" and self._td_depth:
