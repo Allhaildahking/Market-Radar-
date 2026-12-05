@@ -13,6 +13,7 @@ from .liquidations import LiquidationTracker, liquidation_stream, bybit_liquidat
 from .market_data import market_ticker_stream
 from .gdelt import GDELTDiscovery
 from .api import build_app
+from .websocket import load_websocket_feeds, run_ws_adapter, websocket_event_worker
 from .public_scraper import PublicAnnouncementScraper
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -20,6 +21,7 @@ log = logging.getLogger("market_radar")
 
 async def run():
     store = Store(config.DATABASE_PATH)
+    await store.start_writer()
     hub = EventHub()
     # Restore the durable calendar independently from the high-churn SSE replay buffer.
     hub.calendar_events = {
@@ -58,6 +60,19 @@ async def run():
             asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),
             asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
         ]
+        websocket_feeds = load_websocket_feeds()
+        if websocket_feeds:
+            websocket_queue = asyncio.Queue(maxsize=config.WEBSOCKET_QUEUE_SIZE)
+            tasks.append(asyncio.create_task(
+                websocket_event_worker(websocket_queue, store, hub), name="websocket-event-writer"
+            ))
+            for feed in websocket_feeds:
+                tasks.append(asyncio.create_task(
+                    run_ws_adapter(feed, websocket_queue), name=f"websocket-{feed['name']}"
+                ))
+            log.info("Started %d configurable WebSocket news adapters", len(websocket_feeds))
+        else:
+            log.info("No WebSocket news feeds configured; RSS remains active")
         try:
             await asyncio.gather(*tasks)
         finally:
@@ -65,6 +80,7 @@ async def run():
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await web_runner.cleanup()
+            await store.stop_writer()
             store.close()
 
 if __name__ == "__main__":
