@@ -6,6 +6,12 @@ explicit source metadata already present in the feed.
 """
 import re
 
+OFFICIAL_PUBLISHERS = {
+    "federal reserve", "european central bank", "bank of england", "us sec",
+    "us bls employment situation", "us bls principal economic indicators",
+    "us bls cpi", "us bls ppi", "us bls jolts",
+}
+
 _CONDITIONAL = re.compile(r"\b(may|might|could)\s+(?:still\s+|further\s+)?(raise|cut|hike|lower|increase|decrease|hold|announce|introduce|impose|intervene|tighten|ease|be|face|consider|signal|move|fall|rise|surge|drop)\b|\b(possible|potential|potentially|considering|weighing|expects? to|plans? to)\b", re.I)
 
 def _has_phrase(text, phrase):
@@ -25,7 +31,7 @@ def analyze_story(item):
     text = f"{title} {summary}"
     lower = text.lower()
     source = str(item.get("source") or "Unknown publisher")
-    original = bool(item.get("is_original_source"))
+    original = bool(item.get("is_original_source")) or source.casefold() in OFFICIAL_PUBLISHERS
     related = item.get("related_coverage") or []
     conditional = bool(_CONDITIONAL.search(text))
     country = None
