@@ -40,13 +40,12 @@ class EventHub:
     async def _replay(self,last_id,limit=500):
         if not self.store:return self.replay_plan(last_id,limit)
         loop=asyncio.get_running_loop(); executor=getattr(self.store,"_writer_executor",None)
-        bounds=await loop.run_in_executor(executor,self.store.stream_event_bounds)
-        rows=await loop.run_in_executor(executor,lambda:self.store.stream_events_after(last_id,limit))
-        high=bounds["latest"]; gap=None
-        if last_id and bounds["oldest"] and last_id<bounds["oldest"]-1:
-            gap={"reason":"replay_gap","requested_after":last_id,"oldest_available":bounds["oldest"],"latest_available":high}
+        snapshot=await loop.run_in_executor(executor,lambda:self.store.stream_replay_snapshot(last_id,limit))
+        high=snapshot["latest"]; oldest=snapshot["oldest"]; rows=snapshot["events"]; gap=None
+        if last_id and oldest and last_id<oldest-1:
+            gap={"reason":"replay_gap","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
         elif high-last_id>limit:
-            gap={"reason":"replay_limit_exceeded","requested_after":last_id,"oldest_available":bounds["oldest"],"latest_available":high}
+            gap={"reason":"replay_limit_exceeded","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
         return high,rows,gap
 
     async def sse(self,request):
