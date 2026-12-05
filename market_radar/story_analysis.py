@@ -6,7 +6,7 @@ explicit source metadata already present in the feed.
 """
 import re
 
-_CONDITIONAL = re.compile(r"\\b(may|might|could|possibly|possible|potential|potentially|consider|considering|weighing|expects? to|plans? to|signals? it may)\\b", re.I)
+_CONDITIONAL = re.compile(r"\b(may|might|could|possibly|possible|potential|potentially|consider|considering|weighing|expects? to|plans? to|signals? it may)\b", re.I)
 
 def analyze_story(item):
     title = str(item.get("title") or "")
@@ -39,7 +39,7 @@ def analyze_story(item):
              "confidence": "Low", "reason": "The peso leg is exposed, while the euro leg and broader risk sentiment also matter."},
         ]
         topics = ["Philippine monetary policy", "PHP", "Government bonds", "Equities"]
-        if re.search(r"\\b(rate|rates|interest|monetary policy|benchmark)\\b", lower):
+        if re.search(r"\b(rate|rates|interest|monetary policy|benchmark)\b", lower):
             if conditional:
                 why = ("The governor's conditional comments may influence expectations for the next policy meeting, but they are not a new rate decision. "
                        "The peso and local bond yields are the clearest transmission channels; the market reaction will depend on what investors already expect.")
