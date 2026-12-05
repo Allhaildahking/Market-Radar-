@@ -106,7 +106,14 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
                 "Existing listing captured during initial official-source bootstrap."
             ):
                 item["summary"] = ""
-        for item in items:
+            if str(item.get("source") or "").casefold() == "u.s. cftc":
+                item["category"] = "Business"
+            # Re-score persisted regulator stories as well as newly ingested ones,
+            # so old routine court notices cannot keep their inflated legacy score.
+            current_classification = classify(str(item.get("title") or ""), str(item.get("summary") or ""))
+            if current_classification.reason == "routine regulatory notice":
+                item["level"] = "LOW"
+                item["score"] = 1
             item["is_historical"] = bool(item.get("historical_seed") or item.get("stale_archive"))
         capped = items[:min(200, max(1, limit))]
         return web.json_response({"items": capped, "count": len(capped),
