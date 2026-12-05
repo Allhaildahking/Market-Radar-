@@ -45,3 +45,9 @@ def test_calendar_month_may_is_not_treated_as_conditional_language():
 def test_bank_of_england_acronym_does_not_match_boeing():
     analysis = analyze_story({"title": "Boeing says interest rates affect aircraft demand", "summary": "", "source": "Publisher"})
     assert analysis["currency_pairs"] == []
+
+def test_goldman_name_does_not_create_gold_commodity_exposure():
+    analysis = analyze_story({"title": "Goldman Sachs raises earnings guidance", "summary": "", "source": "Publisher", "assets": ["EQUITIES"], "score": 68})
+    relevance = {row["market"]: row["status"] for row in analysis["market_relevance"]}
+    assert relevance["Commodities"] == "NO CLEAR LINK"
+    assert relevance["Equities"] == "EXPOSED"
