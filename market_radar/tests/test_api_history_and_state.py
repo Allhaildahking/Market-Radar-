@@ -57,3 +57,17 @@ def test_market_state_returns_recent_liquidations_summary_and_tickers():
         assert data["tickers"]["BTCUSDT"]["price"] == 99000
 
     asyncio.run(scenario())
+
+
+def test_news_places_undated_bootstrap_below_dated_stories_and_hides_internal_summary():
+    items = [
+        {"id": "undated", "historical_seed": True,
+         "detected": "2026-12-05T15:00:00+00:00",
+         "summary": "Existing listing captured during initial official-source bootstrap."},
+        {"id": "dated", "published": "2026-12-05T11:23:00+00:00",
+         "detected": "2026-12-05T11:23:01+00:00", "summary": "Fresh publisher report."},
+    ]
+    app = build_app(EventHub(), FakeStore(items), object(), object())
+    data = asyncio.run(_request(app, "/api/news?limit=20"))
+    assert [item["id"] for item in data["items"]] == ["dated", "undated"]
+    assert data["items"][1]["summary"] == ""
