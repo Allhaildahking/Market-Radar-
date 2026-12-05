@@ -86,12 +86,24 @@ def analyze_story(item):
                           "reason": "The named currency is exposed to this policy or macro development. The net pair move also depends on the other currency, expectations already priced in and risk sentiment."}
                          for pair, relation in candidates]
                 topics = list(dict.fromkeys(topics + ["Foreign exchange"]))
+                exposure = [
+                    {"market": "Foreign exchange", "relationship": "Direct", "direction": "Unresolved",
+                     "reason": "The named currency is exposed to this policy or macro development."},
+                    {"market": "Government bond yields", "relationship": "Direct", "direction": "Unresolved",
+                     "reason": "Rate expectations can reprice government bond yields and prices."},
+                    {"market": "Equities", "relationship": "Indirect", "direction": "Unresolved",
+                     "reason": "Financing costs and discount-rate expectations can affect equity valuations."},
+                ]
+                why = ("This development could reprice rate expectations and the named currency. "
+                       "The listed FX pairs are exposed through that currency leg, but direction depends on how the news compares with consensus and what markets have already priced in.")
+                watch = ("Watch the next official policy communication and relevant inflation, employment or growth data; "
+                         "then compare local yields and the listed FX pairs against pre-release expectations.")
                 break
 
     market_scores = {
         "FX": int(item.get("score") or 0) if pairs else 0,
         "Bonds": int(item.get("score") or 0) if any("bond" in row["market"].lower() for row in exposure) else 0,
-        "Equities": int(item.get("score") or 0) if any("equity" in row["market"].lower() for row in exposure) or "EQUITIES" in (item.get("assets") or []) else 0,
+        "Equities": int(item.get("score") or 0) if any(("equity" in row["market"].lower() or "stock" in row["market"].lower()) for row in exposure) or "EQUITIES" in (item.get("assets") or []) else 0,
         "Commodities": int(item.get("score") or 0) if any(x in lower for x in ("gold", "bullion", "oil", "crude", "brent", "natural gas")) else 0,
         "Crypto": int(item.get("score") or 0) if any(x in lower for x in ("bitcoin", "crypto", "ethereum", "token")) else 0,
         "Technology": int(item.get("score") or 0) if any(x in lower for x in ("semiconductor", "artificial intelligence", "technology", "chip")) else 0,
