@@ -307,3 +307,28 @@ def test_statcan_rejects_boilerplate_paragraphs_and_cloudflare_email_tokens():
     events = parse_statcan_schedule(html, now=now)
     titles = [event["title"] for event in events]
     assert titles == ["Labour Force Survey, November 2026", "Production of principal field crops, November 2026"]
+
+
+def test_statcan_parser_reads_ordered_release_lists_but_not_page_boilerplate():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from market_radar.calendar import parse_statcan_schedule
+
+    html = """<html><body>
+    <h2>Upcoming releases</h2>
+    <p>This list is compiled for planning purposes only. For more information contact Media Relations at [email protected].</p>
+    <h3>December 7</h3><hr>
+    <ol>
+      <li><p>Retail Commodity Survey, September 2026</p><p>(Nathan Otterman, 343-224-8390)</p></li>
+      <li><p>Accommodation services, 2025</p><p>(Larry Arbenser, 613-218-0504)</p></li>
+      <li><p>Farm Product Price Index, September 2026</p><p>(Guiying Zhao, 613-851-5724)</p></li>
+    </ol>
+    <p>Produced by Statistics Canada, December 4, 2026.</p>
+    </body></html>"""
+    now = datetime(2026, 12, 5, 9, 0, tzinfo=ZoneInfo("America/New_York"))
+    events = parse_statcan_schedule(html, now=now)
+    assert [event["title"] for event in events] == [
+        "Retail Commodity Survey, September 2026",
+        "Accommodation services, 2025",
+        "Farm Product Price Index, September 2026",
+    ]
