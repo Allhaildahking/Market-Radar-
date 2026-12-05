@@ -51,7 +51,7 @@ export function useMarketRadar({
   const goldQuoteTimer=window.setInterval(()=>{void loadGoldQuote();},30000);
   const base=process.env.NEXT_PUBLIC_MARKET_RADAR_API_URL;
   if(!base){setConnection("DEMO MODE");return ()=>{alive=false;window.clearInterval(goldQuoteTimer);};}
-  const mapScore=(x:any)=>{const levelScore=(({CRITICAL:95,HIGH:80,MEDIUM:55,LOW:30} as Record<string,number>)[String(x.level)]??Math.min(100,Math.max(0,Number(x.score||50)*25)));return levelScore;};
+  const mapScore=(x:any)=>{if(x.scoring_model==="weighted_v2"&&Number.isFinite(Number(x.score)))return Math.max(0,Math.min(100,Number(x.score)));return ({CRITICAL:95,HIGH:80,MEDIUM:55,LOW:30} as Record<string,number>)[String(x.level)]??50;};
   const isValidCalendarEvent=(event:any)=>{
    const title=String(event?.title||"").trim();
    if(!title||!event?.starts_at||title.length>220||title.includes("@"))return false;
