@@ -99,12 +99,14 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
         client = TestClient(TestServer(app))
         await client.start_server()
         try:
-            response = await client.get("/api/news?limit=500")
+            response = await client.get("/api/news")
             self.assertEqual(response.status, 200)
             payload = await response.json()
             self.assertEqual(payload["count"], 200)
             self.assertEqual(payload["available"], 205)
             self.assertTrue(any(item["is_historical"] for item in payload["items"]))
+            capped = await client.get("/api/news?limit=500")
+            self.assertEqual((await capped.json())["count"], 200)
         finally:
             await client.close()
 
