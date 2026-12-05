@@ -149,7 +149,7 @@ def analyze_story(item):
         "Crypto": any(_has_phrase(lower, x) for x in ("bitcoin", "crypto", "ethereum", "token")),
         "Technology": any(_has_phrase(lower, x) for x in ("semiconductor", "artificial intelligence", "technology", "chip", "chips")),
     }
-    market_relevance = [{"market": name, "status": "EXPOSED" if exposed else "NO CLEAR LINK"}
+    market_relevance = [{"market": name, "status": ("POTENTIAL EXPOSURE" if hormuz_event and military_aircraft_event else "EXPOSED") if exposed and name == "Commodities" else "EXPOSED" if exposed else "NO CLEAR LINK"}
                         for name, exposed in asset_terms.items()]
     source_role = "Official source" if original else "Publisher report"
     source_status = ("Official-source publication" if original else
