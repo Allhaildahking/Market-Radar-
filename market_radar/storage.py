@@ -1,6 +1,9 @@
 """SQLite persistence for news items and conditional source-fetch state."""
+import asyncio
 import json
+import inspect
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import RLock
@@ -16,6 +19,7 @@ class Store:
         self.db = sqlite3.connect(str(database), check_same_thread=False, timeout=15)
         self.db.execute("PRAGMA busy_timeout = 15000")
         self.db.execute("PRAGMA journal_mode = WAL")
+        self.db.execute("PRAGMA synchronous = NORMAL")
         self.db.execute(
             """CREATE TABLE IF NOT EXISTS seen (
                 item_id TEXT PRIMARY KEY,
@@ -44,6 +48,11 @@ class Store:
         self.db.execute(
             "CREATE INDEX IF NOT EXISTS idx_seen_detected ON seen(detected DESC)"
         )
+        if "dedupe_key" not in columns:
+            self.db.execute("ALTER TABLE seen ADD COLUMN dedupe_key TEXT")
+        self.db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_seen_dedupe_key ON seen(dedupe_key) WHERE dedupe_key IS NOT NULL AND dedupe_key != ''"
+        )
         self.db.execute(
             "CREATE INDEX IF NOT EXISTS idx_seen_source_detected ON seen(source, detected DESC)"
         )
@@ -67,18 +76,86 @@ class Store:
             ).fetchone() is not None
 
     def save_item(self, item):
+        """Insert once by canonical event key; return True only for a new event."""
+        from .events import build_dedupe_key, as_utc
+        detected = as_utc(item.get("detected")) or datetime.now(timezone.utc)
+        dedupe_key = item.get("dedupe_key") or build_dedupe_key(
+            item.get("title", ""), item.get("source_url") or item.get("link"), detected
+        )
+        item = dict(item)
+        item["dedupe_key"] = dedupe_key
+        item.setdefault("detected", detected.isoformat())
+        item.setdefault("id", dedupe_key)
         payload = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         with self._lock:
-            self.db.execute(
+            cursor = self.db.execute(
                 """INSERT OR IGNORE INTO seen
-                   (item_id, source, title, link, published, detected, alert_level, payload)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (item_id, source, title, link, published, detected, alert_level, payload, dedupe_key)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
-                    item["id"], item["source"], item["title"], item["link"],
-                    item.get("published"), item["detected"], item["level"], payload,
+                    item["id"], item["source"], item["title"], item.get("link") or "",
+                    item.get("published"), item["detected"], item.get("level", "LOW"),
+                    payload, dedupe_key,
                 ),
             )
             self.db.commit()
+            return cursor.rowcount == 1
+
+    async def start_writer(self, max_queue_size=5000):
+        """Start the process-wide single-writer queue for all SQLite mutations."""
+        if getattr(self, "_write_task", None) and not self._write_task.done():
+            return
+        self._write_queue = asyncio.Queue(maxsize=max(1, int(max_queue_size)))
+        self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-sqlite")
+        self._write_task = asyncio.create_task(self._drain_writes(), name="sqlite-single-writer")
+
+    async def write(self, operation, *args, **kwargs):
+        """Queue a supported database mutation and await its committed result."""
+        allowed = {"save_item", "update_item", "update_source", "save_calendar_event", "delete_calendar_event"}
+        if operation not in allowed:
+            raise ValueError(f"Unsupported queued SQLite operation: {operation}")
+        queue = getattr(self, "_write_queue", None)
+        task = getattr(self, "_write_task", None)
+        if queue is None or task is None or task.done():
+            executor = getattr(self, "_writer_executor", None)
+            if executor is None:
+                self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-sqlite")
+                executor = self._writer_executor
+            loop = asyncio.get_running_loop()
+            return await loop.run_in_executor(executor, lambda: getattr(self, operation)(*args, **kwargs))
+        future = asyncio.get_running_loop().create_future()
+        await queue.put((operation, args, kwargs, future))
+        return await future
+
+    async def _drain_writes(self):
+        loop = asyncio.get_running_loop()
+        while True:
+            command = await self._write_queue.get()
+            if command is None:
+                self._write_queue.task_done()
+                break
+            operation, args, kwargs, future = command
+            try:
+                result = await loop.run_in_executor(
+                    self._writer_executor, lambda: getattr(self, operation)(*args, **kwargs)
+                )
+                if not future.cancelled():
+                    future.set_result(result)
+            except Exception as exc:
+                if not future.cancelled():
+                    future.set_exception(exc)
+            finally:
+                self._write_queue.task_done()
+
+    async def stop_writer(self):
+        task = getattr(self, "_write_task", None)
+        queue = getattr(self, "_write_queue", None)
+        if task and not task.done() and queue is not None:
+            await queue.join()
+            await queue.put(None)
+            await task
+        self._write_task = None
+        self._write_queue = None
 
     def update_item(self, item):
         payload = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
@@ -207,3 +284,18 @@ class Store:
     def close(self):
         with self._lock:
             self.db.close()
+        executor = getattr(self, "_writer_executor", None)
+        if executor is not None:
+            executor.shutdown(wait=True)
+            self._writer_executor = None
+
+
+async def write_store(store, operation, *args, **kwargs):
+    """Use the production writer queue, while remaining compatible with simple test stores."""
+    writer = getattr(store, "write", None)
+    if callable(writer):
+        return await writer(operation, *args, **kwargs)
+    result = getattr(store, operation)(*args, **kwargs)
+    if inspect.isawaitable(result):
+        return await result
+    return result

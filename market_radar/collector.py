@@ -18,6 +18,8 @@ from .cross_source import publish_source_event
 from .latency import metrics
 from .telegram import format_alert
 from .release_data import parse_bls_release_metrics, parse_employment_situation
+from .events import market_event, market_event_from_item
+from .storage import write_store
 
 log = logging.getLogger("market_radar")
 
@@ -73,26 +75,23 @@ def retry_after_seconds(value, fallback=300, minimum=30, maximum=21600):
         delay = fallback
     return max(minimum, min(maximum, int(delay)))
 
-def normalize(source: str, entry: dict) -> dict | None:
+def normalize(source: str, entry: dict, transport="rss") -> dict | None:
     title = clean_text(entry.get("title", ""), 350)
-    link = (entry.get("link") or "").strip()
-    if not title or not link:
+    link = (entry.get("link") or entry.get("url") or "").strip()
+    if not title:
         return None
-    summary = clean_text(entry.get("summary", ""), 500)
+    summary = clean_text(entry.get("summary", "") or entry.get("description", ""), 500)
     published_dt = iso_from_entry(entry)
-    published = published_dt.isoformat() if published_dt else None
-    identity = entry.get("id") or entry.get("guid") or link
-    item_id = hashlib.sha256(f"{source}|{identity}".encode()).hexdigest()
-    result = classify(title, summary)
     now = datetime.now(timezone.utc)
     delay = max(0, (now - published_dt).total_seconds()) if published_dt else None
-    return {
-        "id": item_id, "source": source, "title": title, "summary": summary,
-        "link": link, "published": published, "detected": now.isoformat(),
-        "delay": f"{delay:.1f}s" if delay is not None else None,
-        "level": result.level, "score": result.score, "assets": result.assets,
-        "reason": result.reason,
-    }
+    result = classify(title, summary)
+    event = market_event(
+        source=source, transport=transport, title=title, url=link or None,
+        published_at=published_dt, detected_at=now,
+        payload={"summary": summary, "delay": f"{delay:.1f}s" if delay is not None else None,
+                 "level": result.level, "score": result.score, "assets": result.assets, "reason": result.reason},
+    )
+    return event.to_item()
 
 
 def display_category(feed: dict, assets: list[str] | None = None) -> str:
@@ -152,14 +151,24 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
 
 class Collector:
     def __init__(self, session, store, telegram, feeds, interval, timeout,
-                 min_level="MEDIUM", bootstrap_silent=True, hub=None):
+                 min_level="MEDIUM", bootstrap_silent=True, hub=None, event_queue=None):
         self.session, self.store, self.telegram = session, store, telegram
         self.feeds, self.interval = feeds, interval
         self.timeout = aiohttp.ClientTimeout(total=timeout)
         self.min_level = LEVELS.get(min_level, 2)
         self.bootstrap_silent, self.hub = bootstrap_silent, hub
+        self.event_queue = event_queue
         self.bootstrapped, self.source_health = set(), {}
         self.retry_until, self.retry_delay = {}, {}
+
+    async def _publish_or_enqueue(self, item):
+        if self.event_queue is not None:
+            await self.event_queue.put(market_event_from_item(item, transport="rss"))
+            return None
+        if self.hub:
+            return await publish_source_event(item, self.store, self.hub)
+        await write_store(self.store, "save_item", item)
+        return item
 
     async def poll_one(self, feed):
         name, url = feed["name"], feed["url"]
@@ -216,11 +225,8 @@ class Collector:
                         event = source_event(item, "official_economic_release")
                         event["source_fallback"] = item.get("source_fallback", transport)
                         event["verification_status"] = "OFFICIAL_BLS_PRIMARY_SOURCE"
-                        if self.hub:
-                            await publish_source_event(event, self.store, self.hub)
-                        else:
-                            self.store.save_item(event)
-                        if published_is_fresh(item.get("published")) and LEVELS[event["level"]] >= self.min_level:
+                        published_event = await self._publish_or_enqueue(event)
+                        if published_event and published_is_fresh(item.get("published")) and LEVELS[event["level"]] >= self.min_level:
                             await self.telegram.send(format_alert(event))
                     self.source_health[name] = {
                         "status": "ok", "transport": transport, "rss_http_status": 403,
@@ -229,12 +235,12 @@ class Collector:
                         "release_published_at": item.get("published"),
                         "release_metrics_available": bool(item.get("release_metrics")),
                     }
-                    self.store.update_source(name, success=True)
+                    await write_store(self.store, "update_source", name, success=True)
                     return
                 if response.status == 304:
                     self.retry_until.pop(name, None)
                     self.retry_delay.pop(name, None)
-                    self.store.update_source(name, success=True)
+                    await write_store(self.store, "update_source", name, success=True)
                     self.source_health[name] = {"status": "ok", "last_success": datetime.now(timezone.utc).isoformat(),
                                                 "last_ms": round((time.perf_counter()-started)*1000, 2), "not_modified": True}
                     return
@@ -248,15 +254,15 @@ class Collector:
                     self.source_health[name] = {"status": "rate_limited" if response.status == 429 else "degraded",
                                                 "http_status": response.status, "cooldown_seconds": delay,
                                                 "last_error": f"HTTP {response.status}; retrying after cooldown"}
-                    self.store.update_source(name, error=f"HTTP {response.status}; retry in {delay}s")
+                    await write_store(self.store, "update_source", name, error=f"HTTP {response.status}; retry in {delay}s")
                     return
                 response.raise_for_status()
                 body = await response.read()
                 parsed = feedparser.parse(body)
                 if parsed.bozo and not parsed.entries:
                     raise ValueError("Feed returned invalid XML with no usable entries")
-                self.store.update_source(name, etag=response.headers.get("ETag"),
-                                         modified=response.headers.get("Last-Modified"), success=True)
+                await write_store(self.store, "update_source", name, etag=response.headers.get("ETag"),
+                                              modified=response.headers.get("Last-Modified"), success=True)
             entries = parsed.entries
             self.retry_until.pop(name, None)
             self.retry_delay.pop(name, None)
@@ -277,14 +283,11 @@ class Collector:
                         item["bootstrap_snapshot"] = True
                         event = source_event(item, feed.get("category", "publisher"))
                         event["bootstrap_snapshot"] = True
-                        if self.hub:
-                            await publish_source_event(event, self.store, self.hub)
-                        else:
-                            self.store.save_item(event)
+                        await self._publish_or_enqueue(event)
                         visible += 1
                     else:
                         item["historical_seed"] = True
-                        self.store.save_item(item)
+                        await write_store(self.store, "save_item", item)
                         archived += 1
                 self.bootstrapped.add(name)
                 log.info("Loaded %s recent headlines and archived %s older items from %s (no startup alerts)",
@@ -300,16 +303,13 @@ class Collector:
                     # Undated or older-than-24h RSS entries belong in the archive, not live alerts.
                     if not published_is_fresh(item.get("published")):
                         item["historical_seed"] = True
-                        self.store.save_item(item)
+                        await write_store(self.store, "save_item", item)
                         continue
                     item["category"] = display_category(feed, item["assets"])
                     item["feed_category"] = feed.get("category", "publisher")
                     event = source_event(item, feed.get("category", "publisher"))
-                    if self.hub:
-                        await publish_source_event(event, self.store, self.hub)
-                    else:
-                        self.store.save_item(event)
-                    if LEVELS[event["level"]] >= self.min_level:
+                    published_event = await self._publish_or_enqueue(event)
+                    if published_event and LEVELS[event["level"]] >= self.min_level:
                         await self.telegram.send(format_alert(event))
             elapsed = (time.perf_counter() - started) * 1000
             metrics.record("rss_fetch_parse_publish", elapsed)
@@ -322,7 +322,7 @@ class Collector:
             delay = min(900, max(30, self.retry_delay.get(name, 15) * 2))
             self.retry_delay[name] = delay
             self.retry_until[name] = time.monotonic() + delay
-            self.store.update_source(name, error=error_text[:250])
+            await write_store(self.store, "update_source", name, error=error_text[:250])
             self.source_health[name] = {"status": "error", "last_error": error_text[:180],
                                         "cooldown_seconds": delay,
                                         "last_success": self.source_health.get(name, {}).get("last_success")}

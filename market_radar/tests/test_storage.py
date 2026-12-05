@@ -34,3 +34,35 @@ def test_calendar_events_persist_separately_and_survive_store_reopen(tmp_path):
     reopened.delete_calendar_event("calendar-1")
     assert reopened.latest_calendar_events() == []
     reopened.close()
+
+
+def test_single_writer_queue_deduplicates_rss_and_websocket_concurrently(tmp_path):
+    import asyncio
+    from datetime import datetime, timezone
+    from market_radar.events import market_event
+
+    async def scenario():
+        store = Store(str(tmp_path / "single-writer.sqlite3"))
+        await store.start_writer()
+        detected = datetime.now(timezone.utc)
+        ws = market_event("wire", "ws", "Fed announces emergency rate decision",
+                          "https://example.com/fed?utm_source=ws", detected_at=detected).to_item()
+        rss = market_event("publisher", "rss", "Fed announces emergency rate decision",
+                           "http://example.com/fed/", detected_at=detected).to_item()
+        results = await asyncio.gather(
+            store.write("save_item", ws),
+            store.write("save_item", rss),
+        )
+        assert sorted(results) == [False, True]
+        assert len(store.latest_items(10)) == 1
+        await store.stop_writer()
+        store.close()
+
+    asyncio.run(scenario())
+
+
+def test_sqlite_writer_uses_wal_and_normal_synchronous_mode(tmp_path):
+    store = Store(str(tmp_path / "wal.sqlite3"))
+    assert store.db.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+    assert store.db.execute("PRAGMA synchronous").fetchone()[0] == 1
+    store.close()
