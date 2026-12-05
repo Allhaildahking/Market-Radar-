@@ -31,6 +31,7 @@ export type Story = {
   analysis_is_conditional?: boolean;
   editorial_topics?: string[];
   market_exposure?: { market: string; relationship: string; direction: string; reason: string }[];
+  market_scores?: Record<string, number>;
   currency_pairs?: { pair: string; relationship: string; direction: string; confidence: string; reason: string }[];
   release_metrics?: {
     indicator?: string;
