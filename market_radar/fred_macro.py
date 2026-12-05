@@ -14,7 +14,6 @@ from datetime import datetime, timezone
 import aiohttp
 import feedparser
 
-from .cross_source import publish_source_event
 
 
 MIRROR_URLS = (
@@ -79,7 +78,7 @@ def build_nfp_snapshot_from_feed(xml_body, detected_at=None, max_age_days=75, ma
     summary = (
         f"Federal Reserve Economic Data for {reference_month}: payroll employment changed by "
         f"{signed_jobs} jobs and unemployment was {unemployment_rate:.1f}%. "
-        "This monthly data snapshot is not the BLS Employment Situation report. Figures may be revised; "
+        "These are reference series values, not a standalone news release or the BLS Employment Situation report. Figures may be revised; "
         "no market consensus estimate is provided."
     )
     detected = now.astimezone(timezone.utc).isoformat()
@@ -92,10 +91,10 @@ def build_nfp_snapshot_from_feed(xml_body, detected_at=None, max_age_days=75, ma
         "summary": summary,
         "link": PAYEMS_URL,
         "source_url": PAYEMS_URL,
-        "published": detected,
+        "published": None,
         "source_published_at": None,
         "detected": detected,
-        "timestamp_type": "server_detection_time",
+        "timestamp_type": "detection_only",
         "mirror_observed_at": built_at.isoformat(),
         "category": "Macro",
         "feed_category": "economic_data",
@@ -159,13 +158,10 @@ async def run_fred_macro_fallback(session, store, hub, collector):
                 if item is None:
                     raise ValueError("FRED mirror has no recent paired PAYEMS/UNRATE observations")
                 item["source_url"] = item["link"]
-                if not store.has_seen(item["id"]):
-                    await publish_source_event(item, store, hub)
-                else:
-                    # A prior attempt may have persisted the news event before a
-                    # concurrent calendar refresh interrupted its metric attachment.
-                    from .calendar import attach_release_metrics_to_calendar
-                    await attach_release_metrics_to_calendar(hub, item, store)
+                # Secondary series belong in the matching calendar event as reference
+                # data. They are not publisher headlines and must never enter Market News.
+                from .calendar import attach_release_metrics_to_calendar
+                await attach_release_metrics_to_calendar(hub, item, store)
                 collector._set_source_health(
                     "FRED Macro Mirror", "ok",
                     last_success=datetime.now(timezone.utc).isoformat(),
