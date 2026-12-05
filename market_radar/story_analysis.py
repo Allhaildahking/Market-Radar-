@@ -103,14 +103,15 @@ def analyze_story(item):
     market_scores = {
         "FX": int(item.get("score") or 0) if pairs else 0,
         "Bonds": int(item.get("score") or 0) if any("bond" in row["market"].lower() for row in exposure) else 0,
-        "Equities": int(item.get("score") or 0) if any(("equity" in row["market"].lower() or "stock" in row["market"].lower()) for row in exposure) or "EQUITIES" in (item.get("assets") or []) else 0,
+        "Equities": int(item.get("score") or 0) if any(("equity" in row["market"].lower() or "equities" in row["market"].lower() or "stock" in row["market"].lower()) for row in exposure) or "EQUITIES" in (item.get("assets") or []) else 0,
         "Commodities": int(item.get("score") or 0) if any(x in lower for x in ("gold", "bullion", "oil", "crude", "brent", "natural gas")) else 0,
         "Crypto": int(item.get("score") or 0) if any(x in lower for x in ("bitcoin", "crypto", "ethereum", "token")) else 0,
         "Technology": int(item.get("score") or 0) if any(x in lower for x in ("semiconductor", "artificial intelligence", "technology", "chip")) else 0,
     }
     source_role = "Official source" if original else "Publisher report"
     source_status = ("Official-source publication" if original else
-                     "Publisher identified; independent corroboration not established")
+                     "Publisher identified; official origin and independent corroboration not established" if item.get("source") else
+                     "Publisher not identified; origin and independent corroboration unknown")
     return {
         "analysis_version": "editorial_v1",
         "source_role": source_role,
