@@ -51,3 +51,7 @@ def test_goldman_name_does_not_create_gold_commodity_exposure():
     relevance = {row["market"]: row["status"] for row in analysis["market_relevance"]}
     assert relevance["Commodities"] == "NO CLEAR LINK"
     assert relevance["Equities"] == "EXPOSED"
+
+def test_known_official_publishers_are_recognized_for_older_stories():
+    analysis = analyze_story({"title": "Policy statement", "summary": "", "source": "Federal Reserve"})
+    assert analysis["source_role"] == "Official source"
