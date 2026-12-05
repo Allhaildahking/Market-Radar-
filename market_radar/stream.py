@@ -30,7 +30,9 @@ class EventHub:
 
     def replay_plan(self,last_id,limit=100):
         high=self.sequence; oldest=self.recent[0]["id"] if self.recent else high+1
-        rows=[p for p in self.recent if p["id"]>last_id and p["id"]<=high]; gap=None
+        rows=[p for p in self.recent if p["id"]>last_id and p["id"]<=high and not (
+            p.get("event") in {"news", "story_update"} and isinstance(p.get("data"), dict) and
+            p["data"].get("event_type") == "macro_release_snapshot")]; gap=None
         if last_id>0 and last_id<oldest-1:
             gap={"reason":"replay_buffer_expired","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
         elif last_id == 0 and high > limit:
@@ -38,6 +40,8 @@ class EventHub:
             rows=rows[-limit:]
         elif len(rows)>limit:
             gap={"reason":"replay_limit_exceeded","requested_after":last_id,"oldest_available":oldest,"latest_available":high}; rows=rows[-limit:]
+        rows=[packet for packet in rows if not (packet.get("event") in {"news", "story_update"} and
+              isinstance(packet.get("data"), dict) and packet["data"].get("event_type") == "macro_release_snapshot")]
         return high,rows,gap
 
     async def _replay(self,last_id,limit=500):
