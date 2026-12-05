@@ -111,6 +111,29 @@ def _score_event(text: str, assets: list[str], matched_event: bool, routine: boo
     parts = {"event": event, "severity": severity, "asset_relevance": asset_relevance, "scope": scope, "specificity": specificity}
     return max(0, min(100, sum(parts.values()))), parts
 
+def apply_event_evolution_score(item: dict) -> dict:
+    """Re-score a story when linked reporting materially changes its status."""
+    title = str(item.get("title") or "")
+    summary = str(item.get("summary") or "")
+    result = classify(title, summary)
+    related = item.get("related_coverage") or []
+    correction = any(
+        re.search(r"\b(withdraws?|retracts?|corrects?|correction|walks back|friendly fire|denies?|disputes?)\b",
+                  str(row.get("title") or ""), re.I)
+        for row in related if isinstance(row, dict)
+    )
+    adjustment = 15 if correction else 0
+    score = max(0, result.score - adjustment)
+    level = next((name for threshold, name in LEVEL_THRESHOLDS if score >= threshold), "LOW")
+    breakdown = dict(result.importance_breakdown)
+    breakdown["event_evolution_adjustment"] = -adjustment
+    return {
+        "score": score, "level": level, "assets": result.assets,
+        "reason": result.reason, "bias": result.bias,
+        "importance_breakdown": breakdown, "scoring_model": "weighted_v2",
+    }
+
+
 def classify(title: str, summary: str = "") -> Classification:
     text = f"{title or ''} {summary or ''}".strip()
     lower = text.lower()
