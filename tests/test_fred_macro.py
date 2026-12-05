@@ -29,8 +29,9 @@ def test_fred_mirror_pairs_payrolls_and_unemployment_without_inventing_release_t
     assert item["source_fallback"] == "unlimitedpipe_fred_rss_mirror"
     assert item["verification_status"] == "SECONDARY_FRED_SERIES_BLS_DERIVED_VIA_PUBLIC_MIRROR"
     assert item["source_published_at"] is None
-    assert item["timestamp_type"] == "server_detection_time"
-    assert item["published"] == now.isoformat()
+    assert item["timestamp_type"] == "detection_only"
+    assert item["published"] is None
+    assert item["detected"] == now.isoformat()
 
 
 def test_fred_mirror_requires_a_paired_month():
