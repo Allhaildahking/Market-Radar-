@@ -38,6 +38,7 @@ def test_calendar_events_persist_separately_and_survive_store_reopen(tmp_path):
 
 def test_single_writer_queue_deduplicates_rss_and_websocket_concurrently(tmp_path):
     import asyncio
+    from datetime import datetime, timezone
     from market_radar.events import market_event
 
     async def scenario():
