@@ -78,3 +78,13 @@ def test_initial_connection_signals_snapshot_recovery_when_replay_is_truncated()
     _, replay, gap = hub.replay_plan(0, limit=100)
     assert len(replay) == 100
     assert gap["reason"] == "initial_replay_truncated"
+
+
+def test_internal_macro_release_snapshots_are_excluded_from_reader_replay():
+    hub = EventHub(replay_size=10)
+    async def seed():
+        await hub.publish("news", {"title": "Real publisher headline", "event_type": "news"})
+        await hub.publish("news", {"title": "FRED monthly snapshot", "event_type": "macro_release_snapshot"})
+    asyncio.run(seed())
+    _, replay, _ = hub.replay_plan(0)
+    assert [packet["data"]["title"] for packet in replay] == ["Real publisher headline"]
