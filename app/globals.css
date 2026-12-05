@@ -389,3 +389,5 @@ html,body{background:var(--bg);color:var(--text)}
 
 /* Shared timezone controls */
 .calendar-zone-control,.section-timezone-control{display:flex;align-items:center;gap:8px;color:#8fa1b6;font:8px "DM Mono",monospace;letter-spacing:.08em}.calendar-zone-control select,.section-timezone-control select{max-width:145px;padding:7px 9px;border:1px solid #34483a;border-radius:6px;background:#111d16;color:#dce8df;font:10px "DM Mono",monospace}.section-heading-tools{display:flex;align-items:center;gap:12px}.section-timezone-control{flex-direction:column;align-items:flex-start}.section-timezone-control select{max-width:170px}.light .calendar-zone-control,.section-app.light .section-timezone-control{color:#687b91}.light .calendar-zone-control select,.section-app.light .section-timezone-control select{background:#fff;color:#20364c;border-color:#dce4ed}@media(max-width:600px){.calendar-zone-control{align-items:flex-start;flex-direction:column;gap:4px}.calendar-zone-control select{max-width:130px}.section-heading-tools{width:100%;justify-content:space-between}.section-timezone-control{flex-direction:row;align-items:center}}
+
+.price-stale{color:var(--amber)!important}
