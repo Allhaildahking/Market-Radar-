@@ -69,8 +69,9 @@ def test_adapter_reconnects_after_socket_failure_and_keeps_rss_independent(monke
     def fake_connect(*_args, **_kwargs):
         return Context()
 
+    real_sleep = asyncio.sleep
     async def fast_sleep(_delay):
-        await asyncio.sleep(0)
+        await real_sleep(0)
 
     monkeypatch.setattr("market_radar.websocket.websockets.connect", fake_connect)
     monkeypatch.setattr("market_radar.websocket.asyncio.sleep", fast_sleep)
