@@ -19,6 +19,7 @@ from .latency import metrics
 from .telegram import format_alert
 from .release_data import parse_bls_release_metrics, parse_employment_situation
 from .events import market_event, market_event_from_item
+from .storage import write_store
 
 log = logging.getLogger("market_radar")
 
@@ -166,7 +167,7 @@ class Collector:
             return None
         if self.hub:
             return await publish_source_event(item, self.store, self.hub)
-        await self.store.write("save_item", item)
+        await write_store(self.store, "save_item", item)
         return item
 
     async def poll_one(self, feed):
@@ -234,12 +235,12 @@ class Collector:
                         "release_published_at": item.get("published"),
                         "release_metrics_available": bool(item.get("release_metrics")),
                     }
-                    await self.store.write("update_source", name, success=True)
+                    await write_store(self.store, "update_source", name, success=True)
                     return
                 if response.status == 304:
                     self.retry_until.pop(name, None)
                     self.retry_delay.pop(name, None)
-                    await self.store.write("update_source", name, success=True)
+                    await write_store(self.store, "update_source", name, success=True)
                     self.source_health[name] = {"status": "ok", "last_success": datetime.now(timezone.utc).isoformat(),
                                                 "last_ms": round((time.perf_counter()-started)*1000, 2), "not_modified": True}
                     return
@@ -253,14 +254,14 @@ class Collector:
                     self.source_health[name] = {"status": "rate_limited" if response.status == 429 else "degraded",
                                                 "http_status": response.status, "cooldown_seconds": delay,
                                                 "last_error": f"HTTP {response.status}; retrying after cooldown"}
-                    await self.store.write("update_source", name, error=f"HTTP {response.status}; retry in {delay}s")
+                    await write_store(self.store, "update_source", name, error=f"HTTP {response.status}; retry in {delay}s")
                     return
                 response.raise_for_status()
                 body = await response.read()
                 parsed = feedparser.parse(body)
                 if parsed.bozo and not parsed.entries:
                     raise ValueError("Feed returned invalid XML with no usable entries")
-                await self.store.write("update_source", name, etag=response.headers.get("ETag"),
+                await write_store(self.store, "update_source", name, etag=response.headers.get("ETag"),
                                               modified=response.headers.get("Last-Modified"), success=True)
             entries = parsed.entries
             self.retry_until.pop(name, None)
@@ -286,7 +287,7 @@ class Collector:
                         visible += 1
                     else:
                         item["historical_seed"] = True
-                        await self.store.write("save_item", item)
+                        await write_store(self.store, "save_item", item)
                         archived += 1
                 self.bootstrapped.add(name)
                 log.info("Loaded %s recent headlines and archived %s older items from %s (no startup alerts)",
@@ -302,7 +303,7 @@ class Collector:
                     # Undated or older-than-24h RSS entries belong in the archive, not live alerts.
                     if not published_is_fresh(item.get("published")):
                         item["historical_seed"] = True
-                        await self.store.write("save_item", item)
+                        await write_store(self.store, "save_item", item)
                         continue
                     item["category"] = display_category(feed, item["assets"])
                     item["feed_category"] = feed.get("category", "publisher")
@@ -321,7 +322,7 @@ class Collector:
             delay = min(900, max(30, self.retry_delay.get(name, 15) * 2))
             self.retry_delay[name] = delay
             self.retry_until[name] = time.monotonic() + delay
-            await self.store.write("update_source", name, error=error_text[:250])
+            await write_store(self.store, "update_source", name, error=error_text[:250])
             self.source_health[name] = {"status": "error", "last_error": error_text[:180],
                                         "cooldown_seconds": delay,
                                         "last_success": self.source_health.get(name, {}).get("last_success")}
