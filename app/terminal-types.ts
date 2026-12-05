@@ -5,7 +5,8 @@ export type Story = {
   isHistorical?: boolean;
   source: string;
   category: string;
-  score: number;\n  scoring_model?: string;
+  score: number;
+  scoring_model?: string;
   headline: string;
   summary: string;
   tickers: string[];
