@@ -100,14 +100,16 @@ def analyze_story(item):
                          "then compare local yields and the listed FX pairs against pre-release expectations.")
                 break
 
-    market_scores = {
-        "FX": int(item.get("score") or 0) if pairs else 0,
-        "Bonds": int(item.get("score") or 0) if any("bond" in row["market"].lower() for row in exposure) else 0,
-        "Equities": int(item.get("score") or 0) if any(("equity" in row["market"].lower() or "equities" in row["market"].lower() or "stock" in row["market"].lower()) for row in exposure) or "EQUITIES" in (item.get("assets") or []) else 0,
-        "Commodities": int(item.get("score") or 0) if any(x in lower for x in ("gold", "bullion", "oil", "crude", "brent", "natural gas")) else 0,
-        "Crypto": int(item.get("score") or 0) if any(x in lower for x in ("bitcoin", "crypto", "ethereum", "token")) else 0,
-        "Technology": int(item.get("score") or 0) if any(x in lower for x in ("semiconductor", "artificial intelligence", "technology", "chip")) else 0,
+    asset_terms = {
+        "FX": bool(pairs),
+        "Bonds": any("bond" in row["market"].lower() for row in exposure),
+        "Equities": any("equities" in row["market"].lower() or "equity" in row["market"].lower() for row in exposure) or "EQUITIES" in (item.get("assets") or []),
+        "Commodities": any(x in lower for x in ("gold", "bullion", "oil", "crude", "brent", "natural gas")),
+        "Crypto": any(x in lower for x in ("bitcoin", "crypto", "ethereum", "token")),
+        "Technology": any(x in lower for x in ("semiconductor", "artificial intelligence", "technology", "chip")),
     }
+    market_relevance = [{"market": name, "status": "EXPOSED" if exposed else "NO CLEAR LINK"}
+                        for name, exposed in asset_terms.items()]
     source_role = "Official source" if original else "Publisher report"
     source_status = ("Official-source publication" if original else
                      "Publisher identified; official origin and independent corroboration not established" if item.get("source") else
@@ -121,7 +123,7 @@ def analyze_story(item):
         "why_it_matters": why,
         "what_to_watch": watch,
         "market_exposure": exposure,
-        "market_scores": market_scores,
+        "market_relevance": market_relevance,
         "currency_pairs": pairs,
         "editorial_topics": topics,
         "analysis_is_conditional": conditional,
