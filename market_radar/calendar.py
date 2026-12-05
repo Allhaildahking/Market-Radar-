@@ -340,7 +340,7 @@ def parse_statcan_schedule(html, now=None):
         while node is not None:
             if node.name in {"h2", "h3", "h4"} and date_re.match(node.get_text(" ", strip=True)):
                 break
-            if node.name == "ul":
+            if node.name in {"ul", "ol"}:
                 for item in node.find_all("li", recursive=False):
                     title_text = item.get_text(" ", strip=True)
                     for contact in item.find_all("p"):
