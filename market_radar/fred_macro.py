@@ -14,7 +14,6 @@ from datetime import datetime, timezone
 import aiohttp
 import feedparser
 
-from .cross_source import publish_source_event
 
 
 MIRROR_URLS = (
@@ -145,7 +144,11 @@ async def _fetch_mirror(session, timeout):
 
 
 async def run_fred_macro_fallback(session, store, hub, collector):
-    """Poll the public FRED mirror every five minutes only while the primary BLS feed is unhealthy."""
+    """Use the public FRED mirror only to enrich the matching calendar release.
+
+The mirror has no reliable publication timestamp, so it must never create a
+reader-facing news headline or masquerade as a newly published report.
+"""
     interval = max(300, int(os.getenv("FRED_FALLBACK_INTERVAL_SECONDS", "300")))
     timeout = aiohttp.ClientTimeout(total=12)
     await asyncio.sleep(20)  # Let the first BLS collection pass establish source health.
@@ -159,13 +162,11 @@ async def run_fred_macro_fallback(session, store, hub, collector):
                 if item is None:
                     raise ValueError("FRED mirror has no recent paired PAYEMS/UNRATE observations")
                 item["source_url"] = item["link"]
-                if not store.has_seen(item["id"]):
-                    await publish_source_event(item, store, hub)
-                else:
-                    # A prior attempt may have persisted the news event before a
-                    # concurrent calendar refresh interrupted its metric attachment.
-                    from .calendar import attach_release_metrics_to_calendar
-                    await attach_release_metrics_to_calendar(hub, item, store)
+                # This secondary series snapshot is data enrichment, not a news
+                # article. Keep it out of the headline stream and attach its values
+                # only to the already scheduled economic-calendar release.
+                from .calendar import attach_release_metrics_to_calendar
+                await attach_release_metrics_to_calendar(hub, item, store)
                 collector._set_source_health(
                     "FRED Macro Mirror", "ok",
                     last_success=datetime.now(timezone.utc).isoformat(),
