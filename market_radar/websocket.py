@@ -10,7 +10,9 @@ from typing import Any
 import websockets
 from websockets.exceptions import WebSocketException
 
-from .classifier import classify
+from .classifier import classify, LEVELS
+from .collector import published_is_fresh
+from .telegram import format_alert
 from .events import MarketEvent, market_event
 from .intelligence import source_event
 from .cross_source import publish_source_event
@@ -113,12 +115,20 @@ async def run_ws_adapter(feed: dict[str, Any], queue: asyncio.Queue[MarketEvent]
             backoff = min(backoff * 2, 30.0)
 
 
-async def websocket_event_worker(queue: asyncio.Queue[MarketEvent], store, hub) -> None:
+async def market_event_worker(queue: asyncio.Queue[MarketEvent], store, hub, telegram=None, min_level="MEDIUM") -> None:
     while True:
         event = await queue.get()
         try:
             item = source_event(event.to_item(), event.payload.get("source_type", "websocket_publisher"))
-            await publish_source_event(item, store, hub)
+            published = await publish_source_event(item, store, hub)
+            if (published is not None and event.transport == "rss" and telegram is not None
+                    and not published.get("bootstrap_snapshot")
+                    and published_is_fresh(published.get("published"))
+                    and LEVELS.get(published.get("level", "LOW"), 0) >= LEVELS.get(min_level, 2)):
+                try:
+                    await telegram.send(format_alert(published))
+                except Exception:
+                    log.exception("Telegram delivery failed for queued RSS event %s", published.get("id"))
         except asyncio.CancelledError:
             raise
         except Exception:
