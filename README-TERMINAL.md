@@ -1,6 +1,9 @@
-# Market Radar Terminal — Foundation milestone
+# Market Radar Terminal
 
-This branch adds the first Next.js terminal interface alongside the existing Python RSS collector.
+The Next.js terminal connects to the Market Radar Python backend whenever
+`NEXT_PUBLIC_MARKET_RADAR_API_URL` is configured. Without that setting, the
+interface displays its unconfigured/demo state rather than claiming to receive
+live market data.
 
 ## Run the interface
 
@@ -9,25 +12,39 @@ This branch adds the first Next.js terminal interface alongside the existing Pyt
 - `npm run dev`
 - Open `http://localhost:3000`
 
-## Included in this milestone
+## Live backend integration
 
-- Persistent terminal shell and grouped sidebar navigation
-- Dense News Terminal stream with category filters, search, importance threshold and Latest/Top sorting
-- Story detail drawer and bookmark interaction
-- Custom-feed creation modal (local UI state; query execution is not connected yet)
-- Embedded Economic Calendar panel and mobile News/Calendar switch
-- Dark/light theme toggle
-- Responsive desktop and mobile layouts
-- Clear demo-mode and sample-data labels
+Set `NEXT_PUBLIC_MARKET_RADAR_API_URL` to the public base URL of the Market Radar
+API (for example, `https://market-radar-api-240q.onrender.com`). The frontend
+then reads:
+
+- `GET /api/news` for persisted news stories
+- `GET /api/calendar` for the independently persisted economic calendar
+- `GET /api/market-state` for current ticker and liquidation snapshots
+- `GET /api/sources` for source health
+- `GET /api/stream` for server-sent live updates and replay-gap recovery
+
+The backend persists news and calendar records in SQLite. Live prices and
+liquidation updates use a bounded in-memory SSE replay buffer; economic calendar
+events do not share that buffer and remain available after a process restart.
+
+## Terminal features
+
+- News categories, search, importance threshold and Latest/Top sorting
+- Custom feeds whose saved Boolean queries filter the live news stream
+- Story detail drawer and locally persisted bookmarks/preferences
+- Economic calendar, live releases, liquidations and tracker modules
+- Dark/light theme and timezone selection
+
+## Local development
+
+Run the Python API separately with `python -m market_radar.runner`, then set
+`NEXT_PUBLIC_MARKET_RADAR_API_URL` in the frontend environment before starting
+Next.js. If no API URL is configured, the app intentionally shows its demo or
+unconfigured state.
 
 ## Data integrity
 
-The stories and calendar rows currently shown in the interface are **illustrative sample records**. They are not live market news, actual economic releases, or trading data. The existing Python collector remains the actual RSS ingestion foundation. This interface does not claim a live WebSocket connection.
-
-## Next integration milestones
-
-1. Expose the collector's persisted stories through a read-only backend endpoint.
-2. Add server-sent events or WebSocket distribution with reconnect/backoff.
-3. Add official-source and exchange-native adapters where access is permitted.
-4. Persist custom feeds, bookmarks and preferences.
-5. Implement the calendar, releases, liquidation and tracker modules with real data sources.
+The interface labels source timing and verification status separately. A
+scheduled calendar event is not a reported result. Actual release values are
+attached only when an official release parser provides them.
