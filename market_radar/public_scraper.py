@@ -207,7 +207,7 @@ class PublicAnnouncementScraper:
             return "invalid"
         item.update({
             "source_url": announcement["link"],
-            "category": "Macro",
+            "category": "Business" if name == "U.S. CFTC" else "Macro",
             "feed_category": "regulator",
             "official_detail_fetched": True,
             "publication_time_status": "PUBLISHER_TIMESTAMP",
@@ -258,7 +258,7 @@ class PublicAnnouncementScraper:
                         "summary": "Existing listing captured during initial official-source bootstrap.",
                     })
                     if item and not self.store.has_seen(item["id"]):
-                        item.update({"historical_seed": True, "category": "Macro", "publication_time_status": "NOT_FETCHED_BOOTSTRAP"})
+                        item.update({"historical_seed": True, "category": "Business" if name == "U.S. CFTC" else "Macro", "publication_time_status": "NOT_FETCHED_BOOTSTRAP"})
                         await write_store(self.store, "save_item", item)
                         seeded += 1
                 self.bootstrapped.add(name)
