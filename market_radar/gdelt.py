@@ -92,6 +92,7 @@ class GDELTDiscovery:
         return True
 
     async def _search(self, query, targeted=False):
+        self.last_attempt = datetime.now(timezone.utc).isoformat()
         params = urlencode({"query": query, "mode": "ArtList", "format": "rss", "sort": "DateDesc", "maxrecords": 30})
         async with self.session.get(BASE + "?" + params, headers={"User-Agent": "MarketRadar/1.0"}) as response:
             if response.status == 429:
@@ -114,6 +115,15 @@ class GDELTDiscovery:
         self.backoff_seconds = 60
         if targeted:
             self.targeted_searches += 1
+
+    def _schedule_generic_backoff(self, error):
+        self.consecutive_failures += 1
+        self.last_attempt = datetime.now(timezone.utc).isoformat()
+        self.last_error = str(error)[:300]
+        delay = min(max(self.interval, self.backoff_seconds), 3600)
+        self.cooldown_until = time.monotonic() + delay
+        self.backoff_seconds = min(max(self.backoff_seconds * 2, 120), 3600)
+        return delay
 
     async def run(self):
         static_index = 0
@@ -158,12 +168,7 @@ class GDELTDiscovery:
                 self.wakeup.clear()
                 log.warning("GDELT rate limited; pausing discovery for %ss and clearing stale targeted searches", delay)
             except Exception as exc:
-                self.consecutive_failures += 1
-                self.last_attempt = datetime.now(timezone.utc).isoformat()
-                self.last_error = str(exc)[:300]
-                delay = min(max(self.interval, self.backoff_seconds), 3600)
-                self.cooldown_until = time.monotonic() + delay
-                self.backoff_seconds = min(max(self.backoff_seconds * 2, 120), 3600)
+                delay = self._schedule_generic_backoff(exc)
                 log.warning("GDELT discovery failed: %s; retrying in %ss", exc, delay)
 
     def status(self):
