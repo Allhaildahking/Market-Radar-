@@ -26,3 +26,9 @@ def test_headline_fallback_hash_is_normalized_and_utc_day_bucketed():
                                 stamp.replace(day=6))
     assert first == second
     assert first != next_day
+
+
+def test_numeric_epoch_timestamps_are_normalized_to_utc():
+    event = market_event("wire", "ws", "Market update", published_at=1796479200000)
+    assert event.published_at is not None
+    assert event.published_at.tzinfo == timezone.utc
