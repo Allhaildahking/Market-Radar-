@@ -5,6 +5,11 @@ from aiohttp import web
 from .latency import metrics
 from .storage import write_store
 
+
+def _reader_visible_packet(packet):
+    data = packet.get("data") or {}
+    return data.get("event_type") != "macro_release_snapshot"
+
 class EventHub:
     def __init__(self,replay_size=1000,client_queue_size=250,store=None):
         self.clients=set(); self.recent=deque(maxlen=replay_size)
@@ -30,7 +35,7 @@ class EventHub:
 
     def replay_plan(self,last_id,limit=100):
         high=self.sequence; oldest=self.recent[0]["id"] if self.recent else high+1
-        rows=[p for p in self.recent if p["id"]>last_id and p["id"]<=high]; gap=None
+        rows=[p for p in self.recent if p["id"]>last_id and p["id"]<=high and _reader_visible_packet(p)]; gap=None
         if last_id>0 and last_id<oldest-1:
             gap={"reason":"replay_buffer_expired","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
         elif last_id == 0 and high > limit:
@@ -44,7 +49,7 @@ class EventHub:
         if not self.store:return self.replay_plan(last_id,limit)
         loop=asyncio.get_running_loop(); executor=getattr(self.store,"_writer_executor",None)
         snapshot=await loop.run_in_executor(executor,lambda:self.store.stream_replay_snapshot(last_id,limit))
-        high=snapshot["latest"]; oldest=snapshot["oldest"]; rows=snapshot["events"]; gap=None
+        high=snapshot["latest"]; oldest=snapshot["oldest"]; rows=[p for p in snapshot["events"] if _reader_visible_packet(p)]; gap=None
         if last_id and oldest and last_id<oldest-1:
             gap={"reason":"replay_gap","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
         elif high-last_id>limit:
@@ -63,8 +68,7 @@ class EventHub:
             high,replay,gap=await self._replay(last_id,500)
             if gap:await self._write(response,{"id":None,"event":"replay_gap","data":gap,"emitted_at":time.time()})
             for packet in replay:
-                data=packet.get("data") or {}
-                if data.get("event_type") == "macro_release_snapshot":continue
+                if not _reader_visible_packet(packet):continue
                 await self._write(response,packet)
             reported=0
             while request.transport is not None and not request.transport.is_closing():
@@ -72,8 +76,7 @@ class EventHub:
                 except asyncio.TimeoutError:
                     await response.write(b": ping\n\n"); continue
                 if packet["id"]<=high:continue
-                data=packet.get("data") or {}
-                if data.get("event_type") == "macro_release_snapshot":continue
+                if not _reader_visible_packet(packet):continue
                 dropped=self.client_drops.get(queue,0)
                 if dropped>reported:
                     await self._write(response,{"id":None,"event":"replay_gap","data":{
