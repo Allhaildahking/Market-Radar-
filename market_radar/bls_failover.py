@@ -32,6 +32,26 @@ _RULES = {
         "jolts",
         "https://www.bls.gov/news.release/jolts.nr0.htm",
     ),
+    "productivity & costs": (
+        "Productivity and Costs",
+        "productivity",
+        "https://www.bls.gov/news.release/prod2.nr0.htm",
+    ),
+    "u.s. import and export price indexes": (
+        "U.S. Import and Export Price Indexes",
+        "import_export_prices",
+        "https://www.bls.gov/news.release/ximpim.nr0.htm",
+    ),
+    "real earnings": (
+        "Real Earnings",
+        "real_earnings",
+        "https://www.bls.gov/news.release/realer.nr0.htm",
+    ),
+    "employment cost index": (
+        "Employment Cost Index",
+        "employment_cost_index",
+        "https://www.bls.gov/news.release/eci.nr0.htm",
+    ),
 }
 
 
@@ -45,6 +65,12 @@ _IDENTITY_ALIASES = {
     "jolts": _RULES["jolts"],
     "job openings and labor turnover survey": _RULES["jolts"],
     "job openings and labor turnover": _RULES["jolts"],
+    "productivity & costs": _RULES["productivity & costs"],
+    "productivity and costs": _RULES["productivity & costs"],
+    "u.s. import and export price indexes": _RULES["u.s. import and export price indexes"],
+    "import and export price indexes": _RULES["u.s. import and export price indexes"],
+    "real earnings": _RULES["real earnings"],
+    "employment cost index": _RULES["employment cost index"],
 }
 
 
@@ -93,6 +119,7 @@ class _MonthlyBlsParser(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "a" and self._anchor_text:
             label = re.sub(r"\s+", " ", "".join(self._anchor_parts)).strip().casefold()
+            label = re.sub(r"\s*\((?:revised|preliminary)\)\s*$", "", label)
             self._pending_rule = _RULES.get(label)
             self._anchor_text = None
         elif tag == "td" and self._td_depth:
@@ -162,7 +189,7 @@ def parse_new_york_fed_bls_calendar(html, year, month, retrieved_at=None):
         if event:
             event.update({
                 "schedule_provider": "Federal Reserve Bank of New York",
-                "schedule_provider_url": NYFED_CALENDAR_URL,
+                "schedule_provider_url": f"{NYFED_CALENDAR_URL}i-{local.strftime('%b').lower()}{year % 100:02d}.html",
                 "schedule_status": "tentative",
                 "fallback_source": True,
                 "fetched_at": retrieved_at.isoformat(),
