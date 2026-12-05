@@ -75,7 +75,7 @@ def find_related(item, store, threshold=0.42, limit=5, max_age_hours=72):
 
 async def publish_source_event(item, store, hub):
     """Persist and publish a classified event before asynchronous story enrichment."""
-    timing = metrics.record_source(item.get("source"), item.get("published"), item.get("detected"))
+    timing = metrics.record_source(item.get("source"), item.get("source_published_at", item.get("published")), item.get("detected"))
     item["timestamp_valid"] = timing["timestamp_valid"]
     item["source_lag_ms"] = round(timing["source_lag_ms"], 3) if timing["source_lag_ms"] is not None else None
     classification = classify(item.get("title", ""), item.get("summary", ""))
