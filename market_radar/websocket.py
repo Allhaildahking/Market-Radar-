@@ -7,6 +7,7 @@ import random
 import time
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlsplit
 
 import websockets
 from websockets.exceptions import WebSocketException
@@ -27,16 +28,19 @@ def load_websocket_feeds(raw: str | None = None) -> list[dict[str, Any]]:
         return []
     try:
         feeds = json.loads(value)
-    except json.JSONDecodeError as exc:
-        raise ValueError("WEBSOCKET_FEEDS must be a JSON array") from exc
+    except json.JSONDecodeError:
+        log.error("WEBSOCKET_FEEDS is invalid JSON; leaving WebSocket adapters disabled")
+        return []
     if not isinstance(feeds, list):
-        raise ValueError("WEBSOCKET_FEEDS must be a JSON array")
+        log.error("WEBSOCKET_FEEDS must be a JSON array; leaving adapters disabled")
+        return []
     result = []
     for feed in feeds:
         if not isinstance(feed, dict):
             continue
         name, uri = str(feed.get("name") or "").strip(), str(feed.get("url") or "").strip()
-        if name and uri.startswith(("ws://", "wss://")):
+        parsed = urlsplit(uri)
+        if name and parsed.scheme in {"ws", "wss"} and parsed.netloc:
             result.append({**feed, "name": name, "url": uri})
         else:
             log.warning("Ignoring invalid WebSocket feed configuration: name/url required")
