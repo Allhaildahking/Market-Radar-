@@ -47,7 +47,7 @@ export function useMarketRadar({
   };
   const es=new EventSource(base+"/api/stream");
   es.addEventListener("replay_gap",()=>{if(alive)refreshSnapshots();});
-  es.onopen=()=>{if(alive)setConnection("LIVE");};
+  es.onopen=()=>{if(alive){setConnection("LIVE");refreshSnapshots();}};
   es.onerror=()=>{if(alive)setConnection("RECONNECTING");};
   es.addEventListener("heartbeat",(event:any)=>{try{measureEvent(JSON.parse(event.data));}catch{}});
   es.addEventListener("news",(event:any)=>{try{const item=mapStory(measureEvent(JSON.parse(event.data)));if(alive)setLiveStories(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,200));}catch{}});
