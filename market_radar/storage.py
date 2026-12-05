@@ -47,6 +47,17 @@ class Store:
         self.db.execute(
             "CREATE INDEX IF NOT EXISTS idx_seen_source_detected ON seen(source, detected DESC)"
         )
+        self.db.execute(
+            """CREATE TABLE IF NOT EXISTS calendar_events (
+                event_id TEXT PRIMARY KEY,
+                starts_at TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_calendar_starts_at ON calendar_events(starts_at)"
+        )
         self.db.commit()
 
     def has_seen(self, item_id):
@@ -115,6 +126,48 @@ class Store:
             except (TypeError, json.JSONDecodeError):
                 continue
         return items
+
+    def save_calendar_event(self, event):
+        """Persist schedule events outside the bounded live SSE replay buffer."""
+        event_id = str(event.get("id") or "").strip()
+        starts_at = str(event.get("starts_at") or "").strip()
+        if not event_id or not starts_at:
+            return
+        payload = json.dumps(event, separators=(",", ":"), ensure_ascii=False)
+        updated_at = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self.db.execute(
+                """INSERT INTO calendar_events (event_id, starts_at, payload, updated_at)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(event_id) DO UPDATE SET
+                     starts_at = excluded.starts_at,
+                     payload = excluded.payload,
+                     updated_at = excluded.updated_at""",
+                (event_id, starts_at, payload, updated_at),
+            )
+            self.db.commit()
+
+    def delete_calendar_event(self, event_id):
+        with self._lock:
+            self.db.execute("DELETE FROM calendar_events WHERE event_id = ?", (str(event_id),))
+            self.db.commit()
+
+    def latest_calendar_events(self, limit=5000):
+        limit = max(0, min(int(limit), 20000))
+        with self._lock:
+            rows = self.db.execute(
+                "SELECT payload FROM calendar_events ORDER BY starts_at ASC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        events = []
+        for row in rows:
+            try:
+                event = json.loads(row[0])
+                if isinstance(event, dict) and event.get("id"):
+                    events.append(event)
+            except (TypeError, json.JSONDecodeError):
+                continue
+        return events
 
     def source_headers(self, source):
         with self._lock:
