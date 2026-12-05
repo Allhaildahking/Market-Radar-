@@ -13,7 +13,7 @@ from .liquidations import LiquidationTracker, liquidation_stream, bybit_liquidat
 from .market_data import market_ticker_stream
 from .gdelt import GDELTDiscovery
 from .api import build_app
-from .websocket import load_websocket_feeds, run_ws_adapter, websocket_event_worker
+from .websocket import load_websocket_feeds, run_ws_adapter, market_event_worker
 from .public_scraper import PublicAnnouncementScraper
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -36,9 +36,10 @@ async def run():
             except Exception:
                 log.exception("Telegram startup notification failed")
 
+        market_event_queue = asyncio.Queue(maxsize=config.WEBSOCKET_QUEUE_SIZE)
         collector = Collector(session, store, telegram, FEEDS, config.POLL_INTERVAL_SECONDS,
                               config.REQUEST_TIMEOUT_SECONDS, config.MIN_ALERT_LEVEL,
-                              config.BOOTSTRAP_SILENT, hub)
+                              config.BOOTSTRAP_SILENT, hub, market_event_queue)
         gdelt = GDELTDiscovery(session, store, hub)
         xintel = XIntel(session, store, hub, gdelt)
         scraper = PublicAnnouncementScraper(session, store, hub)
@@ -60,15 +61,15 @@ async def run():
             asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),
             asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
         ]
+        tasks.append(asyncio.create_task(
+            market_event_worker(market_event_queue, store, hub, telegram, config.MIN_ALERT_LEVEL),
+            name="market-event-writer",
+        ))
         websocket_feeds = load_websocket_feeds()
         if websocket_feeds:
-            websocket_queue = asyncio.Queue(maxsize=config.WEBSOCKET_QUEUE_SIZE)
-            tasks.append(asyncio.create_task(
-                websocket_event_worker(websocket_queue, store, hub), name="websocket-event-writer"
-            ))
             for feed in websocket_feeds:
                 tasks.append(asyncio.create_task(
-                    run_ws_adapter(feed, websocket_queue), name=f"websocket-{feed['name']}"
+                    run_ws_adapter(feed, market_event_queue), name=f"websocket-{feed['name']}"
                 ))
             log.info("Started %d configurable WebSocket news adapters", len(websocket_feeds))
         else:
