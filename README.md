@@ -111,7 +111,8 @@ GitHub Actions is excellent for tests and builds, but scheduled workflows are no
 ## Roadmap
 
 - [ ] Validate all RSS endpoints and record per-source freshness
-- [ ] Add exchange-native WebSocket adapters (where public and permitted)
+- [x] Add a provider-neutral WebSocket adapter with keepalives, bounded handoff and reconnect backoff
+- [ ] Configure a real public/authorized WebSocket news provider and validate its message schema
 - [ ] Add official webhook adapters where offered
 - [ ] Add X / Truth Social adapters only through lawful, documented access
 - [ ] Add source health scoring and reconnect/backoff
@@ -122,3 +123,25 @@ GitHub Actions is excellent for tests and builds, but scheduled workflows are no
 ## Safety
 
 Market Radar reports information, not trade instructions. A headline's likely impact can reverse or be priced in already. Verify important events at the original source and confirm with live price action before trading.
+
+
+## Canonical multi-transport ingestion
+
+RSS, WebSocket and push ingestion normalize into the same MarketEvent contract.
+URL-based keys remove common tracking parameters and normalize scheme/path;
+URL-less events use a normalized headline hash scoped to the UTC detection date.
+All runtime SQLite mutations are serialized through one bounded async writer
+queue. SQLite uses WAL mode and a unique deduplication-key index.
+
+The provider-neutral WebSocket adapter is inactive until a permitted provider is
+configured. RSS continues normally when no WebSocket feed is set.
+
+Configure optional providers with WEBSOCKET_FEEDS as a JSON array. Each entry
+requires name and a ws:// or wss:// URL; subscription is optional:
+
+    WEBSOCKET_FEEDS=[{"name":"provider-wire","url":"wss://feed.example/ws","subscription":{"op":"subscribe","channel":"announcements"}}]
+    WEBSOCKET_QUEUE_SIZE=5000
+
+The example endpoint above is illustrative, not a live provider. Choose a
+provider whose terms permit this use and map its message schema to title,
+URL and publication timestamp before enabling it.
