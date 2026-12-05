@@ -8,6 +8,7 @@ def test_philippines_rate_story_has_local_exposure_and_pairs_without_gold_tag():
     result = classify(title, summary)
     assert [item["pair"] for item in analysis["currency_pairs"]] == ["USD/PHP", "EUR/PHP"]
     assert analysis["currency_pairs"][0]["direction"] == "Unresolved"
+    assert analysis["analysis_is_conditional"] is True
     assert "GOLD / XAUUSD" not in result.assets
     assert analysis["source_role"] == "Publisher report"
     assert "not established" in analysis["source_status"]
