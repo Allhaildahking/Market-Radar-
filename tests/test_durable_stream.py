@@ -1,0 +1,101 @@
+import os
+import tempfile
+import unittest
+from datetime import datetime, timezone, timedelta
+
+from aiohttp.test_utils import TestClient, TestServer
+
+from market_radar.storage import Store
+from market_radar.stream import EventHub
+from market_radar.classifier import classify
+from market_radar.latency import LatencyMetrics
+from market_radar.api import build_app
+
+
+class FakeCollector:
+    source_health = {}
+
+
+class FakeXIntel:
+    def status(self):
+        return {"enabled": False, "state": "disabled"}
+
+
+class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.temp.name, "radar.sqlite3")
+        self.store = Store(self.path)
+        await self.store.start_writer()
+
+    async def asyncTearDown(self):
+        await self.store.stop_writer()
+        self.store.close()
+        self.temp.cleanup()
+
+    async def test_event_ids_survive_store_restart_and_preserve_types(self):
+        hub = EventHub(store=self.store)
+        first = await hub.publish("ticker", {"symbol": "BTCUSDT", "price": 99000})
+        second = await hub.publish("liquidation", {"symbol": "BTCUSDT", "side": "SELL"})
+        self.assertGreater(second, first)
+
+        await self.store.stop_writer()
+        self.store.close()
+        self.store = Store(self.path)
+        await self.store.start_writer()
+        restarted = EventHub(store=self.store)
+        third = await restarted.publish("news", {"title": "Fed decision"})
+        snapshot = self.store.stream_replay_snapshot(first, 10)
+        self.assertEqual([row["id"] for row in snapshot["events"]], [second, third])
+        self.assertEqual([row["event"] for row in snapshot["events"]], ["liquidation", "news"])
+        self.assertGreater(third, second)
+
+    async def test_initial_replay_returns_latest_bounded_window(self):
+        hub = EventHub(store=self.store)
+        ids = [await hub.publish("ticker", {"n": n}) for n in range(8)]
+        high, rows, gap = await hub._replay(0, 3)
+        self.assertEqual(high, ids[-1])
+        self.assertEqual([row["id"] for row in rows], ids[-3:])
+        self.assertIsNotNone(gap)
+
+    async def test_classifier_returns_impact_assets_and_directional_bias(self):
+        result = classify("Bitcoin ETF sees major inflows as BTC surges")
+        self.assertIn(result.impact, {"LOW", "MEDIUM", "HIGH", "CRITICAL"})
+        self.assertIn("CRYPTO", result.assets)
+        self.assertEqual(result.bias, "BULLISH")
+
+    async def test_source_latency_flags_invalid_timestamps(self):
+        metrics = LatencyMetrics()
+        now = datetime.now(timezone.utc)
+        good = metrics.record_source("test", now - timedelta(seconds=2), now)
+        bad = metrics.record_source("broken", now + timedelta(seconds=1), now)
+        self.assertTrue(good["timestamp_valid"])
+        self.assertAlmostEqual(good["source_lag_ms"], 2000, delta=10)
+        self.assertFalse(bad["timestamp_valid"])
+        self.assertIsNone(bad["source_lag_ms"])
+
+    async def test_history_read_token_and_origin_enforcement(self):
+        await self.store.write("save_stream_event", "news", {"title": "Test"})
+        os.environ["MARKET_RADAR_READ_TOKEN"] = "test-secret"
+        app = build_app(EventHub(store=self.store), self.store, FakeCollector(), FakeXIntel())
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            denied = await client.get("/api/history")
+            self.assertEqual(denied.status, 401)
+            allowed = await client.get("/api/history", headers={"Authorization": "Bearer test-secret"})
+            self.assertEqual(allowed.status, 200)
+            payload = await allowed.json()
+            self.assertEqual(payload["count"], 1)
+            self.assertTrue(payload["durable"])
+            bad_origin = await client.get("/api/history", headers={
+                "Authorization": "Bearer test-secret", "Origin": "https://attacker.invalid"
+            })
+            self.assertEqual(bad_origin.status, 403)
+        finally:
+            await client.close()
+            os.environ.pop("MARKET_RADAR_READ_TOKEN", None)
+
+
+if __name__ == "__main__":
+    unittest.main()
