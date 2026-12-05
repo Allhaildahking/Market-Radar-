@@ -112,9 +112,16 @@ class MarketEvent:
 def market_event(source: str, transport: str, title: str, url: str | None = None,
                  published_at: Any = None, detected_at: datetime | None = None,
                  payload: Mapping[str, Any] | None = None, event_type: str = "news",
-                 impact: str = "LOW", assets: Any = (), bias: str = "NEUTRAL") -> MarketEvent:
+                 impact: str | None = None, assets: Any = None, bias: str | None = None) -> MarketEvent:
     detected = as_utc(detected_at) or datetime.now(timezone.utc)
     published = as_utc(published_at)
+    payload_data = dict(payload or {})
+    if assets is None:
+        assets = payload_data.get("assets") or ()
+    if impact is None:
+        impact = payload_data.get("impact") or payload_data.get("level") or "LOW"
+    if bias is None:
+        bias = payload_data.get("bias") or "NEUTRAL"
     return MarketEvent(
         source=source,
         transport=transport,
@@ -123,7 +130,7 @@ def market_event(source: str, transport: str, title: str, url: str | None = None
         published_at=published,
         detected_at=detected,
         dedupe_key=build_dedupe_key(title, url, detected),
-        payload=dict(payload or {}),
+        payload=payload_data,
         event_type=str(event_type or "news"),
         impact=str(impact or "LOW").upper(),
         assets=tuple(str(asset) for asset in (assets or ())),
