@@ -284,3 +284,26 @@ def test_calendar_duplicate_merge_does_not_erase_attached_release_actuals():
     assert event["release_metrics"] == {"indicator": "NFP"}
     assert event["actual"]["nonfarm_payroll_change"] == 165000
     assert event["schedule_only"] is False
+
+
+def test_statcan_rejects_boilerplate_paragraphs_and_cloudflare_email_tokens():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from market_radar.calendar import parse_statcan_schedule
+
+    html = """<html><body>
+    <h2>Upcoming releases</h2><h3>December 4</h3>
+    <ul>
+      <li>Labour Force Survey, November 2026</li>
+      <li>18, 2026</li>
+      <li>This list is compiled for planning purposes only. The list may also be updated periodically online.</li>
+      <li>Each working day at 8:30 a.m. Eastern. For more information, contact Media Relations at</li>
+      <li>[email protected]</li>
+      <li>Production of principal field crops, November 2026</li>
+    </ul>
+    <p>This list is compiled for planning purposes only.</p>
+    </body></html>"""
+    now = datetime(2026, 12, 4, 9, 0, tzinfo=ZoneInfo("America/New_York"))
+    events = parse_statcan_schedule(html, now=now)
+    titles = [event["title"] for event in events]
+    assert titles == ["Labour Force Survey, November 2026", "Production of principal field crops, November 2026"]
