@@ -14,7 +14,6 @@ from datetime import datetime, timezone
 import aiohttp
 import feedparser
 
-from .cross_source import publish_source_event
 
 
 MIRROR_URLS = (
@@ -159,13 +158,11 @@ async def run_fred_macro_fallback(session, store, hub, collector):
                 if item is None:
                     raise ValueError("FRED mirror has no recent paired PAYEMS/UNRATE observations")
                 item["source_url"] = item["link"]
-                if not store.has_seen(item["id"]):
-                    await publish_source_event(item, store, hub)
-                else:
-                    # A prior attempt may have persisted the news event before a
-                    # concurrent calendar refresh interrupted its metric attachment.
-                    from .calendar import attach_release_metrics_to_calendar
-                    await attach_release_metrics_to_calendar(hub, item, store)
+                # This is a secondary monthly data snapshot, not a breaking-news
+                # article. Attach its values to the matching scheduled release only;
+                # never publish it as a fresh headline with server detection time.
+                from .calendar import attach_release_metrics_to_calendar
+                await attach_release_metrics_to_calendar(hub, item, store)
                 collector._set_source_health(
                     "FRED Macro Mirror", "ok",
                     last_success=datetime.now(timezone.utc).isoformat(),
