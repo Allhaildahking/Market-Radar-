@@ -13,3 +13,15 @@ def test_crypto_tags_crypto():
 def test_plain_story_is_low():
     result = classify("A company opens a new office")
     assert result.level == "LOW"
+
+
+def test_routine_regulatory_court_order_is_low_impact():
+    result = classify("CFTC Secures Court Order Directing Louisiana Man in Civil Fraud Case")
+    assert result.level == "LOW"
+    assert result.score == 1
+
+
+def test_regulator_research_pilot_is_low_impact():
+    result = classify("ECB launches statistical research pilot programme")
+    assert result.level == "LOW"
+    assert result.score == 1
