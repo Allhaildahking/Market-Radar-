@@ -20,6 +20,53 @@ class MutatingCalendarHub:
 
 
 class CalendarConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_release_attachment_is_idempotent(self):
+        now = datetime.now(timezone.utc)
+        hub = MutatingCalendarHub({
+            "nfp": {"title": "Employment Situation", "starts_at": now.isoformat()},
+        })
+        release = {
+            "published": now.isoformat(),
+            "release_metrics": {
+                "indicator": "NFP",
+                "status": "actuals_from_secondary_fred_mirror",
+                "nonfarm_payroll_change": -6000,
+            },
+        }
+        first = await attach_release_metrics_to_calendar(hub, release)
+        second = await attach_release_metrics_to_calendar(hub, release)
+        self.assertEqual(first, 1)
+        self.assertEqual(second, 0)
+        self.assertEqual(len(hub.published), 1)
+
+    async def test_secondary_fred_data_never_overwrites_official_release_values(self):
+        now = datetime.now(timezone.utc)
+        official = {
+            "indicator": "NFP",
+            "status": "actuals_from_official_release",
+            "nonfarm_payroll_change": 125000,
+        }
+        hub = MutatingCalendarHub({
+            "nfp": {
+                "title": "Employment Situation",
+                "starts_at": now.isoformat(),
+                "release_metrics": official,
+                "release_status": "actuals_from_official_release",
+            },
+        })
+        secondary = {
+            "published": now.isoformat(),
+            "release_metrics": {
+                "indicator": "NFP",
+                "status": "actuals_from_secondary_fred_mirror",
+                "nonfarm_payroll_change": -6000,
+            },
+        }
+        attached = await attach_release_metrics_to_calendar(hub, secondary)
+        self.assertEqual(attached, 0)
+        self.assertEqual(hub.calendar_events["nfp"]["release_metrics"], official)
+        self.assertEqual(hub.published, [])
+
     async def test_release_attachment_uses_snapshot_during_concurrent_calendar_updates(self):
         now = datetime.now(timezone.utc)
         hub = MutatingCalendarHub({

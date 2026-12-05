@@ -161,6 +161,11 @@ async def run_fred_macro_fallback(session, store, hub, collector):
                 item["source_url"] = mirror_url
                 if not store.has_seen(item["id"]):
                     await publish_source_event(item, store, hub)
+                else:
+                    # A prior attempt may have persisted the news event before a
+                    # concurrent calendar refresh interrupted its metric attachment.
+                    from .calendar import attach_release_metrics_to_calendar
+                    await attach_release_metrics_to_calendar(hub, item, store)
                 collector._set_source_health(
                     "FRED Macro Mirror", "ok",
                     last_success=datetime.now(timezone.utc).isoformat(),

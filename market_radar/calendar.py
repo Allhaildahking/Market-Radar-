@@ -386,6 +386,14 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
             continue
         if abs((published - scheduled).total_seconds()) > 72 * 3600:
             continue
+        existing_metrics = event.get("release_metrics")
+        if isinstance(existing_metrics, dict):
+            if existing_metrics == metrics:
+                continue
+            existing_status = str(existing_metrics.get("status") or "")
+            incoming_status = str(metrics.get("status") or "")
+            if existing_status.startswith("actuals_from_official") and not incoming_status.startswith("actuals_from_official"):
+                continue
         event["release_metrics"] = metrics
         event["actual"] = metrics.get("actual") if isinstance(metrics.get("actual"), dict) else {
             key: metrics.get(key) for key in ("nonfarm_payroll_change", "unemployment_rate_percent", "average_hourly_earnings_usd")
