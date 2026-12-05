@@ -65,6 +65,7 @@ class GDELTDiscovery:
         self.max_age_hours = max(1, int(os.getenv("GDELT_MAX_AGE_HOURS", "24")))
         self.rejected_stale = 0
         self.rejected_undated = 0
+        self.initial_scan_pending = True
 
     def enqueue(self, item):
         title = (item.get("title") or "").strip()
@@ -142,6 +143,12 @@ class GDELTDiscovery:
                     continue
                 except asyncio.QueueEmpty:
                     pass
+                if self.initial_scan_pending and self.queries:
+                    self.initial_scan_pending = False
+                    query = self.queries[static_index % len(self.queries)]
+                    static_index += 1
+                    await self._search(query)
+                    continue
                 try:
                     await asyncio.wait_for(self.wakeup.wait(), timeout=self.interval)
                     continue
