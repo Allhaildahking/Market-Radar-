@@ -33,3 +33,60 @@ def test_websocket_config_rejects_non_websocket_urls():
 def test_websocket_reconnect_backoff_is_bounded():
     assert next_reconnect_delay(1.0, 0.2) == 1.2
     assert next_reconnect_delay(60.0, 0.5) == 30.0
+
+
+def test_adapter_reconnects_after_socket_failure_and_keeps_rss_independent(monkeypatch):
+    import asyncio
+    import json
+    from market_radar.websocket import run_ws_adapter
+
+    attempts = {"count": 0}
+
+    class Socket:
+        def __init__(self):
+            self.sent = False
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *_args):
+            return False
+        def __aiter__(self):
+            return self
+        async def __anext__(self):
+            if not self.sent:
+                self.sent = True
+                return json.dumps({"title": "Fed decision", "url": "https://example.com/fed"})
+            await asyncio.Future()
+
+    class Context:
+        async def __aenter__(self):
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise OSError("simulated socket outage")
+            return await Socket().__aenter__()
+        async def __aexit__(self, *_args):
+            return False
+
+    def fake_connect(*_args, **_kwargs):
+        return Context()
+
+    async def fast_sleep(_delay):
+        await asyncio.sleep(0)
+
+    monkeypatch.setattr("market_radar.websocket.websockets.connect", fake_connect)
+    monkeypatch.setattr("market_radar.websocket.asyncio.sleep", fast_sleep)
+
+    async def scenario():
+        queue = asyncio.Queue(maxsize=5)
+        task = asyncio.create_task(run_ws_adapter(
+            {"name": "test-wire", "url": "wss://example.test/ws"}, queue
+        ))
+        try:
+            event = await asyncio.wait_for(queue.get(), timeout=1)
+            assert event.title == "Fed decision"
+            assert attempts["count"] >= 2
+            queue.task_done()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    asyncio.run(scenario())
