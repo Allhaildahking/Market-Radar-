@@ -3,7 +3,8 @@ from market_radar.storage import Store
 
 def _item(item_id, source, title, url):
     return {"id": item_id, "source": source, "title": title, "link": url,
-            "source_url": url, "detected": "2026-12-03T00:00:00+00:00",
+            "source_url": url, "published": "2026-12-03T00:00:00+00:00",
+            "detected": "2026-12-03T00:00:00+00:00",
             "level": "HIGH", "summary": "", "assets": []}
 
 def test_cross_source_match_finds_other_publisher_without_claiming_truth(tmp_path):
@@ -42,4 +43,22 @@ def test_cross_source_match_uses_publication_time_within_window(tmp_path):
                      "https://b.example/story")
     incoming["published"] = "2026-12-03T11:00:00+00:00"
     assert len(find_related(incoming, store)) == 1
+    store.close()
+
+
+
+def test_cross_source_match_does_not_use_ingestion_time_when_publisher_time_is_missing(tmp_path):
+    store = Store(str(tmp_path / "undated.sqlite3"))
+    original = _item("1", "Publisher A",
+                     "Central bank announces emergency interest rate decision",
+                     "https://a.example/story")
+    original.pop("published")
+    store.save_item(original)
+
+    incoming = _item("2", "Publisher B",
+                     "Central bank announces emergency interest rate decision today",
+                     "https://b.example/story")
+    incoming.pop("published")
+
+    assert find_related(incoming, store) == []
     store.close()
