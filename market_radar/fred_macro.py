@@ -5,6 +5,7 @@ mirror build time, and never invents a source publication timestamp or consensus
 """
 import asyncio
 import hashlib
+from email.utils import parsedate_to_datetime
 import os
 import re
 import time
@@ -22,15 +23,22 @@ MIRROR_URLS = (
 )
 PAYEMS_URL = "https://fred.stlouisfed.org/series/PAYEMS"
 UNRATE_URL = "https://fred.stlouisfed.org/series/UNRATE"
-_PAYROLL_RE = re.compile(r"payrolls change:\s*([+-]?[\\d,]+)\\s+jobs\\s+\\((\\d{4}-\\d{2})\\)", re.I)
-_UNRATE_RE = re.compile(r"unemployment rate:\s*([\\d.]+)%\\s+\\((\\d{4}-\\d{2})\\)", re.I)
+_PAYROLL_RE = re.compile(r"payrolls change:\s*([+-]?[\d,]+)\s+jobs\s+\((\d{4}-\d{2})\)", re.I)
+_UNRATE_RE = re.compile(r"unemployment rate:\s*([\d.]+)%\s+\((\d{4}-\d{2})\)", re.I)
 
 
-def _feed_updated_at(parsed):
+def _feed_updated_at(parsed, xml_body=""):
     value = parsed.feed.get("updated_parsed") or parsed.feed.get("published_parsed")
-    if not value:
-        return None
-    return datetime(*value[:6], tzinfo=timezone.utc)
+    if value:
+        return datetime(*value[:6], tzinfo=timezone.utc)
+    match = re.search(r"<lastBuildDate>\s*(.*?)\s*</lastBuildDate>", xml_body or "", re.I | re.S)
+    if match:
+        try:
+            parsed_date = parsedate_to_datetime(match.group(1).strip())
+            return parsed_date.astimezone(timezone.utc)
+        except (TypeError, ValueError, OverflowError):
+            return None
+    return None
 
 
 def build_nfp_snapshot_from_feed(xml_body, detected_at=None, max_age_days=75, max_feed_age_hours=48):
@@ -39,7 +47,7 @@ def build_nfp_snapshot_from_feed(xml_body, detected_at=None, max_age_days=75, ma
     if now.tzinfo is None:
         now = now.replace(tzinfo=timezone.utc)
     parsed = feedparser.parse(xml_body or "")
-    built_at = _feed_updated_at(parsed)
+    built_at = _feed_updated_at(parsed, xml_body)
     if not built_at or (now - built_at).total_seconds() > max_feed_age_hours * 3600:
         return None
 
