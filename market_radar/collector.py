@@ -169,6 +169,16 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
         "source_fallback": "official_bls_html",
     }
 
+
+def feed_timeout_for(feed: dict, default_seconds: float = 8) -> aiohttp.ClientTimeout:
+    """Give known slow publisher feeds a bounded, source-specific request budget."""
+    name = str(feed.get("name") or "")
+    if name.startswith("US BLS"):
+        seconds = max(20, float(default_seconds or 8))
+    else:
+        seconds = max(3, float(feed.get("timeout_seconds", default_seconds or 8)))
+    return aiohttp.ClientTimeout(total=seconds)
+
 class Collector:
     def __init__(self, session, store, telegram, feeds, interval, timeout,
                  min_level="MEDIUM", bootstrap_silent=True, hub=None, event_queue=None):
@@ -210,7 +220,7 @@ class Collector:
         headers["User-Agent"] = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
         headers["Accept"] = "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"
         started = time.perf_counter()
-        feed_timeout = aiohttp.ClientTimeout(total=max(20, self.timeout.total or 8)) if name.startswith("US BLS") else self.timeout
+        feed_timeout = feed_timeout_for(feed, self.timeout.total or 8)
         try:
             async with self.session.get(url, headers=headers, timeout=feed_timeout) as response:
                 if response.status == 403 and (feed.get("fallback_feed_url") or feed.get("fallback_url")):
