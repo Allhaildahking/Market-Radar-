@@ -95,6 +95,36 @@ class Store:
             row = self.db.execute("SELECT COALESCE(MIN(event_id),0), COALESCE(MAX(event_id),0) FROM stream_events").fetchone()
         return {"oldest": int(row[0]), "latest": int(row[1])}
 
+    def stream_replay_snapshot(self, after_id=0, limit=500):
+        """Atomically capture a replay high-water mark and its corresponding rows."""
+        limit = max(1, min(int(limit), 500))
+        after_id = max(0, int(after_id))
+        with self._lock:
+            oldest, latest = self.db.execute(
+                "SELECT COALESCE(MIN(event_id),0), COALESCE(MAX(event_id),0) FROM stream_events"
+            ).fetchone()
+            if after_id == 0:
+                rows = self.db.execute(
+                    """SELECT event_id,event_type,payload,created_at FROM (
+                         SELECT event_id,event_type,payload,created_at FROM stream_events
+                         WHERE event_id <= ? ORDER BY event_id DESC LIMIT ?
+                       ) ORDER BY event_id ASC""", (latest, limit)
+                ).fetchall()
+            else:
+                rows = self.db.execute(
+                    """SELECT event_id,event_type,payload,created_at FROM stream_events
+                       WHERE event_id > ? AND event_id <= ? ORDER BY event_id ASC LIMIT ?""",
+                    (after_id, latest, limit)
+                ).fetchall()
+        events = []
+        for event_id,event_type,payload,created_at in rows:
+            try:
+                events.append({"id":int(event_id),"event":event_type,
+                               "data":json.loads(payload),"created_at":created_at})
+            except (TypeError,json.JSONDecodeError):
+                continue
+        return {"oldest":int(oldest),"latest":int(latest),"events":events}
+
     def stream_events_after(self, after_id=0, limit=500):
         limit = max(1, min(int(limit), 500))
         with self._lock:
