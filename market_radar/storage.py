@@ -82,6 +82,7 @@ class Store:
         )
         item = dict(item)
         item["dedupe_key"] = dedupe_key
+        item.setdefault("detected", detected.isoformat())
         item.setdefault("id", dedupe_key)
         payload = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         with self._lock:
