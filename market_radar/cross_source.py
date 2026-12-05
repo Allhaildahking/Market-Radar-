@@ -98,6 +98,7 @@ async def publish_source_event(item, store, hub):
     item["related_coverage"] = related
     item["coverage_count"] = len(related)
     item["coverage_status"] = "ADDITIONAL_REPORTING_FOUND"
+    item.update(analyze_story(item))
     if hasattr(store, "update_item"):
         await write_store(store, "update_item", item)
     await hub.publish("story_update", item)
@@ -113,6 +114,7 @@ async def publish_source_event(item, store, hub):
             })
             prior["coverage_count"] = len(coverage)
             prior["coverage_status"] = "ADDITIONAL_REPORTING_FOUND"
+            prior.update(analyze_story(prior))
             await write_store(store, "update_item", prior)
             await hub.publish("story_update", prior)
     return item
