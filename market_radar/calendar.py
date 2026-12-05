@@ -56,6 +56,32 @@ def _impact(title):
     return "HIGH" if any(k in low for k in IMPACT_HIGH) else "MEDIUM" if any(k in low for k in IMPACT_MED) else "LOW"
 
 
+def is_valid_calendar_event(event):
+    """Reject malformed persisted or newly parsed Statistics Canada rows."""
+    if not isinstance(event, dict):
+        return False
+    title = re.sub(r"\s+", " ", str(event.get("title") or "")).strip()
+    if len(title) < 8 or len(title) > 220 or "@" in title:
+        return False
+    if re.fullmatch(r"\d{1,2},\s*\d{4}", title):
+        return False
+    if str(event.get("source") or "").casefold() != "statistics canada":
+        return True
+    lowered = title.casefold()
+    return not (
+        len(title) > 120
+        or re.search(r"[.!?]", title)
+        or "[email protected]" in lowered
+        or "email protected" in lowered
+        or any(token in lowered for token in (
+            "this list is compiled", "planning purposes", "releases are published",
+            "each working day", "media relations", "date modified",
+            "upcoming releases", "produced by statistics canada",
+            "for more information", "may also be updated",
+        ))
+    )
+
+
 def _make_event(title, local, source, source_url, country, source_id=None, timezone_name="America/New_York"):
     title = re.sub(r"\s+", " ", title).strip()
     if not title or not isinstance(local, datetime):
@@ -429,6 +455,9 @@ async def attach_existing_release_metrics(hub, store=None):
 
 async def _publish_events(hub, events, store=None):
     for event in events:
+        if not is_valid_calendar_event(event):
+            log.warning("Rejected malformed calendar event from %s: %r", event.get("source"), event.get("title"))
+            continue
         title_key = re.sub(r"[^a-z0-9]+", "", event.get("title", "").lower())
         duplicate = None
         for existing in tuple(hub.calendar_events.values()):
