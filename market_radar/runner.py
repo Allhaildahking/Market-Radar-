@@ -8,7 +8,7 @@ from .storage import Store
 from .telegram import Telegram
 from .stream import EventHub
 from .x_intel import XIntel
-from .calendar import economic_calendar
+from .calendar import economic_calendar, is_valid_calendar_event
 from .liquidations import LiquidationTracker, liquidation_stream, bybit_liquidation_stream
 from .market_data import market_ticker_stream
 from .gdelt import GDELTDiscovery
@@ -27,6 +27,7 @@ async def run():
     # Restore the durable calendar independently from the high-churn SSE replay buffer.
     hub.calendar_events = {
         event["id"]: event for event in store.latest_calendar_events(20000)
+        if is_valid_calendar_event(event)
     }
     connector = TCPConnector(limit=60, ttl_dns_cache=300, keepalive_timeout=30)
     async with ClientSession(connector=connector) as session:

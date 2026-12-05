@@ -56,6 +56,32 @@ def _impact(title):
     return "HIGH" if any(k in low for k in IMPACT_HIGH) else "MEDIUM" if any(k in low for k in IMPACT_MED) else "LOW"
 
 
+def is_valid_calendar_event(event):
+    """Reject malformed persisted or newly parsed Statistics Canada rows."""
+    if not isinstance(event, dict):
+        return False
+    title = re.sub(r"\s+", " ", str(event.get("title") or "")).strip()
+    if not title or len(title) > 220 or "@" in title:
+        return False
+    if str(event.get("source") or "").casefold() != "statistics canada":
+        return True
+    if len(title) < 8 or re.fullmatch(r"\d{1,2},\s*\d{4}", title):
+        return False
+    lowered = title.casefold()
+    return not (
+        len(title) > 120
+        or re.search(r"[.!?]", title)
+        or "[email protected]" in lowered
+        or "email protected" in lowered
+        or any(token in lowered for token in (
+            "this list is compiled", "planning purposes", "releases are published",
+            "each working day", "media relations", "date modified",
+            "upcoming releases", "produced by statistics canada",
+            "for more information", "may also be updated",
+        ))
+    )
+
+
 def _make_event(title, local, source, source_url, country, source_id=None, timezone_name="America/New_York"):
     title = re.sub(r"\s+", " ", title).strip()
     if not title or not isinstance(local, datetime):
@@ -276,11 +302,21 @@ def parse_statcan_schedule(html, now=None):
         if title.rstrip(",").strip().lower() == "labour force survey":
             reference_month = datetime(event_year, month_num, 1) - timedelta(days=1)
             title = f"Labour Force Survey, {reference_month.strftime('%B %Y')}"
-        if len(title) < 8 or len(title) > 220:
+        # A release row must be a concise indicator name, never page boilerplate,
+        # contact details, email-obfuscation tokens, or explanatory prose.
+        if len(title) < 8 or len(title) > 120 or re.fullmatch(r"\d{1,2},\s*\d{4}", title):
             return
-        if title.startswith("(") or "@" in title or re.search(r"\b\d{3}[-.) ]\d{3}[- -]\d{4}\b", title):
-            return
-        if re.search(r"^(produced by statistics canada|date modified|upcoming releases)", title, re.I):
+        lowered = title.casefold()
+        if (title.startswith("(") or "@" in title or "[email protected]" in lowered
+                or "email protected" in lowered
+                or re.search(r"\b\d{3}[-.) ]\d{3}[- -]\d{4}\b", title)
+                or re.search(r"[.!?]", title)
+                or any(token in lowered for token in (
+                    "this list is compiled", "planning purposes", "releases are published",
+                    "each working day", "media relations", "date modified",
+                    "upcoming releases", "produced by statistics canada",
+                    "for more information", "may also be updated",
+                ))):
             return
         try:
             local = datetime(event_year, month_num, day, 8, 30, tzinfo=ET)
@@ -320,22 +356,8 @@ def parse_statcan_schedule(html, now=None):
                     add_release(title_text, event_year, month_num, day)
             node = node.find_next_sibling()
 
-    # Fallback for alternate agency templates that render date headings as plain text.
-    if not results:
-        lines = [re.sub(r"\s+", " ", value).strip() for value in soup.get_text("\n", strip=True).splitlines()]
-        active_date = None
-        for line in (value for value in lines if value):
-            match = date_re.match(line)
-            if match:
-                month_num = datetime.strptime(match.group(1), "%B").month
-                event_year = now.year + (1 if current_month == 12 and month_num == 1 else -1 if current_month == 1 and month_num == 12 else 0)
-                active_date = (event_year, month_num, int(match.group(2)))
-                continue
-            if not active_date:
-                continue
-            if line.lower() in {"upcoming releases", "the daily", "(lockup)"}:
-                continue
-            add_release(line, *active_date)
+    # Deliberately do not parse free-form page text as events. Only dated
+    # headings with structured list items above are eligible for insertion.
 
     log.info("Statistics Canada calendar parsed %d releases from %d dated headings; sample=%s",
              len(results), dated_headings, [event["title"] for event in results if "labour force survey" in event["title"].lower()])
@@ -433,6 +455,9 @@ async def attach_existing_release_metrics(hub, store=None):
 
 async def _publish_events(hub, events, store=None):
     for event in events:
+        if not is_valid_calendar_event(event):
+            log.warning("Rejected malformed calendar event from %s: %r", event.get("source"), event.get("title"))
+            continue
         title_key = re.sub(r"[^a-z0-9]+", "", event.get("title", "").lower())
         duplicate = None
         for existing in tuple(hub.calendar_events.values()):

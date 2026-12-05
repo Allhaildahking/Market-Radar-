@@ -9,6 +9,7 @@ from .cross_source import publish_source_event
 from .intelligence import source_event
 from .latency import metrics
 from .events import build_dedupe_key
+from .calendar import is_valid_calendar_event
 
 _ALLOWED = [v.strip().rstrip("/") for v in os.getenv(
     "MARKET_RADAR_CORS_ORIGINS",
@@ -95,10 +96,24 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             limit = int(request.query.get("limit", 200))
         except (TypeError, ValueError):
             limit = 200
-        items = [item for item in store.latest_items(2000)
+        items = [dict(item) for item in store.latest_items(2000)
                  if item.get("event_type") != "macro_release_snapshot"]
-        items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or item.get("detected") or "", reverse=True)
+        # Publisher time is the only chronology suitable for the public feed.
+        # Undated bootstrap records deliberately sort behind every dated story.
+        items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or "", reverse=True)
         for item in items:
+            if str(item.get("summary") or "").strip().startswith(
+                "Existing listing captured during initial official-source bootstrap."
+            ):
+                item["summary"] = ""
+            if str(item.get("source") or "").casefold() == "u.s. cftc":
+                item["category"] = "Business"
+            # Re-score persisted regulator stories as well as newly ingested ones,
+            # so old routine court notices cannot keep their inflated legacy score.
+            current_classification = classify(str(item.get("title") or ""), str(item.get("summary") or ""))
+            if current_classification.reason == "routine regulatory notice":
+                item["level"] = "LOW"
+                item["score"] = 1
             item["is_historical"] = bool(item.get("historical_seed") or item.get("stale_archive"))
         capped = items[:min(200, max(1, limit))]
         return web.json_response({"items": capped, "count": len(capped),
@@ -137,7 +152,8 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     async def calendar(_):
         events = getattr(hub, "calendar_events", {})
         sources = getattr(hub, "calendar_sources", {})
-        items = sorted(events.values(), key=lambda item: item.get("starts_at", ""))
+        items = sorted((item for item in events.values() if is_valid_calendar_event(item)),
+                       key=lambda item: item.get("starts_at", ""))
         return web.json_response({
             "events": items,
             "sources": sources,
@@ -160,7 +176,8 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "liquidations": list(reversed(liquidations)),
             "liquidation_summary": summaries[-1] if summaries else None,
             "tickers": tickers,
-            "calendar": list(getattr(hub, "calendar_events", {}).values()),
+            "calendar": [item for item in getattr(hub, "calendar_events", {}).values()
+                         if is_valid_calendar_event(item)],
         })
 
     async def ingest(request):

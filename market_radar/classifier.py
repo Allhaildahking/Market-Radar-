@@ -68,6 +68,14 @@ def is_market_relevant(title: str, summary: str = "") -> bool:
 
 def classify(title: str, summary: str = "") -> Classification:
     text = f"{title or ''} {summary or ''}".lower()
+    # Routine regulator housekeeping is not a market-moving event. Explicitly
+    # suppress generic enforcement/court/advisory/research notices before the
+    # broad regulator keywords below can inflate them.
+    routine_regulatory = re.search(
+        r"\b(court order|civil fraud|staff advisory|staff notice|research pilot|pilot programme|"
+        r"pilot program|technical paper|research paper|administrative order|routine filing)\b",
+        text,
+    )
     score = 1
     matched = []
     for points, terms in RULES:
@@ -75,6 +83,9 @@ def classify(title: str, summary: str = "") -> Classification:
         if found:
             score = max(score, points)
             matched.extend(found[:3])
+    if routine_regulatory:
+        score = 1
+        matched = ["routine regulatory notice"]
 
     assets = [
         asset for asset, terms in ASSET_TERMS.items()
