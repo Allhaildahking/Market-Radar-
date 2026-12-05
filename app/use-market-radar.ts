@@ -55,8 +55,12 @@ export function useMarketRadar({
   const measureEvent=(raw:any)=>{if(raw?._radar_emitted_at){const ms=Math.max(0,Date.now()-Number(raw._radar_emitted_at)*1000);if(alive)setDeliveryMs(ms);}return raw;};
   const mapStory=(x:any):Story=>{
    const historical=Boolean(x.is_historical||x.historical_seed||x.stale_archive);
-   const timestamp=historical?(x.source_timestamp||x.published||undefined):(x.source_timestamp||x.published||x.detected||Date.now());
-   return {id:stableStoryId(String(x.id||x.link||Date.now())),time:historical?"ARCHIVE":new Date(timestamp||Date.now()).toLocaleTimeString("en-GB",{timeZone:browserTimeZone}),timestamp,isHistorical:historical,source:x.source||"Market Radar",category:x.category||"Finance",score:mapScore(x),headline:x.title||"Untitled headline",summary:x.summary||"",tickers:x.assets||[],breaking:x.level==="CRITICAL",source_url:x.source_url||x.link,author:x.author||x.source_author,platform:x.platform,verification_status:x.verification_status,related_coverage:x.related_coverage||[],coverage_count:x.coverage_count||0,importance_breakdown:x.importance_breakdown,topics:x.topics,release_metrics:x.release_metrics};
+   // Always display the publisher timestamp; detection time is internal metadata, not publication time.
+   const timestamp=x.source_timestamp||x.published||undefined;
+   const parsedTimestamp=timestamp?new Date(timestamp):null;
+   const validTimestamp=parsedTimestamp&&Number.isFinite(parsedTimestamp.getTime());
+   const time=validTimestamp?parsedTimestamp.toLocaleString("en-GB",{timeZone:browserTimeZone,dateStyle:"medium",timeStyle:"short"}):"DATE UNAVAILABLE";
+   return {id:stableStoryId(String(x.id||x.link||Date.now())),time,timestamp:validTimestamp?timestamp:undefined,isHistorical:historical,source:x.source||"Market Radar",category:x.category||"Finance",score:mapScore(x),headline:x.title||"Untitled headline",summary:x.summary||"",tickers:x.assets||[],breaking:x.level==="CRITICAL",source_url:x.source_url||x.link,author:x.author||x.source_author,platform:x.platform,verification_status:x.verification_status,related_coverage:x.related_coverage||[],coverage_count:x.coverage_count||0,importance_breakdown:x.importance_breakdown,topics:x.topics,release_metrics:x.release_metrics};
   };
   fetch(base+"/api/news?limit=200").then(r=>r.json()).then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
   fetch(base+"/api/market-state",{cache:"no-store"}).then(r=>r.json()).then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar);if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...data.tickers}));}}).catch(()=>{});
