@@ -15,7 +15,6 @@ from .gdelt import GDELTDiscovery
 from .api import build_app
 from .websocket import load_websocket_feeds, run_ws_adapter, market_event_worker
 from .public_scraper import PublicAnnouncementScraper
-from .fred_macro import run_fred_macro_fallback
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("market_radar")
@@ -54,7 +53,6 @@ async def run():
 
         tasks = [
             asyncio.create_task(collector.run_forever(), name="rss-collector"),
-            asyncio.create_task(run_fred_macro_fallback(session, store, hub, collector), name="fred-macro-fallback"),
             asyncio.create_task(xintel.run(), name="x-watchlist"),
             asyncio.create_task(gdelt.run(), name="gdelt-discovery"),
             asyncio.create_task(scraper.run(), name="official-public-scraper"),
