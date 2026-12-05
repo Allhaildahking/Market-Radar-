@@ -59,7 +59,7 @@ def analyze_story(item):
 
     # Only infer FX pairs when a country/currency and a market-moving macro
     # channel are both present. No direction is asserted without expectations data.
-    macro_channel = bool(re.search(r"\\b(rate|rates|interest|monetary policy|central bank|inflation|cpi|pce|payroll|employment|unemployment|gdp|trade balance|intervention)\\b", lower))
+    macro_channel = bool(re.search(r"\b(rate|rates|interest|monetary policy|central bank|inflation|cpi|pce|payroll|employment|unemployment|gdp|trade balance|intervention)\b", lower))
     if not pairs and macro_channel:
         pair_map = [
             (("federal reserve", "fed ", "united states", "u.s.", "us inflation", "us cpi", "nonfarm payroll"), [
