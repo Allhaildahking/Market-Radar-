@@ -95,7 +95,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             limit = int(request.query.get("limit", 200))
         except (TypeError, ValueError):
             limit = 200
-        items = store.latest_items(2000)
+        items = [item for item in store.latest_items(2000) if item.get("event_type") != "macro_release_snapshot"]
         items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or item.get("detected") or "", reverse=True)
         for item in items:
             item["is_historical"] = bool(item.get("historical_seed") or item.get("stale_archive"))
@@ -113,6 +113,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         except (TypeError,ValueError):
             return web.json_response({"error":"limit and after_id must be integers"},status=400)
         rows=store.stream_events_after(after_id,limit) if after_id else store.latest_stream_events(limit)
+        rows=[row for row in rows if not (row.get("event") in {"news","story_update"} and isinstance(row.get("data"),dict) and row["data"].get("event_type")=="macro_release_snapshot")]
         return web.json_response({"events":rows,"count":len(rows),
             "cursor":rows[-1]["id"] if rows else after_id,"durable":True})
 
