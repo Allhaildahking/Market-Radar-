@@ -71,3 +71,39 @@ def test_news_places_undated_bootstrap_below_dated_stories_and_hides_internal_su
     data = asyncio.run(_request(app, "/api/news?limit=20"))
     assert [item["id"] for item in data["items"]] == ["dated", "undated"]
     assert data["items"][1]["summary"] == ""
+
+
+def test_news_reclassifies_legacy_cftc_housekeeping_as_low_business_coverage():
+    items = [{
+        "id": "old-cftc-order",
+        "source": "U.S. CFTC",
+        "title": "CFTC Secures Court Order Directing Louisiana Man in Civil Fraud Case",
+        "summary": "Routine civil fraud enforcement action.",
+        "category": "Macro",
+        "level": "HIGH",
+        "score": 88,
+        "published": "2026-12-05T10:00:00+00:00",
+    }]
+    app = build_app(EventHub(), FakeStore(items), object(), object())
+    data = asyncio.run(_request(app, "/api/news?limit=20"))
+    story = data["items"][0]
+    assert story["category"] == "Business"
+    assert story["level"] == "LOW"
+    assert story["score"] == 1
+
+
+def test_calendar_api_hides_legacy_statistics_canada_boilerplate():
+    hub = EventHub()
+    hub.calendar_events = {
+        "junk": {
+            "id": "junk", "title": "This list is compiled for planning purposes only.",
+            "source": "Statistics Canada", "starts_at": "2026-12-05T13:30:00+00:00",
+        },
+        "valid": {
+            "id": "valid", "title": "Labour Force Survey, November 2026",
+            "source": "Statistics Canada", "starts_at": "2026-12-05T13:30:00+00:00",
+        },
+    }
+    app = build_app(hub, FakeStore([]), object(), object())
+    data = asyncio.run(_request(app, "/api/calendar"))
+    assert [event["id"] for event in data["events"]] == ["valid"]
