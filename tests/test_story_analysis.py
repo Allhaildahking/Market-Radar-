@@ -41,3 +41,7 @@ def test_official_source_flag_must_be_explicit():
 def test_calendar_month_may_is_not_treated_as_conditional_language():
     result = classify("Central bank schedules its policy meeting for May 2027")
     assert result.importance_breakdown["uncertainty_adjustment"] == 0
+
+def test_bank_of_england_acronym_does_not_match_boeing():
+    analysis = analyze_story({"title": "Boeing says interest rates affect aircraft demand", "summary": "", "source": "Publisher"})
+    assert analysis["currency_pairs"] == []
