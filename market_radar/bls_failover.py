@@ -189,7 +189,7 @@ def parse_new_york_fed_bls_calendar(html, year, month, retrieved_at=None):
         if event:
             event.update({
                 "schedule_provider": "Federal Reserve Bank of New York",
-                "schedule_provider_url": NYFED_CALENDAR_URL,
+                "schedule_provider_url": f"{NYFED_CALENDAR_URL}i-{local.strftime('%b').lower()}{year % 100:02d}.html",
                 "schedule_status": "tentative",
                 "fallback_source": True,
                 "fetched_at": retrieved_at.isoformat(),
