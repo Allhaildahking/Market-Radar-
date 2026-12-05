@@ -95,7 +95,8 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             limit = int(request.query.get("limit", 200))
         except (TypeError, ValueError):
             limit = 200
-        items = store.latest_items(2000)
+        items = [item for item in store.latest_items(2000)
+                 if item.get("event_type") != "macro_release_snapshot"]
         items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or item.get("detected") or "", reverse=True)
         for item in items:
             item["is_historical"] = bool(item.get("historical_seed") or item.get("stale_archive"))
