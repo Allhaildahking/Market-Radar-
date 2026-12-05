@@ -26,7 +26,7 @@ def test_us_rate_story_maps_major_fx_pairs_without_direction():
     analysis = analyze_story({"title": "Federal Reserve may hold interest rates", "summary": "US inflation remains elevated.", "source": "Publisher", "score": 72})
     assert {item["pair"] for item in analysis["currency_pairs"]} == {"EUR/USD", "GBP/USD", "USD/JPY"}
     assert all(item["direction"] == "Unresolved" for item in analysis["currency_pairs"])
-    assert analysis["market_scores"]["FX"] == 72
+    assert {row["market"] for row in analysis["market_relevance"] if row["status"] == "EXPOSED"} >= {"FX", "Bonds", "Equities"}
 
 def test_fred_blog_category_does_not_create_primary_source_claim():
     from market_radar.intelligence import source_event
