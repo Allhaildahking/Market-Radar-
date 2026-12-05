@@ -74,24 +74,24 @@ def build_nfp_snapshot_from_feed(xml_body, detected_at=None, max_age_days=75, ma
     unemployment_rate = rates[period]
     reference_month = period_date.strftime("%B %Y")
     signed_jobs = f"{payroll_change:+,}"
-    title = (f"US jobs data (FRED mirror): payrolls {signed_jobs}; "
+    title = (f"U.S. employment indicators: payrolls {signed_jobs}; "
              f"unemployment {unemployment_rate:.1f}% ({reference_month})")
     summary = (
-        f"FRED-derived PAYEMS and UNRATE observations for {reference_month}: payroll employment "
-        f"changed by {signed_jobs} jobs and unemployment was {unemployment_rate:.1f}%. "
-        "This is a secondary data mirror, not a direct BLS release feed. Values may be revised; "
-        "no market consensus or verified publication time is supplied."
+        f"Federal Reserve Economic Data for {reference_month}: payroll employment changed by "
+        f"{signed_jobs} jobs and unemployment was {unemployment_rate:.1f}%. "
+        "This monthly data snapshot is not the BLS Employment Situation report. Figures may be revised; "
+        "no market consensus estimate is provided."
     )
     detected = now.astimezone(timezone.utc).isoformat()
     identity = f"FRED-PAYEMS|{period}|{payroll_change}|{unemployment_rate:.3f}"
     item_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()
     return {
         "id": item_id,
-        "source": "FRED via UnlimitedPipe mirror",
+        "source": "Federal Reserve Economic Data",
         "title": title,
         "summary": summary,
         "link": PAYEMS_URL,
-        "source_url": MIRROR_URLS[0],
+        "source_url": PAYEMS_URL,
         "published": detected,
         "source_published_at": None,
         "detected": detected,
@@ -104,16 +104,16 @@ def build_nfp_snapshot_from_feed(xml_body, detected_at=None, max_age_days=75, ma
         "score": 8,
         "assets": ["USD / DXY", "GOLD / XAUUSD", "FOREX", "EQUITIES"],
         "bias": "NEUTRAL",
-        "reason": "Secondary monthly employment snapshot from FRED PAYEMS and UNRATE series",
+        "reason": "Monthly employment indicators from Federal Reserve Economic Data",
         "event_type": "macro_release_snapshot",
         "data_period": period,
         "source_fallback": "unlimitedpipe_fred_rss_mirror",
         "verification_status": "SECONDARY_FRED_SERIES_BLS_DERIVED_VIA_PUBLIC_MIRROR",
         "release_metrics": {
             "indicator": "NFP",
-            "source": "FRED (BLS-derived PAYEMS and UNRATE series)",
+            "source": "Federal Reserve Economic Data",
             "source_url": PAYEMS_URL,
-            "status": "actuals_from_secondary_fred_mirror",
+            "status": "actuals_from_secondary_data",
             "reference_month": reference_month,
             "nonfarm_payroll_change": payroll_change,
             "unemployment_rate_percent": unemployment_rate,
