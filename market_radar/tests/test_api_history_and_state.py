@@ -6,11 +6,18 @@ from market_radar.stream import EventHub
 
 
 class FakeStore:
-    def __init__(self, items):
+    def __init__(self, items, stream_events=None):
         self.items = items
+        self.stream_events = stream_events or []
 
     def latest_items(self, limit=50):
         return self.items[:limit]
+
+    def latest_stream_events(self, limit=500):
+        return self.stream_events[-limit:]
+
+    def stream_events_after(self, after_id=0, limit=500):
+        return [row for row in self.stream_events if row["id"] > after_id][:limit]
 
 
 async def _request(app, path):
@@ -33,6 +40,8 @@ def test_news_keeps_previously_published_items_and_caps_at_200():
     items += [
         {"id": "archive", "historical_seed": True},
         {"id": "stale-archive", "stale_archive": True},
+        {"id": "legacy-fred-snapshot", "event_type": "macro_release_snapshot",
+         "source": "Federal Reserve Economic Data", "published": "2026-12-05T11:13:00+00:00"},
     ]
     hub = EventHub()
     app = build_app(hub, FakeStore(items), object(), object())
@@ -41,7 +50,7 @@ def test_news_keeps_previously_published_items_and_caps_at_200():
 
     assert len(data["items"]) == 200
     assert data["items"][0]["id"] == "story-0"
-    assert all(item["id"] not in {"archive", "stale-archive"} for item in data["items"])
+    assert all(item["id"] not in {"archive", "stale-archive", "legacy-fred-snapshot"} for item in data["items"])
 
 
 def test_market_state_returns_recent_liquidations_summary_and_tickers():
@@ -57,3 +66,15 @@ def test_market_state_returns_recent_liquidations_summary_and_tickers():
         assert data["tickers"]["BTCUSDT"]["price"] == 99000
 
     asyncio.run(scenario())
+
+
+def test_history_hides_legacy_fred_snapshot_but_advances_cursor():
+    rows = [
+        {"id": 10, "event": "news", "data": {"event_type": "macro_release_snapshot"}},
+        {"id": 11, "event": "news", "data": {"event_type": "news", "title": "Current report"}},
+    ]
+    app = build_app(EventHub(), FakeStore([], rows), object(), object())
+    data = asyncio.run(_request(app, "/api/history?limit=20"))
+    assert data["count"] == 1
+    assert data["events"][0]["id"] == 11
+    assert data["cursor"] == 11
