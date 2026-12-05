@@ -20,6 +20,19 @@ export type Story = {
   coverage_count?: number;
   importance_breakdown?: Record<string, number>;
   topics?: string[];
+  source_role?: string;
+  source_status?: string;
+  publisher?: string;
+  additional_reporting_count?: number;
+  analysis_version?: string;
+  why_it_matters?: string;
+  what_to_watch?: string;
+  analysis_disclaimer?: string;
+  analysis_is_conditional?: boolean;
+  editorial_topics?: string[];
+  market_exposure?: { market: string; relationship: string; direction: string; reason: string }[];
+  market_relevance?: { market: string; status: string }[];
+  currency_pairs?: { pair: string; relationship: string; direction: string; confidence: string; reason: string }[];
   release_metrics?: {
     indicator?: string;
     source: string;

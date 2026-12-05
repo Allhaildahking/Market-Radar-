@@ -29,9 +29,11 @@ RULES = [
     (2, ["gold", "bullion", "xauusd", "bitcoin", "btc", "ethereum", "crypto", "oil", "crude", "dollar", "dxy", "forex", "earnings", "sec", "etf", "exchange", "stablecoin", "liquidation", "whale transfer"]),
 ]
 ASSET_TERMS = {
-    "GOLD / XAUUSD": ["gold", "bullion", "xauusd", "precious metal", "inflation", "cpi", "pce", "federal reserve", "fed", "interest rate", "fomc", "treasury yield"],
-    "USD / DXY": ["dollar", "dxy", "federal reserve", "fed", "cpi", "pce", "payroll", "treasury yield"],
-    "FOREX": ["forex", "fx", "eurusd", "gbpusd", "usdjpy", "ecb", "boj", "boe"],
+    # Only attach an instrument when the story explicitly identifies it.
+    # Macro transmission channels are derived separately by story_analysis.py.
+    "GOLD / XAUUSD": ["gold", "bullion", "xauusd", "precious metal"],
+    "USD / DXY": ["dollar index", "dxy", "usd index"],
+    "FOREX": ["forex", "fx market", "eurusd", "gbpusd", "usdjpy", "usdcad", "audusd", "nzdusd"],
     "CRYPTO": ["bitcoin", "btc", "ethereum", "eth", "crypto", "binance", "stablecoin", "token"],
     "OIL / ENERGY": ["oil", "crude", "opec", "brent", "wti", "natural gas"],
     "EQUITIES": ["stock", "shares", "nasdaq", "s&p", "dow", "earnings", "sec", "nvidia", "apple", "microsoft"],
@@ -123,10 +125,19 @@ def classify(title: str, summary: str = "") -> Classification:
 
     assets = [asset for asset, terms in ASSET_TERMS.items()
               if any(_contains(lower, term) for term in terms)]
+    us_macro = bool(re.search(r"\b(us|u\.s\.|united states|federal reserve|fed|fomc)\b", lower) and
+                    re.search(r"\b(cpi|inflation|pce|payrolls?|interest rate|monetary policy)\b", lower))
+    if us_macro and "USD / DXY" not in assets:
+        assets.append("USD / DXY")
     if not assets:
         assets = ["GENERAL MARKETS"]
     matched_event = is_market_relevant(title, summary)
     score, components = _score_event(lower, assets, matched_event, routine)
+    # Conditional language is less informative than a confirmed policy action.
+    conditional = bool(re.search(r"\b(may|might|could)\s+(?:still\s+|further\s+)?(raise|cut|hike|lower|increase|decrease|hold|announce|introduce|impose|intervene|tighten|ease|be|face|consider|signal|move|fall|rise|surge|drop)\b|\b(possible|potential|potentially|considering|weighing|plans? to|expects? to)\b", lower))
+    uncertainty_adjustment = 12 if conditional and not routine else 0
+    score = max(0, score - uncertainty_adjustment)
+    components["uncertainty_adjustment"] = -uncertainty_adjustment
     if routine:
         matched = ["routine regulatory notice"]
     level = next((name for threshold, name in LEVEL_THRESHOLDS if score >= threshold), "LOW")

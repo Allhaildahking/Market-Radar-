@@ -88,7 +88,7 @@ def retry_after_seconds(value, fallback=300, minimum=30, maximum=21600):
         delay = fallback
     return max(minimum, min(maximum, int(delay)))
 
-def normalize(source: str, entry: dict, transport="rss") -> dict | None:
+def normalize(source: str, entry: dict, transport="rss", is_original_source=False) -> dict | None:
     title = clean_text(entry.get("title", ""), 350)
     link = (entry.get("link") or entry.get("url") or "").strip()
     if not title:
@@ -104,6 +104,7 @@ def normalize(source: str, entry: dict, transport="rss") -> dict | None:
         published_at=published_dt, detected_at=now,
         payload={"summary": summary, "delay": f"{delay:.1f}s" if delay is not None else None,
                  "updated_at": updated_dt.isoformat() if updated_dt else None,
+                 "is_original_source": bool(is_original_source),
                  "level": result.level, "score": result.score, "assets": result.assets, "reason": result.reason,
                  "impact": result.impact, "bias": result.bias,
                  "importance_breakdown": result.importance_breakdown, "scoring_model": "weighted_v2"},
@@ -221,7 +222,7 @@ class Collector:
                                 mirror.raise_for_status()
                                 parsed_mirror = feedparser.parse(await mirror.read())
                             for entry in reversed(parsed_mirror.entries):
-                                candidate = normalize(name, entry)
+                                candidate = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")) )
                                 if candidate and published_is_fresh(candidate.get("published"), max_age_hours=72):
                                     candidate["release_metrics"] = parse_bls_release_metrics(candidate["title"], clean_text(entry.get("summary", ""), 5000))
                                     candidate["source_fallback"] = "official_bls_rss_mirror"
@@ -239,6 +240,7 @@ class Collector:
                                 html = await fallback.read()
                             item = parse_bls_release_html(html, name)
                             if item:
+                                item["is_original_source"] = True
                                 transport = "official_html_fallback"
                         except asyncio.CancelledError:
                             raise
@@ -295,7 +297,7 @@ class Collector:
                 visible = 0
                 archived = 0
                 for entry in reversed(entries):
-                    item = normalize(name, entry)
+                    item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")) )
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
@@ -320,7 +322,7 @@ class Collector:
             else:
                 self.bootstrapped.add(name)
                 for entry in reversed(entries):
-                    item = normalize(name, entry)
+                    item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")) )
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
@@ -340,7 +342,7 @@ class Collector:
             metrics.record("rss_fetch_parse_publish", elapsed)
             self._set_source_health(name, "ok", last_success=datetime.now(timezone.utc).isoformat(),
                 last_ms=round(elapsed, 2), entries=len(entries),
-                published_or_seeded=sum(1 for entry in entries if normalize(name, entry) is not None))
+                published_or_seeded=sum(1 for entry in entries if normalize(name, entry, is_original_source=bool(feed.get("is_original_source"))) is not None))
         except asyncio.CancelledError:
             raise
         except Exception as exc:

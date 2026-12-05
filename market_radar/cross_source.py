@@ -3,6 +3,7 @@ import re
 from .storage import write_store
 from .latency import metrics
 from .classifier import classify
+from .story_analysis import analyze_story
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -79,6 +80,7 @@ async def publish_source_event(item, store, hub):
     item["timestamp_valid"] = timing["timestamp_valid"]
     item["source_lag_ms"] = round(timing["source_lag_ms"], 3) if timing["source_lag_ms"] is not None else None
     classification = classify(item.get("title", ""), item.get("summary", ""))
+    item.update(analyze_story(item))
     item.setdefault("impact", item.get("level") or classification.impact)
     item.setdefault("bias", classification.bias)
     item.setdefault("assets", classification.assets)
@@ -96,6 +98,7 @@ async def publish_source_event(item, store, hub):
     item["related_coverage"] = related
     item["coverage_count"] = len(related)
     item["coverage_status"] = "ADDITIONAL_REPORTING_FOUND"
+    item.update(analyze_story(item))
     if hasattr(store, "update_item"):
         await write_store(store, "update_item", item)
     await hub.publish("story_update", item)
@@ -111,6 +114,7 @@ async def publish_source_event(item, store, hub):
             })
             prior["coverage_count"] = len(coverage)
             prior["coverage_status"] = "ADDITIONAL_REPORTING_FOUND"
+            prior.update(analyze_story(prior))
             await write_store(store, "update_item", prior)
             await hub.publish("story_update", prior)
     return item
