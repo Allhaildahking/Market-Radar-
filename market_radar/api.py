@@ -45,6 +45,19 @@ async def cors_middleware(request, handler):
 def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     app = web.Application(middlewares=[cors_middleware], client_max_size=256 * 1024)
 
+    async def cors_prepare(request, response):
+        # SSE calls response.prepare() inside its handler, before middleware returns.
+        # Attach the exact allowlisted origin at aiohttp's pre-headers hook.
+        origin = request.headers.get("Origin", "")
+        if origin and _origin_allowed(origin):
+            response.headers["Access-Control-Allow-Origin"] = origin.rstrip("/")
+            response.headers["Vary"] = "Origin"
+            response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+            response.headers["Access-Control-Allow-Headers"] = "Content-Type, Last-Event-ID, Cache-Control, Authorization"
+            response.headers["Access-Control-Max-Age"] = "600"
+
+    app.on_response_prepare.append(cors_prepare)
+
     async def health(_):
         calendar_sources = getattr(hub, "calendar_sources", {})
         calendar_healthy = any(item.get("status") == "ok" and item.get("events", 0) > 0 for item in calendar_sources.values())
