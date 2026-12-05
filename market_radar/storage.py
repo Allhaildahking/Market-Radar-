@@ -2,6 +2,7 @@
 import asyncio
 import json
 import inspect
+import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -16,6 +17,7 @@ class Store:
         database = Path(path)
         database.parent.mkdir(parents=True, exist_ok=True)
         self._lock = RLock()
+        self.stream_event_max_rows = max(1000, int(os.getenv("STREAM_EVENT_MAX_ROWS", "100000")))
         self.db = sqlite3.connect(str(database), check_same_thread=False, timeout=15)
         self.db.execute("PRAGMA busy_timeout = 15000")
         self.db.execute("PRAGMA journal_mode = WAL")
@@ -67,7 +69,86 @@ class Store:
         self.db.execute(
             "CREATE INDEX IF NOT EXISTS idx_calendar_starts_at ON calendar_events(starts_at)"
         )
+        self.db.execute(
+            """CREATE TABLE IF NOT EXISTS stream_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_type TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_stream_events_created ON stream_events(created_at)")
         self.db.commit()
+
+    def save_stream_event(self, event_type, payload):
+        """Commit a delivery event and return its durable monotonic SSE cursor."""
+        encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+        created_at = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            cursor = self.db.execute(
+                "INSERT INTO stream_events (event_type, payload, created_at) VALUES (?, ?, ?)",
+                (str(event_type), encoded, created_at),
+            )
+            event_id = int(cursor.lastrowid)
+            if event_id > self.stream_event_max_rows:
+                cutoff = event_id - self.stream_event_max_rows
+                self.db.execute("DELETE FROM stream_events WHERE event_id <= ?", (cutoff,))
+            self.db.commit()
+            return event_id
+
+    def stream_event_bounds(self):
+        with self._lock:
+            row = self.db.execute("SELECT COALESCE(MIN(event_id),0), COALESCE(MAX(event_id),0) FROM stream_events").fetchone()
+        return {"oldest": int(row[0]), "latest": int(row[1])}
+
+    def stream_replay_snapshot(self, after_id=0, limit=500):
+        """Atomically capture a replay high-water mark and its corresponding rows."""
+        limit = max(1, min(int(limit), 500))
+        after_id = max(0, int(after_id))
+        with self._lock:
+            oldest, latest = self.db.execute(
+                "SELECT COALESCE(MIN(event_id),0), COALESCE(MAX(event_id),0) FROM stream_events"
+            ).fetchone()
+            if after_id == 0:
+                rows = self.db.execute(
+                    """SELECT event_id,event_type,payload,created_at FROM (
+                         SELECT event_id,event_type,payload,created_at FROM stream_events
+                         WHERE event_id <= ? ORDER BY event_id DESC LIMIT ?
+                       ) ORDER BY event_id ASC""", (latest, limit)
+                ).fetchall()
+            else:
+                rows = self.db.execute(
+                    """SELECT event_id,event_type,payload,created_at FROM stream_events
+                       WHERE event_id > ? AND event_id <= ? ORDER BY event_id ASC LIMIT ?""",
+                    (after_id, latest, limit)
+                ).fetchall()
+        events = []
+        for event_id,event_type,payload,created_at in rows:
+            try:
+                events.append({"id":int(event_id),"event":event_type,
+                               "data":json.loads(payload),"created_at":created_at})
+            except (TypeError,json.JSONDecodeError):
+                continue
+        return {"oldest":int(oldest),"latest":int(latest),"events":events}
+
+    def stream_events_after(self, after_id=0, limit=500):
+        limit = max(1, min(int(limit), 500))
+        with self._lock:
+            rows = self.db.execute(
+                "SELECT event_id,event_type,payload,created_at FROM stream_events WHERE event_id > ? ORDER BY event_id ASC LIMIT ?",
+                (max(0, int(after_id)), limit)).fetchall()
+        return [{"id":int(i),"event":t,"data":json.loads(p),"created_at":c}
+                for i,t,p,c in rows if p]
+
+    def latest_stream_events(self, limit=500):
+        limit = max(1, min(int(limit), 500))
+        with self._lock:
+            rows = self.db.execute(
+                """SELECT event_id,event_type,payload,created_at FROM (
+                     SELECT event_id,event_type,payload,created_at FROM stream_events
+                     ORDER BY event_id DESC LIMIT ?) ORDER BY event_id ASC""",(limit,)).fetchall()
+        return [{"id":int(i),"event":t,"data":json.loads(p),"created_at":c}
+                for i,t,p,c in rows if p]
 
     def has_seen(self, item_id):
         with self._lock:
@@ -111,7 +192,7 @@ class Store:
 
     async def write(self, operation, *args, **kwargs):
         """Queue a supported database mutation and await its committed result."""
-        allowed = {"save_item", "update_item", "update_source", "save_calendar_event", "delete_calendar_event"}
+        allowed = {"save_item", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event"}
         if operation not in allowed:
             raise ValueError(f"Unsupported queued SQLite operation: {operation}")
         queue = getattr(self, "_write_queue", None)

@@ -1,6 +1,8 @@
 """Fast local cross-source matching with publication-time safeguards."""
 import re
 from .storage import write_store
+from .latency import metrics
+from .classifier import classify
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -72,7 +74,15 @@ def find_related(item, store, threshold=0.42, limit=5, max_age_hours=72):
 
 
 async def publish_source_event(item, store, hub):
-    """Publish immediately, then attach related reporting without delaying first alert."""
+    """Persist and publish a classified event before asynchronous story enrichment."""
+    timing = metrics.record_source(item.get("source"), item.get("published"), item.get("detected"))
+    item["timestamp_valid"] = timing["timestamp_valid"]
+    item["source_lag_ms"] = round(timing["source_lag_ms"], 3) if timing["source_lag_ms"] is not None else None
+    classification = classify(item.get("title", ""), item.get("summary", ""))
+    item.setdefault("impact", item.get("level") or classification.impact)
+    item.setdefault("bias", classification.bias)
+    item.setdefault("assets", classification.assets)
+    item.setdefault("event_type", "news")
     inserted = await write_store(store, "save_item", item)
     if inserted is False:
         return None

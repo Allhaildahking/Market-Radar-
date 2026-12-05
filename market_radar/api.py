@@ -10,34 +10,47 @@ from .intelligence import source_event
 from .latency import metrics
 from .events import build_dedupe_key
 
-_ALLOWED = [value.strip() for value in os.getenv("MARKET_RADAR_CORS_ORIGINS", "https://market-radar-web.onrender.com,http://localhost:3000,http://127.0.0.1:3000").split(",") if value.strip()]
+_ALLOWED = [v.strip().rstrip("/") for v in os.getenv(
+    "MARKET_RADAR_CORS_ORIGINS",
+    "https://market-radar-web.onrender.com,http://localhost:3000,http://127.0.0.1:3000"
+).split(",") if v.strip() and v.strip() != "*"]
+
+def _origin_allowed(origin):
+    return not origin or origin.rstrip("/") in _ALLOWED
 
 @web.middleware
 async def cors_middleware(request, handler):
-    if request.method == "OPTIONS":
-        response = web.Response(status=204)
+    origin=request.headers.get("Origin","")
+    if not _origin_allowed(origin):
+        return web.json_response({"error":"origin not allowed"},status=403)
+    if request.method=="OPTIONS":
+        response=web.Response(status=204)
     else:
-        response = await handler(request)
-    origin = request.headers.get("Origin", "")
-    allowed = "*" if "*" in _ALLOWED else (origin if origin in _ALLOWED else None)
-    if allowed:
-        response.headers["Access-Control-Allow-Origin"] = allowed
-        response.headers["Vary"] = "Origin"
-        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Last-Event-ID, Cache-Control, Authorization"
-        response.headers["Access-Control-Max-Age"] = "600"
+        token=os.getenv("MARKET_RADAR_READ_TOKEN","").strip()
+        if token and request.method=="GET" and request.path.startswith("/api/"):
+            auth=request.headers.get("Authorization","")
+            query=request.query.get("token","")
+            if not (secrets.compare_digest(auth,"Bearer "+token) or
+                    (query and secrets.compare_digest(query,token))):
+                return web.json_response({"error":"unauthorized"},status=401)
+        response=await handler(request)
+    if origin:
+        response.headers["Access-Control-Allow-Origin"]=origin.rstrip("/")
+        response.headers["Vary"]="Origin"
+        response.headers["Access-Control-Allow-Methods"]="GET, POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"]="Content-Type, Last-Event-ID, Cache-Control, Authorization"
+        response.headers["Access-Control-Max-Age"]="600"
     return response
 
 def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     app = web.Application(middlewares=[cors_middleware], client_max_size=256 * 1024)
 
     async def cors_prepare(request, response):
-        # aiohttp prepares SSE headers before the stream handler returns.
-        # Add CORS here so EventSource receives the header on the first byte.
+        # SSE calls response.prepare() inside its handler, before middleware returns.
+        # Attach the exact allowlisted origin at aiohttp's pre-headers hook.
         origin = request.headers.get("Origin", "")
-        allowed = "*" if "*" in _ALLOWED else (origin if origin in _ALLOWED else None)
-        if allowed:
-            response.headers["Access-Control-Allow-Origin"] = allowed
+        if origin and _origin_allowed(origin):
+            response.headers["Access-Control-Allow-Origin"] = origin.rstrip("/")
             response.headers["Vary"] = "Origin"
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
             response.headers["Access-Control-Allow-Headers"] = "Content-Type, Last-Event-ID, Cache-Control, Authorization"
@@ -68,7 +81,10 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "degraded_sources": degraded_sources, "degraded_components": degraded_components,
             "calendar": {"status": "ok" if calendar_healthy else "degraded",
                          "events": len(getattr(hub, "calendar_events", {})), "sources": calendar_sources},
-            "stream": hub.status(), "x_intel": x_state,
+            "stream": hub.status(), "active_sse_clients": len(hub.clients),
+            "source_freshness": {name: {key: state.get(key) for key in ("status","last_success","last_checked","last_error","consecutive_failures","lag_ms","last_ms") if key in state}
+                                 for name,state in collector.source_health.items()},
+            "x_intel": x_state,
             "gdelt": gdelt_state,
             "public_scraper": scraper.status() if scraper else {"enabled": False},
             "sources": collector.source_health, "latency": metrics.snapshot(),
@@ -85,6 +101,16 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
 
     async def stream(request):
         return await hub.sse(request)
+
+    async def history(request):
+        try:
+            limit=min(500,max(1,int(request.query.get("limit",200))))
+            after_id=max(0,int(request.query.get("after_id",0)))
+        except (TypeError,ValueError):
+            return web.json_response({"error":"limit and after_id must be integers"},status=400)
+        rows=store.stream_events_after(after_id,limit) if after_id else store.latest_stream_events(limit)
+        return web.json_response({"events":rows,"count":len(rows),
+            "cursor":rows[-1]["id"] if rows else after_id,"durable":True})
 
     async def sources(_):
         return web.json_response({
@@ -176,6 +202,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     app.router.add_get("/health", health)
     app.router.add_get("/api/news", news)
     app.router.add_get("/api/stream", stream)
+    app.router.add_get("/api/history", history)
     app.router.add_get("/api/sources", sources)
     app.router.add_get("/api/latency", latency)
     app.router.add_get("/api/events", events)
