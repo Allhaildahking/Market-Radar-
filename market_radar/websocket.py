@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import random
+import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -80,18 +81,19 @@ def event_from_ws_payload(source: str, data: Any) -> MarketEvent | None:
 
 
 async def run_ws_adapter(feed: dict[str, Any], queue: asyncio.Queue[MarketEvent]) -> None:
-    """Reconnect forever; socket keepalives continue while downstream queue drains."""
+    """Reconnect forever; reset backoff only after a stable 60-second session."""
     backoff = 1.0
     name, uri = feed["name"], feed["url"]
     subscription = feed.get("subscription")
     while True:
+        connected_at = None
         try:
             async with websockets.connect(
                 uri, ping_interval=20, ping_timeout=10, open_timeout=10,
                 close_timeout=5, max_size=1_048_576,
             ) as ws:
+                connected_at = time.monotonic()
                 log.info("WebSocket connected: %s", name)
-                backoff = 1.0
                 if subscription is not None:
                     await ws.send(json.dumps(subscription, separators=(",", ":")))
                 async for raw in ws:
@@ -102,16 +104,24 @@ async def run_ws_adapter(feed: dict[str, Any], queue: asyncio.Queue[MarketEvent]
                             await queue.put(event)
                     except (json.JSONDecodeError, TypeError, ValueError) as exc:
                         log.debug("Skipping malformed WebSocket message from %s: %s", name, exc)
+                raise OSError("WebSocket stream closed")
         except asyncio.CancelledError:
             raise
         except (WebSocketException, OSError, asyncio.TimeoutError) as exc:
+            uptime = time.monotonic() - connected_at if connected_at is not None else 0
+            if uptime >= 60:
+                backoff = 1.0
             delay = next_reconnect_delay(backoff, random.uniform(0, 0.5))
             log.warning("WebSocket %s disconnected (%s); retrying in %.1fs", name, exc, delay)
             await asyncio.sleep(delay)
             backoff = min(backoff * 2, 30.0)
-        except Exception:
-            log.exception("Unexpected WebSocket adapter failure for %s", name)
-            await asyncio.sleep(next_reconnect_delay(backoff))
+        except Exception as exc:
+            uptime = time.monotonic() - connected_at if connected_at is not None else 0
+            if uptime >= 60:
+                backoff = 1.0
+            delay = next_reconnect_delay(backoff, random.uniform(0, 0.5))
+            log.exception("Unexpected WebSocket adapter failure for %s; retrying in %.1fs", name, delay)
+            await asyncio.sleep(delay)
             backoff = min(backoff * 2, 30.0)
 
 
