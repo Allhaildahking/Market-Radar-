@@ -21,6 +21,10 @@ log = logging.getLogger("market_radar")
 async def run():
     store = Store(config.DATABASE_PATH)
     hub = EventHub()
+    # Restore the durable calendar independently from the high-churn SSE replay buffer.
+    hub.calendar_events = {
+        event["id"]: event for event in store.latest_calendar_events(20000)
+    }
     connector = TCPConnector(limit=60, ttl_dns_cache=300, keepalive_timeout=30)
     async with ClientSession(connector=connector) as session:
         telegram = Telegram(session, config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_CHAT_ID)
