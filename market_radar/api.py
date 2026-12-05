@@ -95,9 +95,13 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             limit = int(request.query.get("limit", 50))
         except (TypeError, ValueError):
             limit = 50
-        items = [item for item in store.latest_items(2000) if not item.get("historical_seed") and not item.get("stale_archive")]
+        items = store.latest_items(2000)
         items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or item.get("detected") or "", reverse=True)
-        return web.json_response({"items": items[:min(200, max(1, limit))]})
+        for item in items:
+            item["is_historical"] = bool(item.get("historical_seed") or item.get("stale_archive"))
+        capped = items[:min(200, max(1, limit))]
+        return web.json_response({"items": capped, "count": len(capped),
+                                  "available": len(items), "limit": min(200, max(1, limit))})
 
     async def stream(request):
         return await hub.sse(request)
