@@ -192,7 +192,7 @@ class PublicAnnouncementScraper:
                 "publication_time_status": "MISSING_ON_OFFICIAL_PAGE",
                 "verification_status": "OFFICIAL_PAGE_FETCHED_PUBLICATION_TIME_MISSING",
             })
-            self.store.save_item(item)
+            await self.store.write("save_item", item)
             return "undated"
 
         item = normalize(name, {
@@ -215,7 +215,7 @@ class PublicAnnouncementScraper:
         if not published_is_fresh(item.get("published"), max_age_hours=24):
             item["historical_seed"] = True
             item["stale_archive"] = True
-            self.store.save_item(item)
+            await self.store.write("save_item", item)
             return "stale"
 
         event = source_event(item, "official_announcement")
@@ -234,7 +234,7 @@ class PublicAnnouncementScraper:
         try:
             async with self.session.get(url, headers=headers, timeout=self.timeout) as response:
                 if response.status == 304:
-                    self.store.update_source(source_key, success=True)
+                    await self.store.write("update_source", source_key, success=True)
                     self.source_status[name] = {"status": "unchanged", "last_ms": round((time.perf_counter()-started)*1000, 2)}
                     return
                 response.raise_for_status()
@@ -242,8 +242,8 @@ class PublicAnnouncementScraper:
                 if "text/html" not in content_type and "application/xhtml" not in content_type:
                     raise ValueError("index did not return HTML")
                 html = await response.text(errors="replace")
-                self.store.update_source(
-                    source_key, etag=response.headers.get("ETag"),
+                await self.store.write(
+                    "update_source", source_key, etag=response.headers.get("ETag"),
                     modified=response.headers.get("Last-Modified"), success=True,
                 )
 
@@ -258,7 +258,7 @@ class PublicAnnouncementScraper:
                     })
                     if item and not self.store.has_seen(item["id"]):
                         item.update({"historical_seed": True, "category": "Macro", "publication_time_status": "NOT_FETCHED_BOOTSTRAP"})
-                        self.store.save_item(item)
+                        await self.store.write("save_item", item)
                         seeded += 1
                 self.bootstrapped.add(name)
                 log.info("Seeded %d existing index entries from %s without generating startup alerts", seeded, name)
@@ -292,7 +292,7 @@ class PublicAnnouncementScraper:
             raise
         except Exception as exc:
             self.last_error = str(exc)[:300]
-            self.store.update_source(source_key, error=self.last_error)
+            await self.store.write("update_source", source_key, error=self.last_error)
             self.source_status[name] = {"status": "error", "error": self.last_error}
             log.warning("Public source scraper %s failed: %s", name, exc)
 
