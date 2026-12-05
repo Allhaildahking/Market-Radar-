@@ -374,7 +374,7 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
     except (TypeError, ValueError):
         return 0
     attached = 0
-    for event in getattr(hub, "calendar_events", {}).values():
+    for event in tuple(getattr(hub, "calendar_events", {}).values()):
         event_title = str(event.get("title") or "").lower()
         if not any(term in event_title for term in title_needles):
             continue
@@ -423,7 +423,7 @@ async def _publish_events(hub, events, store=None):
     for event in events:
         title_key = re.sub(r"[^a-z0-9]+", "", event.get("title", "").lower())
         duplicate = None
-        for existing in hub.calendar_events.values():
+        for existing in tuple(hub.calendar_events.values()):
             if existing.get("starts_at") != event.get("starts_at"):
                 continue
             existing_key = re.sub(r"[^a-z0-9]+", "", existing.get("title", "").lower())
