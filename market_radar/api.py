@@ -9,6 +9,7 @@ from .cross_source import publish_source_event
 from .intelligence import source_event
 from .latency import metrics
 from .events import build_dedupe_key
+from .calendar import is_valid_calendar_event
 
 _ALLOWED = [v.strip().rstrip("/") for v in os.getenv(
     "MARKET_RADAR_CORS_ORIGINS",
@@ -144,7 +145,8 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     async def calendar(_):
         events = getattr(hub, "calendar_events", {})
         sources = getattr(hub, "calendar_sources", {})
-        items = sorted(events.values(), key=lambda item: item.get("starts_at", ""))
+        items = sorted((item for item in events.values() if is_valid_calendar_event(item)),
+                       key=lambda item: item.get("starts_at", ""))
         return web.json_response({
             "events": items,
             "sources": sources,
@@ -167,7 +169,8 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "liquidations": list(reversed(liquidations)),
             "liquidation_summary": summaries[-1] if summaries else None,
             "tickers": tickers,
-            "calendar": list(getattr(hub, "calendar_events", {}).values()),
+            "calendar": [item for item in getattr(hub, "calendar_events", {}).values()
+                         if is_valid_calendar_event(item)],
         })
 
     async def ingest(request):
