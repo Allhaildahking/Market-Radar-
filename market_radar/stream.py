@@ -35,6 +35,7 @@ class EventHub:
             gap={"reason":"replay_buffer_expired","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
         elif last_id == 0 and high > limit:
             gap={"reason":"initial_replay_truncated","requested_after":0,"oldest_available":oldest,"latest_available":high}
+            rows=rows[-limit:]
         elif len(rows)>limit:
             gap={"reason":"replay_limit_exceeded","requested_after":last_id,"oldest_available":oldest,"latest_available":high}; rows=rows[-limit:]
         return high,rows,gap
