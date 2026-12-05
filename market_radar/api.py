@@ -8,6 +8,7 @@ from .classifier import classify
 from .cross_source import publish_source_event
 from .intelligence import source_event
 from .latency import metrics
+from .events import build_dedupe_key
 
 _ALLOWED = [value.strip() for value in os.getenv("MARKET_RADAR_CORS_ORIGINS", "https://market-radar-web.onrender.com,http://localhost:3000,http://127.0.0.1:3000").split(",") if value.strip()]
 
@@ -147,15 +148,17 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         if not title or not source or not link or urlparse(link).scheme not in {"http", "https"}:
             return web.json_response({"error": "title, source and an http(s) link are required"}, status=422)
         summary = str(payload.get("summary") or "")[:2000]
-        identity = str(payload.get("id") or link)
-        item_id = hashlib.sha256((source + "|" + identity).encode()).hexdigest()
+        detected_at = datetime.now(timezone.utc)
+        dedupe_key = build_dedupe_key(title, link, detected_at)
+        item_id = dedupe_key
         if store.has_seen(item_id):
             return web.json_response({"status": "duplicate", "id": item_id}, status=200)
         classification = classify(title, summary)
         item = {
-            "id": item_id, "source": source, "title": title, "summary": summary,
+            "id": item_id, "dedupe_key": dedupe_key, "transport": "webhook",
+            "source": source, "title": title, "summary": summary,
             "link": link, "published": payload.get("published"),
-            "detected": datetime.now(timezone.utc).isoformat(),
+            "detected": detected_at.isoformat(),
             "level": classification.level, "score": classification.score,
             "assets": classification.assets, "reason": classification.reason,
             "category": payload.get("category") or ("Social" if payload.get("platform") == "x" else "Finance"),
