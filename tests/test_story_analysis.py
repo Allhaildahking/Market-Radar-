@@ -37,3 +37,7 @@ def test_official_source_flag_must_be_explicit():
     from market_radar.intelligence import source_event
     item = {"title": "Research note", "source": "Research publisher"}
     assert source_event(item, "central_bank")["is_original_source"] is False
+
+def test_calendar_month_may_is_not_treated_as_conditional_language():
+    result = classify("Central bank schedules its policy meeting for May 2027")
+    assert result.importance_breakdown["uncertainty_adjustment"] == 0
