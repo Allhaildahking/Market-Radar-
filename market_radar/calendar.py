@@ -258,6 +258,10 @@ def _parse_month(html, year, month):
             if title.casefold() in {
                 "consumer price index", "producer price index (ppi)",
                 "employment situation", "jolts",
+                "productivity & costs", "productivity and costs",
+                "u.s. import and export price indexes",
+                "import and export price indexes", "imports and exports",
+                "real earnings", "employment cost index",
             }:
                 continue
             tail, node = [], link.next_sibling
