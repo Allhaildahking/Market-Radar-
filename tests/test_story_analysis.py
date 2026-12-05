@@ -21,3 +21,19 @@ def test_non_philippines_story_does_not_invent_currency_pairs():
     analysis = analyze_story({"title": "Company reports quarterly earnings", "summary": "", "source": "Publisher"})
     assert analysis["currency_pairs"] == []
     assert analysis["market_exposure"] == []
+
+def test_us_rate_story_maps_major_fx_pairs_without_direction():
+    analysis = analyze_story({"title": "Federal Reserve may hold interest rates", "summary": "US inflation remains elevated.", "source": "Publisher", "score": 72})
+    assert {item["pair"] for item in analysis["currency_pairs"]} == {"EUR/USD", "GBP/USD", "USD/JPY"}
+    assert all(item["direction"] == "Unresolved" for item in analysis["currency_pairs"])
+    assert analysis["market_scores"]["FX"] == 72
+
+def test_fred_blog_category_does_not_create_primary_source_claim():
+    from market_radar.intelligence import source_event
+    item = {"title": "Research note", "source": "FRED Blog", "is_original_source": False}
+    assert source_event(item, "economic_data")["is_original_source"] is False
+
+def test_official_source_flag_must_be_explicit():
+    from market_radar.intelligence import source_event
+    item = {"title": "Research note", "source": "Research publisher"}
+    assert source_event(item, "central_bank")["is_original_source"] is False
