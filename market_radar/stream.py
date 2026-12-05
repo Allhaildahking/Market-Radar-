@@ -5,6 +5,13 @@ from aiohttp import web
 from .latency import metrics
 from .storage import write_store
 
+def _is_secondary_macro_snapshot(packet):
+    data = packet.get("data") if isinstance(packet, dict) else None
+    return (packet.get("event") in {"news", "story_update"}
+            and isinstance(data, dict)
+            and data.get("event_type") == "macro_release_snapshot")
+
+
 class EventHub:
     def __init__(self,replay_size=1000,client_queue_size=250,store=None):
         self.clients=set(); self.recent=deque(maxlen=replay_size)
@@ -30,7 +37,8 @@ class EventHub:
 
     def replay_plan(self,last_id,limit=100):
         high=self.sequence; oldest=self.recent[0]["id"] if self.recent else high+1
-        rows=[p for p in self.recent if p["id"]>last_id and p["id"]<=high]; gap=None
+        rows=[p for p in self.recent if p["id"]>last_id and p["id"]<=high
+              and not _is_secondary_macro_snapshot(p)]; gap=None
         if last_id>0 and last_id<oldest-1:
             gap={"reason":"replay_buffer_expired","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
         elif last_id == 0 and high > limit:
@@ -44,7 +52,9 @@ class EventHub:
         if not self.store:return self.replay_plan(last_id,limit)
         loop=asyncio.get_running_loop(); executor=getattr(self.store,"_writer_executor",None)
         snapshot=await loop.run_in_executor(executor,lambda:self.store.stream_replay_snapshot(last_id,limit))
-        high=snapshot["latest"]; oldest=snapshot["oldest"]; rows=snapshot["events"]; gap=None
+        high=snapshot["latest"]; oldest=snapshot["oldest"]
+        rows=[packet for packet in snapshot["events"] if not _is_secondary_macro_snapshot(packet)]
+        gap=None
         if last_id and oldest and last_id<oldest-1:
             gap={"reason":"replay_gap","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
         elif high-last_id>limit:
