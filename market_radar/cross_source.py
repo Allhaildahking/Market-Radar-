@@ -1,5 +1,6 @@
 """Fast local cross-source matching with publication-time safeguards."""
 import re
+from .storage import write_store
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -72,8 +73,8 @@ def find_related(item, store, threshold=0.42, limit=5, max_age_hours=72):
 
 async def publish_source_event(item, store, hub):
     """Publish immediately, then attach related reporting without delaying first alert."""
-    inserted = await store.write("save_item", item)
-    if not inserted:
+    inserted = await write_store(store, "save_item", item)
+    if inserted is False:
         return None
     await hub.publish("news", item)
     if item.get("release_metrics"):
@@ -86,7 +87,7 @@ async def publish_source_event(item, store, hub):
     item["coverage_count"] = len(related)
     item["coverage_status"] = "ADDITIONAL_REPORTING_FOUND"
     if hasattr(store, "update_item"):
-        await store.write("update_item", item)
+        await write_store(store, "update_item", item)
     await hub.publish("story_update", item)
     for reference in related:
         prior = next((row for row in store.latest_items(250) if row.get("id") == reference["id"]), None)
@@ -100,6 +101,6 @@ async def publish_source_event(item, store, hub):
             })
             prior["coverage_count"] = len(coverage)
             prior["coverage_status"] = "ADDITIONAL_REPORTING_FOUND"
-            await store.write("update_item", prior)
+            await write_store(store, "update_item", prior)
             await hub.publish("story_update", prior)
     return item
