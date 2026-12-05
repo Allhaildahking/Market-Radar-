@@ -112,10 +112,11 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             after_id=max(0,int(request.query.get("after_id",0)))
         except (TypeError,ValueError):
             return web.json_response({"error":"limit and after_id must be integers"},status=400)
-        rows=store.stream_events_after(after_id,limit) if after_id else store.latest_stream_events(limit)
-        rows=[row for row in rows if not (row.get("event") in {"news","story_update"} and isinstance(row.get("data"),dict) and row["data"].get("event_type")=="macro_release_snapshot")]
+        fetched=store.stream_events_after(after_id,limit) if after_id else store.latest_stream_events(limit)
+        cursor=fetched[-1]["id"] if fetched else after_id
+        rows=[row for row in fetched if not (row.get("event") in {"news","story_update"} and isinstance(row.get("data"),dict) and row["data"].get("event_type")=="macro_release_snapshot")]
         return web.json_response({"events":rows,"count":len(rows),
-            "cursor":rows[-1]["id"] if rows else after_id,"durable":True})
+            "cursor":cursor,"durable":True})
 
     async def sources(_):
         return web.json_response({
