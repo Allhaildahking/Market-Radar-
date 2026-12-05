@@ -2,7 +2,7 @@
 import re
 from .storage import write_store
 from .latency import metrics
-from .classifier import classify
+from .classifier import classify, apply_event_evolution_score
 from .story_analysis import analyze_story
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -146,6 +146,7 @@ async def publish_source_event(item, store, hub):
                 history.append(evolution_entry(item))
             prior["event_evolution"] = history[-20:]
             prior.update(analyze_story(prior))
+            prior.update(apply_event_evolution_score(prior))
             await write_store(store, "update_item", prior)
             await hub.publish("story_update", prior)
     return item
