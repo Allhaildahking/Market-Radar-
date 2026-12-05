@@ -14,6 +14,11 @@ class Classification:
     score: int
     assets: list[str]
     reason: str
+    bias: str = "NEUTRAL"
+
+    @property
+    def impact(self) -> str:
+        return self.level
 
 # Terms are matched as words/phrases, never arbitrary substrings ("sec" in
 # "securities"/"second", for example).
@@ -80,4 +85,9 @@ def classify(title: str, summary: str = "") -> Classification:
 
     level = next(name for name, value in LEVELS.items() if value == score)
     reason = ", ".join(dict.fromkeys(matched)) if matched else "General market headline"
-    return Classification(level=level, score=score, assets=assets, reason=reason)
+    positive = ("beats", "beat", "surges", "rallies", "record profit", "rate cut", "approval", "inflows", "ceasefire")
+    negative = ("misses", "missed", "falls", "drops", "crashes", "default", "bankruptcy", "outflows", "rate hike", "sanction", "invasion")
+    up = any(_contains(text, term) for term in positive)
+    down = any(_contains(text, term) for term in negative)
+    bias = "MIXED" if up and down else "BULLISH" if up else "BEARISH" if down else "NEUTRAL"
+    return Classification(level=level, score=score, assets=assets, reason=reason, bias=bias)
