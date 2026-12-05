@@ -54,7 +54,7 @@ export function useMarketRadar({
   const mapScore=(x:any)=>{const levelScore=(({CRITICAL:95,HIGH:80,MEDIUM:55,LOW:30} as Record<string,number>)[String(x.level)]??Math.min(100,Math.max(0,Number(x.score||50)*25)));return levelScore;};
   const isValidCalendarEvent=(event:any)=>{
    const title=String(event?.title||"").trim();
-   if(!title||!event?.starts_at||title.length<8||title.length>220||title.includes("@"))return false;
+   if(!title||!event?.starts_at||title.length>220||title.includes("@"))return false;
    if(String(event?.source||"").toLowerCase()!=="statistics canada")return true;
    const lower=title.toLowerCase();
    return title.length<=120&&!/[.!?]/.test(title)&&!/^\d{1,2},\s*\d{4}$/.test(title)&&
