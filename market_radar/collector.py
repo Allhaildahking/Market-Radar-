@@ -105,7 +105,7 @@ def normalize(source: str, entry: dict, transport="rss") -> dict | None:
         payload={"summary": summary, "delay": f"{delay:.1f}s" if delay is not None else None,
                  "updated_at": updated_dt.isoformat() if updated_dt else None,
                  "level": result.level, "score": result.score, "assets": result.assets, "reason": result.reason,
-                 "impact": result.impact, "bias": result.bias},
+                 "impact": result.impact, "bias": result.bias,\n                 "importance_breakdown": result.importance_breakdown},
         impact=result.impact, assets=result.assets, bias=result.bias,
     )
     return event.to_item()
