@@ -23,18 +23,31 @@ from .storage import write_store
 
 log = logging.getLogger("market_radar")
 
-def iso_from_entry(entry):
-    parsed = entry.get("published_parsed") or entry.get("updated_parsed")
+def _entry_datetime(entry, field):
+    parsed = entry.get(f"{field}_parsed")
     if parsed:
         import calendar
         return datetime.fromtimestamp(calendar.timegm(parsed), timezone.utc)
-    raw = entry.get("published") or entry.get("updated")
+    raw = entry.get(field)
     if raw:
         try:
-            return parsedate_to_datetime(raw).astimezone(timezone.utc)
-        except Exception:
+            value = parsedate_to_datetime(raw)
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=timezone.utc)
+            return value.astimezone(timezone.utc)
+        except (TypeError, ValueError, OverflowError):
             pass
     return None
+
+
+def iso_from_entry(entry):
+    """Return the publisher's original publication time only; never substitute updated time."""
+    return _entry_datetime(entry, "published")
+
+
+def updated_from_entry(entry):
+    """Return the publisher's separate modification/update time, when supplied."""
+    return _entry_datetime(entry, "updated")
 
 def published_is_fresh(value, max_age_hours=None):
     if max_age_hours is None:
@@ -82,6 +95,7 @@ def normalize(source: str, entry: dict, transport="rss") -> dict | None:
         return None
     summary = clean_text(entry.get("summary", "") or entry.get("description", ""), 500)
     published_dt = iso_from_entry(entry)
+    updated_dt = updated_from_entry(entry)
     now = datetime.now(timezone.utc)
     delay = max(0, (now - published_dt).total_seconds()) if published_dt else None
     result = classify(title, summary)
@@ -89,6 +103,7 @@ def normalize(source: str, entry: dict, transport="rss") -> dict | None:
         source=source, transport=transport, title=title, url=link or None,
         published_at=published_dt, detected_at=now,
         payload={"summary": summary, "delay": f"{delay:.1f}s" if delay is not None else None,
+                 "updated_at": updated_dt.isoformat() if updated_dt else None,
                  "level": result.level, "score": result.score, "assets": result.assets, "reason": result.reason,
                  "impact": result.impact, "bias": result.bias},
         impact=result.impact, assets=result.assets, bias=result.bias,

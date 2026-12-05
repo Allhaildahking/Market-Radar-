@@ -48,3 +48,34 @@ def test_rss_retry_after_honors_rate_limit_cooldown_and_http_dates():
     future = datetime.now(timezone.utc) + timedelta(hours=2)
     delay = retry_after_seconds(format_datetime(future), fallback=900, minimum=900, maximum=21600)
     assert 7140 <= delay <= 7200
+
+
+
+def test_updated_timestamp_is_never_misrepresented_as_original_publication_time():
+    from market_radar.collector import normalize
+
+    item = normalize("Test Publisher", {
+        "title": "Central bank publishes research note",
+        "updated": "Sat, 05 Dec 2026 12:00:00 GMT",
+        "link": "https://example.com/research",
+    })
+
+    assert item is not None
+    assert item["published"] is None
+    assert item["updated_at"] == "2026-12-05T12:00:00+00:00"
+    assert item["delay"] is None
+
+
+def test_original_publication_and_update_timestamps_remain_separate():
+    from market_radar.collector import normalize
+
+    item = normalize("Test Publisher", {
+        "title": "Central bank publishes research note",
+        "published": "Sat, 05 Dec 2026 10:00:00 GMT",
+        "updated": "Sat, 05 Dec 2026 12:00:00 GMT",
+        "link": "https://example.com/research",
+    })
+
+    assert item is not None
+    assert item["published"] == "2026-12-05T10:00:00+00:00"
+    assert item["updated_at"] == "2026-12-05T12:00:00+00:00"
