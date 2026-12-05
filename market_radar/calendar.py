@@ -344,7 +344,7 @@ async def _get_text(session, url):
         return await response.text()
 
 
-async def attach_release_metrics_to_calendar(hub, release):
+async def attach_release_metrics_to_calendar(hub, release, store=None):
     """Attach an official release's parsed values to its matching scheduled event."""
     metrics = release.get("release_metrics") if isinstance(release, dict) else None
     if not isinstance(metrics, dict):
@@ -389,6 +389,8 @@ async def attach_release_metrics_to_calendar(hub, release):
         event["release_source_url"] = metrics.get("source_url") or release.get("source_url") or release.get("link")
         event["release_published_at"] = release.get("published")
         event["schedule_only"] = False
+        if store is not None and hasattr(store, "save_calendar_event"):
+            store.save_calendar_event(event)
         await hub.publish("calendar", event)
         attached += 1
     return attached
@@ -406,7 +408,7 @@ async def attach_existing_release_metrics(hub, store=None):
         for release in store.latest_release_items(500):
             releases[release.get("id") or release.get("link")] = release
     for release in releases.values():
-        await attach_release_metrics_to_calendar(hub, release)
+        await attach_release_metrics_to_calendar(hub, release, store)
 
 
 async def _publish_events(hub, events, store=None):
@@ -445,6 +447,8 @@ async def _publish_events(hub, events, store=None):
                     updated["also_reported_by"] = sources
                 if updated != duplicate:
                     hub.calendar_events[updated["id"]] = updated
+                    if store is not None and hasattr(store, "save_calendar_event"):
+                        store.save_calendar_event(updated)
                     await hub.publish("calendar", updated)
                 continue
 
@@ -468,12 +472,20 @@ async def _publish_events(hub, events, store=None):
                 if old_id:
                     hub.calendar_events.pop(old_id, None)
                 hub.calendar_events[updated["id"]] = updated
+                if store is not None and hasattr(store, "save_calendar_event"):
+                    if old_id and old_id != updated["id"] and hasattr(store, "delete_calendar_event"):
+                        store.delete_calendar_event(old_id)
+                    store.save_calendar_event(updated)
                 await hub.publish("calendar", updated)
             else:
                 duplicate["also_reported_by"] = sources
+                if store is not None and hasattr(store, "save_calendar_event"):
+                    store.save_calendar_event(duplicate)
             continue
         previous = hub.calendar_events.get(event["id"])
         hub.calendar_events[event["id"]] = event
+        if store is not None and hasattr(store, "save_calendar_event"):
+            store.save_calendar_event(event)
         if previous != event:
             await hub.publish("calendar", event)
 
