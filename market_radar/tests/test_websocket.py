@@ -91,3 +91,46 @@ def test_adapter_reconnects_after_socket_failure_and_keeps_rss_independent(monke
             await asyncio.gather(task, return_exceptions=True)
 
     asyncio.run(scenario())
+
+
+def test_shared_market_event_queue_publishes_cross_transport_story_once(tmp_path):
+    import asyncio
+    from datetime import datetime, timezone
+    from market_radar.events import market_event
+    from market_radar.storage import Store
+    from market_radar.stream import EventHub
+    from market_radar.websocket import market_event_worker
+
+    class Telegram:
+        def __init__(self):
+            self.sent = []
+        async def send(self, message):
+            self.sent.append(message)
+
+    async def scenario():
+        store = Store(str(tmp_path / "shared-queue.sqlite3"))
+        await store.start_writer()
+        hub, telegram = EventHub(), Telegram()
+        queue = asyncio.Queue(maxsize=10)
+        worker = asyncio.create_task(market_event_worker(queue, store, hub, telegram, "MEDIUM"))
+        now = datetime.now(timezone.utc)
+        await queue.put(market_event(
+            "RSS publisher", "rss", "Fed announces emergency rate decision",
+            "https://example.com/fed?utm_source=rss", published_at=now, detected_at=now,
+            payload={"level": "HIGH", "source_type": "central_bank"},
+        ))
+        await queue.put(market_event(
+            "WebSocket wire", "ws", "Fed announces emergency rate decision",
+            "http://example.com/fed/", published_at=now, detected_at=now,
+            payload={"level": "HIGH", "source_type": "websocket_publisher"},
+        ))
+        await asyncio.wait_for(queue.join(), timeout=2)
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        assert len(store.latest_items(10)) == 1
+        assert len([packet for packet in hub.recent if packet["event"] == "news"]) == 1
+        assert len(telegram.sent) == 1
+        await store.stop_writer()
+        store.close()
+
+    asyncio.run(scenario())
