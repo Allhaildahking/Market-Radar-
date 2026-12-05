@@ -31,6 +31,7 @@ def test_new_york_fed_fallback_covers_remaining_bls_principal_indicators():
     assert by_title["U.S. Import and Export Price Indexes"]["source_url"].endswith("/ximpim.nr0.htm")
     assert by_title["Employment Cost Index"]["source_url"].endswith("/eci.nr0.htm")
     assert all(event["schedule_provider"] == "Federal Reserve Bank of New York" for event in events)
+    assert all(event["schedule_provider_url"].endswith("/i-jan27.html") for event in events)
     assert all(event["schedule_status"] == "tentative" for event in events)
 
 
