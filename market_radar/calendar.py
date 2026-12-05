@@ -1,8 +1,8 @@
 """Official economic-calendar ingestion from agency-owned schedules.
 
-BLS events come from its public iCalendar feed, Statistics Canada events from
-its official release schedule, and US indicators from the New York Fed.
-All timestamps are normalized to UTC; clients render them in local time.
+BLS, BEA, Census, FOMC and Statistics Canada provide primary release schedules.
+The New York Fed supplies a narrowly scoped BLS fallback and supplementary US
+macro events. All timestamps are normalized to UTC for client-side display.
 """
 import asyncio
 import hashlib
@@ -15,7 +15,14 @@ from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 
 from .bls_failover import canonical_bls_identity, parse_new_york_fed_bls_calendar
-from .official_schedules import BEA_SCHEDULE_URL, CENSUS_CALENDAR_URL, FOMC_CALENDAR_URL, parse_bea_schedule, parse_census_schedule, parse_fomc_calendar
+from .official_schedules import (
+    BEA_SCHEDULE_URL,
+    CENSUS_CALENDAR_URL,
+    FOMC_CALENDAR_URL,
+    parse_bea_schedule,
+    parse_census_schedule,
+    parse_fomc_calendar,
+)
 
 log = logging.getLogger("market_radar.calendar")
 ET = ZoneInfo("America/New_York")
@@ -29,7 +36,8 @@ BLS_MAIN_SCHEDULE = "https://www.bls.gov/schedule/{year}/{month:02d}_sched_list.
 BLS_MIRROR_SCHEDULE = "https://blsmon1.bls.gov/schedule/{year}/{month:02d}_sched_list.htm"
 IMPACT_HIGH = ("initial claims", "employment situation", "labour force survey", "labor force survey",
                "consumer price", "producer price", "personal income", "pce", "gross domestic product",
-               "fomc", "interest rate", "employment change", "unemployment")
+               "fomc", "interest rate", "employment change", "unemployment",
+               "advance monthly sales for retail", "retail and food services")
 IMPACT_MED = ("ism", "jolts", "retail sales", "industrial production", "trade", "consumer confidence",
               "empire state", "philadelphia fed", "durable goods", "housing", "payroll", "productivity")
 
@@ -413,10 +421,34 @@ async def _publish_events(hub, events, store=None):
                 duplicate = existing
                 break
         if duplicate:
-            sources = duplicate.setdefault("also_reported_by", [])
+            sources = list(duplicate.get("also_reported_by", []))
             if event.get("source") and event["source"] != duplicate.get("source") and event["source"] not in sources:
                 sources.append(event["source"])
-            # Prefer the most descriptive title when a later source gives more context.
+
+            # A stable source identity means this is an update to the same event.
+            # Refresh schedule metadata (for example tentative -> exact) while
+            # preserving release values already attached by the news pipeline.
+            if duplicate.get("id") == event.get("id"):
+                release_fields = {
+                    key: duplicate.get(key) for key in (
+                        "release_metrics", "actual", "forecast", "previous",
+                        "release_status", "release_source", "release_source_url",
+                        "release_published_at",
+                    ) if duplicate.get(key) is not None
+                }
+                updated = dict(duplicate)
+                updated.update(event)
+                for key, value in release_fields.items():
+                    if updated.get(key) is None:
+                        updated[key] = value
+                if sources:
+                    updated["also_reported_by"] = sources
+                if updated != duplicate:
+                    hub.calendar_events[updated["id"]] = updated
+                    await hub.publish("calendar", updated)
+                continue
+
+            # For a different source identity, prefer the most descriptive title.
             if len(event.get("title", "")) > len(duplicate.get("title", "")):
                 old_id = duplicate.get("id")
                 reported_by = list(sources)
@@ -427,15 +459,18 @@ async def _publish_events(hub, events, store=None):
                         "release_published_at",
                     ) if duplicate.get(key) is not None
                 }
-                duplicate.update(event)
+                updated = dict(duplicate)
+                updated.update(event)
                 for key, value in release_fields.items():
-                    if duplicate.get(key) is None:
-                        duplicate[key] = value
-                duplicate["also_reported_by"] = reported_by
+                    if updated.get(key) is None:
+                        updated[key] = value
+                updated["also_reported_by"] = reported_by
                 if old_id:
                     hub.calendar_events.pop(old_id, None)
-                hub.calendar_events[duplicate["id"]] = duplicate
-                await hub.publish("calendar", duplicate)
+                hub.calendar_events[updated["id"]] = updated
+                await hub.publish("calendar", updated)
+            else:
+                duplicate["also_reported_by"] = sources
             continue
         previous = hub.calendar_events.get(event["id"])
         hub.calendar_events[event["id"]] = event
