@@ -16,7 +16,7 @@ export type Story = {
   author?: string;
   platform?: string;
   verification_status?: string;
-  related_coverage?: { id: string; source: string; title: string; url: string }[];
+  related_coverage?: { id: string; source: string; title: string; url: string; development_type?: string }[];
   coverage_count?: number;
   importance_breakdown?: Record<string, number>;
   topics?: string[];
