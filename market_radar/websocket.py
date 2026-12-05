@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 import websockets
+from websockets.exceptions import WebSocketException
 
 from .classifier import classify
 from .events import MarketEvent, market_event
@@ -101,7 +102,7 @@ async def run_ws_adapter(feed: dict[str, Any], queue: asyncio.Queue[MarketEvent]
                         log.debug("Skipping malformed WebSocket message from %s: %s", name, exc)
         except asyncio.CancelledError:
             raise
-        except (websockets.WebSocketException, OSError, asyncio.TimeoutError) as exc:
+        except (WebSocketException, OSError, asyncio.TimeoutError) as exc:
             delay = next_reconnect_delay(backoff, random.uniform(0, 0.5))
             log.warning("WebSocket %s disconnected (%s); retrying in %.1fs", name, exc, delay)
             await asyncio.sleep(delay)
