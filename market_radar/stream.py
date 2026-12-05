@@ -62,13 +62,18 @@ class EventHub:
             except (TypeError,ValueError):last_id=0
             high,replay,gap=await self._replay(last_id,500)
             if gap:await self._write(response,{"id":None,"event":"replay_gap","data":gap,"emitted_at":time.time()})
-            for packet in replay:await self._write(response,packet)
+            for packet in replay:
+                data=packet.get("data") or {}
+                if data.get("event_type") == "macro_release_snapshot":continue
+                await self._write(response,packet)
             reported=0
             while request.transport is not None and not request.transport.is_closing():
                 try:packet=await asyncio.wait_for(queue.get(),timeout=15)
                 except asyncio.TimeoutError:
                     await response.write(b": ping\n\n"); continue
                 if packet["id"]<=high:continue
+                data=packet.get("data") or {}
+                if data.get("event_type") == "macro_release_snapshot":continue
                 dropped=self.client_drops.get(queue,0)
                 if dropped>reported:
                     await self._write(response,{"id":None,"event":"replay_gap","data":{
