@@ -8,12 +8,14 @@ import asyncio
 import hashlib
 import logging
 import re
+import time
 from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from urllib.parse import urlparse
 from bs4 import BeautifulSoup
 
 from .bls_failover import canonical_bls_identity, parse_new_york_fed_bls_calendar
+from .official_schedules import BEA_SCHEDULE_URL, CENSUS_CALENDAR_URL, FOMC_CALENDAR_URL, parse_bea_schedule, parse_census_schedule, parse_fomc_calendar
 
 log = logging.getLogger("market_radar.calendar")
 ET = ZoneInfo("America/New_York")
@@ -450,6 +452,9 @@ async def economic_calendar(session, hub, store=None):
     if not hasattr(hub, "calendar_sources"):
         hub.calendar_sources = {}
     delay = 900
+    last_bea_fetch = 0.0
+    last_fomc_fetch = 0.0
+    last_census_fetch = 0.0
     while True:
         try:
             now = datetime.now(ET)
@@ -485,6 +490,77 @@ async def economic_calendar(session, hub, store=None):
                     "last_success": datetime.now(UTC).isoformat(), "url": BLS_ICS}
             else:
                 hub.calendar_sources["BLS"] = {"status": "degraded", "last_error": bls_error or "No parseable official BLS schedule entries", "url": BLS_ICS}
+
+            # BEA and FOMC schedules change infrequently. Reuse the same pooled
+            # session, but validate them on a six-hour cadence rather than every loop.
+            now_mono = time.monotonic()
+            if now_mono - last_bea_fetch >= 6 * 3600:
+                try:
+                    bea_html = await _get_text(session, BEA_SCHEDULE_URL)
+                    bea_events = parse_bea_schedule(bea_html)
+                    await _publish_events(hub, bea_events, store)
+                    hub.calendar_sources["BEA"] = {
+                        "status": "ok", "events": len(bea_events),
+                        "last_success": datetime.now(UTC).isoformat(),
+                        "url": BEA_SCHEDULE_URL,
+                    }
+                    last_bea_fetch = time.monotonic()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    last_bea_fetch = time.monotonic() - 5 * 3600
+                    hub.calendar_sources["BEA"] = {
+                        "status": "degraded",
+                        "last_error": str(exc)[:200],
+                        "url": BEA_SCHEDULE_URL,
+                    }
+                    log.warning("BEA calendar refresh failed: %s", exc)
+
+            now_mono = time.monotonic()
+            if now_mono - last_fomc_fetch >= 6 * 3600:
+                try:
+                    fomc_html = await _get_text(session, FOMC_CALENDAR_URL)
+                    fomc_events = parse_fomc_calendar(fomc_html)
+                    await _publish_events(hub, fomc_events, store)
+                    hub.calendar_sources["FOMC"] = {
+                        "status": "ok", "events": len(fomc_events),
+                        "last_success": datetime.now(UTC).isoformat(),
+                        "url": FOMC_CALENDAR_URL,
+                    }
+                    last_fomc_fetch = time.monotonic()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    last_fomc_fetch = time.monotonic() - 5 * 3600
+                    hub.calendar_sources["FOMC"] = {
+                        "status": "degraded",
+                        "last_error": str(exc)[:200],
+                        "url": FOMC_CALENDAR_URL,
+                    }
+                    log.warning("FOMC calendar refresh failed: %s", exc)
+
+            now_mono = time.monotonic()
+            if now_mono - last_census_fetch >= 6 * 3600:
+                try:
+                    census_html = await _get_text(session, CENSUS_CALENDAR_URL)
+                    census_events = parse_census_schedule(census_html)
+                    await _publish_events(hub, census_events, store)
+                    hub.calendar_sources["Census"] = {
+                        "status": "ok", "events": len(census_events),
+                        "last_success": datetime.now(UTC).isoformat(),
+                        "url": CENSUS_CALENDAR_URL,
+                    }
+                    last_census_fetch = time.monotonic()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    last_census_fetch = time.monotonic() - 5 * 3600
+                    hub.calendar_sources["Census"] = {
+                        "status": "degraded",
+                        "last_error": str(exc)[:200],
+                        "url": CENSUS_CALENDAR_URL,
+                    }
+                    log.warning("Census calendar refresh failed: %s", exc)
 
             try:
                 html = await _get_text(session, STATCAN_URL)

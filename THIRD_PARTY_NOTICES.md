@@ -25,3 +25,13 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+
+## BEA, FOMC and Census calendar adapters
+
+The official BEA, Federal Reserve and Census calendar parser approach in
+market_radar/official_schedules.py is adapted from
+https://github.com/bockuden/macro-event-telegram-alerts.
+
+Copyright (c) 2026 Yehor Maksimov. Licensed under the MIT License. The MIT
+license text above applies to this adapted material as well.
