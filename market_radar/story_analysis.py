@@ -117,22 +117,54 @@ def analyze_story(item):
                          "then compare local yields and the listed FX pairs against pre-release expectations.")
                 break
 
+    # Hormuz military incidents create a conditional energy/shipping risk channel.
+    # A disputed aircraft-loss report is not proof of a blockade or supply loss.
+    hormuz_event = _has_phrase(lower, "strait of hormuz") or _has_phrase(lower, "hormuz")
+    military_aircraft_event = bool(re.search(r"\b(f-16|fighter jet|military aircraft|aircraft)\b", lower)) and bool(re.search(r"\b(crash|crashed|downed|shot down|shoot down|air defense|air defence)\b", lower))
+    if hormuz_event and military_aircraft_event:
+        exposure = [
+            {"market": "Crude oil / energy", "relationship": "Potential transmission", "direction": "Unresolved",
+             "reason": "A sustained escalation or shipping disruption could raise supply-risk premiums; this report alone does not establish a disruption."},
+            {"market": "Commercial shipping and war-risk insurance", "relationship": "Potential transmission", "direction": "Conditional risk", 
+             "reason": "A wider security incident could affect routing, freight costs and insurance premiums. No route closure is established."},
+            {"market": "Gold", "relationship": "Potential safe-haven channel", "direction": "Unresolved",
+             "reason": "A broader escalation could increase safe-haven demand, but the response depends on confirmation, duration and positioning."},
+            {"market": "Regional and global equities", "relationship": "Indirect", "direction": "Sector-dependent",
+             "reason": "Energy costs, risk appetite and defence-sector exposure could affect industries and regions differently."},
+        ]
+        pairs = []
+        topics = ["Geopolitics", "Military incident", "Strait of Hormuz", "Energy security", "Shipping risk"]
+        why = ("The market significance is the possibility of escalation around the Strait of Hormuz, a major oil and shipping corridor. "
+               "But the aircraft's cause of loss is disputed, and this report does not establish a shipping disruption or confirmed attack by Iran. "
+               "Treat energy and safe-haven effects as conditional risk channels, not a directional signal.")
+        watch = ("Look for a confirmed account from US and Iranian authorities; independent evidence about the aircraft's loss; "
+                 "any verified change to commercial vessel traffic, routing or war-risk insurance; and sustained moves in Brent and WTI. "
+                 "A headline alone is not evidence that Hormuz is closed or oil supply has been interrupted.")
+
     asset_terms = {
         "FX": bool(pairs),
         "Bonds": any("bond" in row["market"].lower() for row in exposure),
         "Equities": any("equities" in row["market"].lower() or "equity" in row["market"].lower() for row in exposure) or "EQUITIES" in (item.get("assets") or []),
-        "Commodities": any(_has_phrase(lower, x) for x in ("gold", "bullion", "oil", "crude", "brent", "natural gas")),
+        "Commodities": any(_has_phrase(lower, x) for x in ("gold", "bullion", "oil", "crude", "brent", "natural gas")) or (hormuz_event and military_aircraft_event),
         "Crypto": any(_has_phrase(lower, x) for x in ("bitcoin", "crypto", "ethereum", "token")),
         "Technology": any(_has_phrase(lower, x) for x in ("semiconductor", "artificial intelligence", "technology", "chip", "chips")),
     }
-    market_relevance = [{"market": name, "status": "EXPOSED" if exposed else "NO CLEAR LINK"}
+    market_relevance = [{"market": name, "status": ("POTENTIAL EXPOSURE" if hormuz_event and military_aircraft_event else "EXPOSED") if exposed and name == "Commodities" else "EXPOSED" if exposed else "NO CLEAR LINK"}
                         for name, exposed in asset_terms.items()]
     source_role = "Official source" if original else "Publisher report"
     source_status = ("Official-source publication" if original else
                      "Publisher identified; official origin and independent corroboration not established" if item.get("source") else
                      "Publisher not identified; origin and independent corroboration unknown")
+    evolution = list(item.get("event_evolution") or [])
+    related_titles = [str(row.get("title") or "") for row in related if isinstance(row, dict)]
+    correction_pattern = re.compile(r"\b(withdraws?|retracts?|corrects?|correction|walks back|reverses?|disputes?|denies?|friendly fire|revised account|updates? its claim)\b", re.I)
+    own_correction = bool(correction_pattern.search(text))
+    related_correction = next((title for title in related_titles if correction_pattern.search(title)), None)
+    story_status = "CORRECTION / RETRACTION" if own_correction else "UPDATED / CONTESTED" if related_correction else "DEVELOPING" if related else "UNCONFIRMED REPORT" if re.search(r"\b(reportedly|alleged|claims?|preliminary|believed to)\b", lower) else "INITIAL REPORT"
     return {
-        "analysis_version": "editorial_v1",
+        "analysis_version": "editorial_v2",
+        "story_status": story_status,
+        "event_evolution": evolution,
         "source_role": source_role,
         "source_status": source_status,
         "publisher": source,

@@ -2,7 +2,7 @@
 import re
 from .storage import write_store
 from .latency import metrics
-from .classifier import classify
+from .classifier import classify, apply_event_evolution_score
 from .story_analysis import analyze_story
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -61,9 +61,18 @@ def find_related(item, store, threshold=0.42, limit=5, max_age_hours=72):
             continue
         if abs((own_time - candidate_time).total_seconds()) > max_age_hours * 3600:
             continue
-        score = _similarity(title, candidate.get("title", ""))
-        if score >= threshold:
-            matches.append((score, candidate))
+        candidate_title = candidate.get("title", "")
+        score = _similarity(title, candidate_title)
+        # Correction headlines often use different wording. Allow only a
+        # narrow match when the distinctive aircraft and country anchors agree.
+        combined = f"{title} {candidate_title}".lower()
+        correction_context = bool(re.search(r"\b(withdraws?|retracts?|corrects?|correction|walks back|friendly fire|disputes?|denies?)\b", combined))
+        aircraft_anchor = bool(re.search(r"\bf[- ]?16\b", title, re.I) and re.search(r"\bf[- ]?16\b", candidate_title, re.I))
+        iran_anchor = bool(re.search(r"\biran\w*\b", title, re.I) and re.search(r"\biran\w*\b", candidate_title, re.I))
+        hormuz_anchor = bool(re.search(r"\bhormuz\b", title, re.I) and re.search(r"\bhormuz\b", candidate_title, re.I))
+        correction_match = correction_context and aircraft_anchor and (iran_anchor or hormuz_anchor)
+        if score >= threshold or correction_match:
+            matches.append((max(score, 0.43 if correction_match else score), candidate))
     matches.sort(key=lambda row: row[0], reverse=True)
     return [{
         "id": candidate.get("id"),
@@ -95,9 +104,24 @@ async def publish_source_event(item, store, hub):
     related = find_related(item, store)
     if not related:
         return item
-    item["related_coverage"] = related
+    def development_type(title):
+        value = str(title or "").lower()
+        if re.search(r"\b(withdraws?|retracts?|corrects?|correction|walks back|friendly fire|denies?|disputes?)\b", value):
+            return "CORRECTION_OR_RETRACTION"
+        if re.search(r"\b(officials believe|preliminary indications|reportedly|alleged|claims?)\b", value):
+            return "UNCONFIRMED_DEVELOPMENT"
+        return "ADDITIONAL_REPORTING"
+    def evolution_entry(row):
+        return {
+            "id": row.get("id"), "source": row.get("source"), "title": row.get("title"),
+            "url": row.get("source_url") or row.get("link"),
+            "timestamp": row.get("source_timestamp") or row.get("published"),
+            "development_type": development_type(row.get("title")),
+        }
+    item["related_coverage"] = [dict(row, development_type=development_type(row.get("title"))) for row in related]
     item["coverage_count"] = len(related)
     item["coverage_status"] = "ADDITIONAL_REPORTING_FOUND"
+    item["event_evolution"] = [evolution_entry(item)] + [evolution_entry(row) for row in related]
     item.update(analyze_story(item))
     if hasattr(store, "update_item"):
         await write_store(store, "update_item", item)
@@ -112,9 +136,17 @@ async def publish_source_event(item, store, hub):
                 "id": item.get("id"), "source": item.get("source"),
                 "title": item.get("title"), "url": item.get("source_url") or item.get("link"),
             })
+            coverage[-1]["development_type"] = development_type(item.get("title"))
             prior["coverage_count"] = len(coverage)
             prior["coverage_status"] = "ADDITIONAL_REPORTING_FOUND"
+            history = list(prior.get("event_evolution") or [])
+            if not any(row.get("id") == prior.get("id") for row in history):
+                history.insert(0, evolution_entry(prior))
+            if not any(row.get("id") == item.get("id") for row in history):
+                history.append(evolution_entry(item))
+            prior["event_evolution"] = history[-20:]
             prior.update(analyze_story(prior))
+            prior.update(apply_event_evolution_score(prior))
             await write_store(store, "update_item", prior)
             await hub.publish("story_update", prior)
     return item

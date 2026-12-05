@@ -42,3 +42,23 @@ def test_breakdown_is_bounded_and_explains_weighted_components():
     for key in ("event", "severity", "asset_relevance", "scope", "specificity"):
         assert key in result.importance_breakdown
     assert all(0 <= value <= 100 for value in result.importance_breakdown.values())
+
+
+def test_reported_hormuz_aircraft_claim_is_high_impact_but_uncertainty_discounted():
+    result = classify("Iranian air defenses reportedly shoot down US F-16 over Strait of Hormuz")
+    assert 35 <= result.score < 85
+    assert result.importance_breakdown["reporting_uncertainty_adjustment"] == -10
+
+
+def test_linked_withdrawal_reduces_original_event_score():
+    from market_radar.classifier import apply_event_evolution_score
+    item = {
+        "title": "Iranian air defenses reportedly shoot down US F-16 over Strait of Hormuz",
+        "summary": "",
+        "related_coverage": [{
+            "title": "Mehr withdraws claim Iran shot down US F-16; military blames friendly fire"
+        }],
+    }
+    adjusted = apply_event_evolution_score(item)
+    assert adjusted["importance_breakdown"]["event_evolution_adjustment"] == -15
+    assert adjusted["score"] < classify(item["title"]).score

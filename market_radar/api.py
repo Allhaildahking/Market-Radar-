@@ -4,7 +4,7 @@ import secrets
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 from aiohttp import web
-from .classifier import classify
+from .classifier import classify, apply_event_evolution_score
 from .story_analysis import analyze_story
 from .cross_source import publish_source_event
 from .intelligence import source_event
@@ -121,6 +121,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             item["scoring_model"] = "weighted_v2"
             item["is_historical"] = bool(item.get("historical_seed") or item.get("stale_archive"))
             item.update(analyze_story(item))
+            item.update(apply_event_evolution_score(item))
         capped = items[:min(200, max(1, limit))]
         return web.json_response({"items": capped, "count": len(capped),
                                   "available": len(items), "limit": min(200, max(1, limit))})
