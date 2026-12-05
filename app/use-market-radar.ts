@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, type Dispatch, type SetStateAction } from "react";
-import type { Story } from "./terminal-types";
+import { stableStoryId, type Story } from "./terminal-types";
 
 type HookArgs = {
   browserTimeZone: string;
