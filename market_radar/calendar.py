@@ -404,7 +404,11 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
         event["release_status"] = metrics.get("status") or "actuals_from_official_release"
         event["release_source"] = metrics.get("source") or release.get("source")
         event["release_source_url"] = metrics.get("source_url") or release.get("source_url") or release.get("link")
-        event["release_published_at"] = release.get("published")
+        # Detection time from a secondary series mirror is not the release time.
+        event["release_published_at"] = (
+            release.get("source_published_at")
+            or (release.get("published") if release.get("timestamp_type") != "server_detection_time" else None)
+        )
         event["schedule_only"] = False
         await _persist_store_write(store, "save_calendar_event", event)
         await hub.publish("calendar", event)
