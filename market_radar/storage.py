@@ -1,6 +1,7 @@
 """SQLite persistence for news items and conditional source-fetch state."""
 import asyncio
 import json
+import inspect
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -286,3 +287,14 @@ class Store:
         if executor is not None:
             executor.shutdown(wait=True)
             self._writer_executor = None
+
+
+async def write_store(store, operation, *args, **kwargs):
+    """Use the production writer queue, while remaining compatible with simple test stores."""
+    writer = getattr(store, "write", None)
+    if callable(writer):
+        return await writer(operation, *args, **kwargs)
+    result = getattr(store, operation)(*args, **kwargs)
+    if inspect.isawaitable(result):
+        return await result
+    return result
