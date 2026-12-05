@@ -85,6 +85,29 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(bad["timestamp_valid"])
         self.assertIsNone(bad["source_lag_ms"])
 
+    async def test_news_endpoint_keeps_archived_items_and_caps_at_200(self):
+        class NewsOnlyStore:
+            def latest_items(self, limit):
+                return [
+                    {"id": str(i), "title": f"Headline {i}",
+                     "published": f"2026-12-05T09:{i % 60:02d}:00+00:00",
+                     "historical_seed": i < 5, "stale_archive": 5 <= i < 10}
+                    for i in range(205)
+                ][:limit]
+
+        app = build_app(EventHub(), NewsOnlyStore(), FakeCollector(), FakeXIntel())
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            response = await client.get("/api/news?limit=500")
+            self.assertEqual(response.status, 200)
+            payload = await response.json()
+            self.assertEqual(payload["count"], 200)
+            self.assertEqual(payload["available"], 205)
+            self.assertTrue(any(item["is_historical"] for item in payload["items"]))
+        finally:
+            await client.close()
+
     async def test_history_read_token_and_origin_enforcement(self):
         await self.store.write("save_stream_event", "news", {"title": "Test"})
         os.environ["MARKET_RADAR_READ_TOKEN"] = "test-secret"
