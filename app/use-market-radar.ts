@@ -73,8 +73,8 @@ export function useMarketRadar({
   es.onopen=()=>{if(alive){setConnection("LIVE");refreshSnapshots();}};
   es.onerror=()=>{if(alive)setConnection("RECONNECTING");};
   es.addEventListener("heartbeat",(event:any)=>{try{measureEvent(JSON.parse(event.data));}catch{}});
-  es.addEventListener("news",(event:any)=>{try{const item=mapStory(measureEvent(JSON.parse(event.data)));if(alive)setLiveStories(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,200));}catch{}});
-  es.addEventListener("story_update",(event:any)=>{try{const item=mapStory(JSON.parse(event.data));if(alive)setLiveStories(v=>v.map(x=>x.id===item.id?item:x));}catch{}});
+  es.addEventListener("news",(event:any)=>{try{const raw=JSON.parse(event.data);if(raw?.event_type==="macro_release_snapshot")return;const item=mapStory(measureEvent(raw));if(alive)setLiveStories(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,200));}catch{}});
+  es.addEventListener("story_update",(event:any)=>{try{const raw=JSON.parse(event.data);if(raw?.event_type==="macro_release_snapshot")return;const item=mapStory(raw);if(alive)setLiveStories(v=>v.map(x=>x.id===item.id?item:x));}catch{}});
   es.addEventListener("calendar",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive)setLiveCalendar(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,100));}catch{}});
   es.addEventListener("liquidation",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive)setLiveLiquidations(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,100));}catch{}}); es.addEventListener("ticker",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive)setLivePrices(v=>({...v,[item.symbol]:item}));}catch{}}); es.addEventListener("liquidation_summary",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive)setLiquidationSummary(item);}catch{}});
   return ()=>{alive=false;window.clearInterval(goldQuoteTimer);window.clearInterval(sourceHealthTimer);es.close();};
