@@ -59,3 +59,10 @@ def test_single_writer_queue_deduplicates_rss_and_websocket_concurrently(tmp_pat
         store.close()
 
     asyncio.run(scenario())
+
+
+def test_sqlite_writer_uses_wal_and_normal_synchronous_mode(tmp_path):
+    store = Store(str(tmp_path / "wal.sqlite3"))
+    assert store.db.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
+    assert store.db.execute("PRAGMA synchronous").fetchone()[0] == 1
+    store.close()
