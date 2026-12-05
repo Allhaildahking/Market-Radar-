@@ -92,9 +92,9 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
 
     async def news(request):
         try:
-            limit = int(request.query.get("limit", 50))
+            limit = int(request.query.get("limit", 200))
         except (TypeError, ValueError):
-            limit = 50
+            limit = 200
         items = store.latest_items(2000)
         items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or item.get("detected") or "", reverse=True)
         for item in items:
