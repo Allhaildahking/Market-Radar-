@@ -64,6 +64,17 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("CRYPTO", result.assets)
         self.assertEqual(result.bias, "BULLISH")
 
+    async def test_stream_log_retention_keeps_latest_cursors_and_signals_gaps(self):
+        self.store.stream_event_max_rows = 2
+        hub = EventHub(store=self.store)
+        ids = [await hub.publish("ticker", {"n": n}) for n in range(4)]
+        bounds = self.store.stream_event_bounds()
+        self.assertEqual(bounds, {"oldest": ids[-2], "latest": ids[-1]})
+        high, rows, gap = await hub._replay(ids[0], 10)
+        self.assertEqual(high, ids[-1])
+        self.assertEqual([row["id"] for row in rows], ids[-2:])
+        self.assertEqual(gap["reason"], "replay_gap")
+
     async def test_source_latency_flags_invalid_timestamps(self):
         metrics = LatencyMetrics()
         now = datetime.now(timezone.utc)
