@@ -74,7 +74,7 @@ async def publish_source_event(item, store, hub):
     """Publish immediately, then attach related reporting without delaying first alert."""
     inserted = await store.write("save_item", item)
     if not inserted:
-        return item
+        return None
     await hub.publish("news", item)
     if item.get("release_metrics"):
         from .calendar import attach_release_metrics_to_calendar
