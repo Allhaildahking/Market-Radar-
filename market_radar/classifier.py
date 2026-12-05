@@ -134,7 +134,7 @@ def classify(title: str, summary: str = "") -> Classification:
     matched_event = is_market_relevant(title, summary)
     score, components = _score_event(lower, assets, matched_event, routine)
     # Conditional language is less informative than a confirmed policy action.
-    conditional = bool(re.search(r"\b(may|might|could|possibly|possible|potential|potentially|consider|considering|weighing)\b", lower))
+    conditional = bool(re.search(r"\b(may|might|could)\s+(?:still\s+|further\s+)?(raise|cut|hike|lower|increase|decrease|hold|announce|introduce|impose|intervene|tighten|ease|be|face|consider|signal|move|fall|rise|surge|drop)\b|\b(possible|potential|potentially|considering|weighing|plans? to|expects? to)\b", lower))
     uncertainty_adjustment = 12 if conditional and not routine else 0
     score = max(0, score - uncertainty_adjustment)
     components["uncertainty_adjustment"] = -uncertainty_adjustment
