@@ -9,7 +9,7 @@ FEEDS = [
     {"name": "European Central Bank", "url": "https://www.ecb.europa.eu/rss/press.html", "category": "central_bank", "is_original_source": True},
     {"name": "Bank of England", "url": "https://www.bankofengland.co.uk/rss/news", "category": "central_bank", "is_original_source": True},
     {"name": "New York Fed Liberty Street Economics", "url": "https://libertystreeteconomics.newyorkfed.org/feed/", "category": "central_bank"},
-    {"name": "FRED Blog", "url": "https://fred.stlouisfed.org/blog/rss", "category": "economic_data", "is_original_source": True},
+    {"name": "FRED Blog", "url": "https://fred.stlouisfed.org/blog/rss", "category": "economic_data"},
     {"name": "US SEC", "url": "https://www.sec.gov/news/pressreleases.rss", "category": "regulator", "is_original_source": True},
     # Official BLS feeds: direct primary-source releases, not media summaries.
     {"name": "US BLS Employment Situation", "url": "https://www.bls.gov/feed/empsit.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/empsit.rss", "fallback_url": "https://www.bls.gov/news.release/empsit.nr0.htm", "category": "economic_data", "is_original_source": True},
