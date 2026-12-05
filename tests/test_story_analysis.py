@@ -55,3 +55,7 @@ def test_goldman_name_does_not_create_gold_commodity_exposure():
 def test_known_official_publishers_are_recognized_for_older_stories():
     analysis = analyze_story({"title": "Policy statement", "summary": "", "source": "Federal Reserve"})
     assert analysis["source_role"] == "Official source"
+
+def test_explicit_non_official_flag_overrides_publisher_name_inference():
+    analysis = analyze_story({"title": "Commentary", "summary": "", "source": "Federal Reserve", "is_original_source": False})
+    assert analysis["source_role"] == "Publisher report"
