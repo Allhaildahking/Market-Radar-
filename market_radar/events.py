@@ -108,3 +108,27 @@ def market_event(source: str, transport: str, title: str, url: str | None = None
         dedupe_key=build_dedupe_key(title, url, detected),
         payload=dict(payload or {}),
     )
+
+
+def market_event_from_item(item: Mapping[str, Any], transport: str | None = None) -> MarketEvent:
+    """Rehydrate a normalized item into the shared transport-neutral event contract."""
+    detected = as_utc(item.get("detected")) or datetime.now(timezone.utc)
+    published = as_utc(item.get("published"))
+    title = str(item.get("title") or "").strip()
+    url = str(item.get("source_url") or item.get("link") or "").strip() or None
+    dedupe_key = str(item.get("dedupe_key") or build_dedupe_key(title, url, detected))
+    reserved = {
+        "id", "dedupe_key", "source", "transport", "title", "link",
+        "source_url", "published", "detected",
+    }
+    payload = {key: value for key, value in item.items() if key not in reserved}
+    return MarketEvent(
+        source=str(item.get("source") or "unknown"),
+        transport=transport or str(item.get("transport") or "rss"),
+        title=title,
+        url=url,
+        published_at=published,
+        detected_at=detected,
+        dedupe_key=dedupe_key,
+        payload=payload,
+    )
