@@ -114,6 +114,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         except (TypeError,ValueError):
             return web.json_response({"error":"limit and after_id must be integers"},status=400)
         rows=store.stream_events_after(after_id,limit) if after_id else store.latest_stream_events(limit)
+        rows=[row for row in rows if (row.get("data") or {}).get("event_type") != "macro_release_snapshot"]
         return web.json_response({"events":rows,"count":len(rows),
             "cursor":rows[-1]["id"] if rows else after_id,"durable":True})
 
@@ -129,7 +130,9 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         return web.json_response(metrics.snapshot())
 
     async def events(_):
-        return web.json_response({"events": list(hub.recent)[-200:]})
+        visible = [packet for packet in hub.recent
+                   if (packet.get("data") or {}).get("event_type") != "macro_release_snapshot"]
+        return web.json_response({"events": visible[-200:]})
 
     async def calendar(_):
         events = getattr(hub, "calendar_events", {})
