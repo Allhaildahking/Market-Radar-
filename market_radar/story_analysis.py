@@ -31,7 +31,7 @@ def analyze_story(item):
     text = f"{title} {summary}"
     lower = text.lower()
     source = str(item.get("source") or "Unknown publisher")
-    original = bool(item.get("is_original_source")) or source.casefold() in OFFICIAL_PUBLISHERS
+    original = bool(item.get("is_original_source")) if "is_original_source" in item else source.casefold() in OFFICIAL_PUBLISHERS
     related = item.get("related_coverage") or []
     conditional = bool(_CONDITIONAL.search(text))
     country = None
