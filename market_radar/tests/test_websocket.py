@@ -117,12 +117,12 @@ def test_shared_market_event_queue_publishes_cross_transport_story_once(tmp_path
         await queue.put(market_event(
             "RSS publisher", "rss", "Fed announces emergency rate decision",
             "https://example.com/fed?utm_source=rss", published_at=now, detected_at=now,
-            payload={"level": "HIGH", "source_type": "central_bank"},
+            payload={"level": "HIGH", "assets": ["RATES"], "reason": "policy keyword", "delay": "0.1s", "source_type": "central_bank"},
         ))
         await queue.put(market_event(
             "WebSocket wire", "ws", "Fed announces emergency rate decision",
             "http://example.com/fed/", published_at=now, detected_at=now,
-            payload={"level": "HIGH", "source_type": "websocket_publisher"},
+            payload={"level": "HIGH", "assets": ["RATES"], "reason": "policy keyword", "delay": "0.1s", "source_type": "websocket_publisher"},
         ))
         await asyncio.wait_for(queue.join(), timeout=2)
         worker.cancel()
