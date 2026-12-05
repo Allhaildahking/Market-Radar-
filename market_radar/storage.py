@@ -106,7 +106,7 @@ class Store:
         self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-sqlite")
         self._write_task = asyncio.create_task(self._drain_writes(), name="sqlite-single-writer")
 
-    async def write(self, operation, *args):
+    async def write(self, operation, *args, **kwargs):
         """Queue a supported database mutation and await its committed result."""
         allowed = {"save_item", "update_item", "update_source", "save_calendar_event", "delete_calendar_event"}
         if operation not in allowed:
@@ -119,9 +119,9 @@ class Store:
                 self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-sqlite")
                 executor = self._writer_executor
             loop = asyncio.get_running_loop()
-            return await loop.run_in_executor(executor, lambda: getattr(self, operation)(*args))
+            return await loop.run_in_executor(executor, lambda: getattr(self, operation)(*args, **kwargs))
         future = asyncio.get_running_loop().create_future()
-        await queue.put((operation, args, future))
+        await queue.put((operation, args, kwargs, future))
         return await future
 
     async def _drain_writes(self):
@@ -131,10 +131,10 @@ class Store:
             if command is None:
                 self._write_queue.task_done()
                 break
-            operation, args, future = command
+            operation, args, kwargs, future = command
             try:
                 result = await loop.run_in_executor(
-                    self._writer_executor, lambda: getattr(self, operation)(*args)
+                    self._writer_executor, lambda: getattr(self, operation)(*args, **kwargs)
                 )
                 if not future.cancelled():
                     future.set_result(result)
