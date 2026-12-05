@@ -8,6 +8,11 @@ import re
 
 _CONDITIONAL = re.compile(r"\b(may|might|could)\s+(?:still\s+|further\s+)?(raise|cut|hike|lower|increase|decrease|hold|announce|introduce|impose|intervene|tighten|ease|be|face|consider|signal|move|fall|rise|surge|drop)\b|\b(possible|potential|potentially|considering|weighing|expects? to|plans? to)\b", re.I)
 
+def _has_phrase(text, phrase):
+    pattern = r"(?<![a-z0-9])" + re.escape(phrase.lower()) + r"(?![a-z0-9])"
+    return re.search(pattern, text, re.I) is not None
+
+
 def _has_marker(text, marker):
     if marker.isalpha() and len(marker) <= 4:
         return re.search(r"\b" + re.escape(marker) + r"\b", text) is not None
@@ -28,7 +33,7 @@ def analyze_story(item):
     pairs = []
     topics = []
 
-    if any(term in lower for term in ("philippines", "philippine", "bangko sentral", "bsp", "peso", "php")):
+    if any(_has_phrase(lower, term) for term in ("philippines", "philippine", "bangko sentral", "bsp", "peso", "php")):
         country = "Philippines"
         exposure = [
             {"market": "Philippine peso (PHP)", "relationship": "Direct", "direction": "Unresolved",
@@ -110,9 +115,9 @@ def analyze_story(item):
         "FX": bool(pairs),
         "Bonds": any("bond" in row["market"].lower() for row in exposure),
         "Equities": any("equities" in row["market"].lower() or "equity" in row["market"].lower() for row in exposure) or "EQUITIES" in (item.get("assets") or []),
-        "Commodities": any(x in lower for x in ("gold", "bullion", "oil", "crude", "brent", "natural gas")),
-        "Crypto": any(x in lower for x in ("bitcoin", "crypto", "ethereum", "token")),
-        "Technology": any(x in lower for x in ("semiconductor", "artificial intelligence", "technology", "chip")),
+        "Commodities": any(_has_phrase(lower, x) for x in ("gold", "bullion", "oil", "crude", "brent", "natural gas")),
+        "Crypto": any(_has_phrase(lower, x) for x in ("bitcoin", "crypto", "ethereum", "token")),
+        "Technology": any(_has_phrase(lower, x) for x in ("semiconductor", "artificial intelligence", "technology", "chip", "chips")),
     }
     market_relevance = [{"market": name, "status": "EXPOSED" if exposed else "NO CLEAR LINK"}
                         for name, exposed in asset_terms.items()]
