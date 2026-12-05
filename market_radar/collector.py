@@ -240,6 +240,7 @@ class Collector:
                                 html = await fallback.read()
                             item = parse_bls_release_html(html, name)
                             if item:
+                                item["is_original_source"] = True
                                 transport = "official_html_fallback"
                         except asyncio.CancelledError:
                             raise
@@ -296,7 +297,7 @@ class Collector:
                 visible = 0
                 archived = 0
                 for entry in reversed(entries):
-                    item = normalize(name, entry)
+                    item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")) )
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
@@ -341,7 +342,7 @@ class Collector:
             metrics.record("rss_fetch_parse_publish", elapsed)
             self._set_source_health(name, "ok", last_success=datetime.now(timezone.utc).isoformat(),
                 last_ms=round(elapsed, 2), entries=len(entries),
-                published_or_seeded=sum(1 for entry in entries if normalize(name, entry) is not None))
+                published_or_seeded=sum(1 for entry in entries if normalize(name, entry, is_original_source=bool(feed.get("is_original_source"))) is not None))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
