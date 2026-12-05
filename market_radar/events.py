@@ -18,6 +18,14 @@ def as_utc(value: Any) -> datetime | None:
         return None
     if isinstance(value, datetime):
         parsed = value
+    elif isinstance(value, (int, float)) or str(value).strip().isdigit():
+        try:
+            epoch = float(value)
+            if epoch > 100_000_000_000:
+                epoch /= 1000.0
+            return datetime.fromtimestamp(epoch, timezone.utc)
+        except (TypeError, ValueError, OverflowError, OSError):
+            return None
     else:
         try:
             parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
