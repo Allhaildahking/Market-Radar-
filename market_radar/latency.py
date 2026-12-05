@@ -53,6 +53,7 @@ class LatencyMetrics:
             sources.setdefault(name,{"samples":0,"total":source_counts[name],
                 "p50_ms":None,"p95_ms":None,"p99_ms":None,**meta})
         return {"stages":stages,"sources":sources,"target_ms":1000,
-            "scope":"server-side measurements; source lag depends on publisher timestamp accuracy and excludes browser acknowledgement"}
+            "scope":"server-side measurements; excludes upstream publication and browser acknowledgement",
+            "source_lag_scope":"publisher timestamp to server detection; depends on publisher timestamp accuracy and clock alignment"}
 
 metrics=LatencyMetrics()
