@@ -24,7 +24,7 @@ class Classification:
         return self.level
 
 RULES = [
-    (4, ["emergency rate", "unexpected rate", "rate cut", "rate hike", "interest rate decision", "sovereign default", "debt default", "bank collapse", "bank failure", "bank run", "capital controls", "military invasion", "missile strike", "market halt", "emergency intervention"]),
+    (4, ["emergency rate", "unexpected rate", "rate cut", "rate hike", "interest rate decision", "sovereign default", "debt default", "bank collapse", "bank failure", "bank run", "capital controls", "military invasion", "missile strike", "market halt", "emergency intervention", "fighter jet shot down", "military aircraft shot down", "aircraft shot down", "strait of hormuz blockade", "hormuz closure"]),
     (3, ["federal reserve", "fomc", "interest rate", "inflation", "consumer price index", "producer price index", "cpi", "pce", "nonfarm payroll", "payrolls", "unemployment rate", "ecb", "boj", "boe", "central bank", "sanction", "ceasefire", "opec", "treasury yield", "debt ceiling", "tariff", "trade war", "export ban", "import ban", "rate decision", "monetary policy", "fiscal policy"]),
     (2, ["gold", "bullion", "xauusd", "bitcoin", "btc", "ethereum", "crypto", "oil", "crude", "dollar", "dxy", "forex", "earnings", "sec", "etf", "exchange", "stablecoin", "liquidation", "whale transfer"]),
 ]
@@ -63,7 +63,7 @@ _ROUTINE = re.compile(
 )
 _EMERGENCY = re.compile(
     r"\b(sovereign default|debt default|bank collapse|bank failure|bank run|capital controls|"
-    r"military invasion|missile strike|market halt|emergency intervention|emergency rate|"
+    r"military invasion|missile strike|market halt|emergency intervention|emergency rate|fighter jet shot down|military aircraft shot down|aircraft shot down|strait of hormuz blockade|hormuz closure|air defenses?\\b.{0,60}\\b(shoots? down|shot down|downed)|air defences?\\b.{0,60}\\b(shoots? down|shot down|downed)|"
     r"unexpected rate|emergency cut|emergency hike)\b", re.IGNORECASE,
 )
 _POLICY = re.compile(
@@ -136,8 +136,11 @@ def classify(title: str, summary: str = "") -> Classification:
     # Conditional language is less informative than a confirmed policy action.
     conditional = bool(re.search(r"\b(may|might|could)\s+(?:still\s+|further\s+)?(raise|cut|hike|lower|increase|decrease|hold|announce|introduce|impose|intervene|tighten|ease|be|face|consider|signal|move|fall|rise|surge|drop)\b|\b(possible|potential|potentially|considering|weighing|plans? to|expects? to)\b", lower))
     uncertainty_adjustment = 12 if conditional and not routine else 0
-    score = max(0, score - uncertainty_adjustment)
+    reported_claim = bool(re.search(r"\\b(reportedly|allegedly|claims?|preliminary|officials believe|unconfirmed)\\b", lower))
+    reporting_adjustment = 10 if reported_claim and not routine else 0
+    score = max(0, score - uncertainty_adjustment - reporting_adjustment)
     components["uncertainty_adjustment"] = -uncertainty_adjustment
+    components["reporting_uncertainty_adjustment"] = -reporting_adjustment
     if routine:
         matched = ["routine regulatory notice"]
     level = next((name for threshold, name in LEVEL_THRESHOLDS if score >= threshold), "LOW")
