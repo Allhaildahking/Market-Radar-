@@ -91,7 +91,7 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
                 return [
                     {"id": str(i), "title": f"Headline {i}",
                      "published": f"2026-12-05T09:{i % 60:02d}:00+00:00",
-                     "historical_seed": i < 5, "stale_archive": 5 <= i < 10}
+                     "historical_seed": 150 <= i < 155, "stale_archive": 155 <= i < 160}
                     for i in range(205)
                 ][:limit]
 
