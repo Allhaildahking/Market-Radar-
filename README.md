@@ -35,7 +35,7 @@ Telegram Bot API
 Your Telegram channel -> Android high-priority notification
 ```
 
-For genuinely faster feeds, add a WebSocket / webhook adapter. Do not pretend a 10-second RSS poll is a 50ms institutional feed.
+The optional WebSocket adapter is configurable per provider; see Canonical multi-transport ingestion below. RSS remains the fallback when no permitted WebSocket provider is configured.
 
 ## Quick start (Windows, macOS, Linux, Termux)
 
@@ -69,7 +69,7 @@ Open `http://127.0.0.1:8080/health` to confirm the process is alive.
 
 See `.env.example`.
 
-- `POLL_INTERVAL_SECONDS=10`: fast polling can still be delayed by upstream RSS refresh cadence. Start at 10; don't hammer providers at 1 second.
+- `POLL_INTERVAL_SECONDS=45`: fast polling can still be delayed by upstream RSS refresh cadence. The application enforces a 45-second minimum; respect each provider's published rate limits.
 - `BOOTSTRAP_SILENT=true`: first launch stores currently visible headlines without sending a backlog.
 - `SEND_STARTUP_MESSAGE=true`: sends a one-time startup confirmation.
 - `MIN_ALERT_LEVEL=MEDIUM`: choose `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`.
