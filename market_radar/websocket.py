@@ -119,7 +119,8 @@ async def market_event_worker(queue: asyncio.Queue[MarketEvent], store, hub, tel
     while True:
         event = await queue.get()
         try:
-            item = source_event(event.to_item(), event.payload.get("source_type", "websocket_publisher"))
+            default_source_type = "publisher" if event.transport == "rss" else "websocket_publisher"
+            item = source_event(event.to_item(), event.payload.get("source_type") or default_source_type)
             published = await publish_source_event(item, store, hub)
             if (published is not None and event.transport == "rss" and telegram is not None
                     and not published.get("bootstrap_snapshot")
