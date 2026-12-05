@@ -163,6 +163,14 @@ class Collector:
         self.bootstrapped, self.source_health = set(), {}
         self.retry_until, self.retry_delay = {}, {}
 
+    def _set_source_health(self, name, status, **fields):
+        prior = self.source_health.get(name, {})
+        failures = 0 if status == "ok" else int(prior.get("consecutive_failures", 0)) + 1
+        self.source_health[name] = {
+            **prior, **fields, "status": status,
+            "consecutive_failures": failures,
+        }
+
     async def _publish_or_enqueue(self, item):
         if self.event_queue is not None:
             await self.event_queue.put(market_event_from_item(item, transport="rss"))
@@ -230,21 +238,19 @@ class Collector:
                         published_event = await self._publish_or_enqueue(event)
                         if published_event and published_is_fresh(item.get("published")) and LEVELS[event["level"]] >= self.min_level:
                             await self.telegram.send(format_alert(event))
-                    self.source_health[name] = {
-                        "status": "ok", "transport": transport, "rss_http_status": 403,
-                        "last_success": datetime.now(timezone.utc).isoformat(),
-                        "last_ms": round((time.perf_counter()-started)*1000, 2),
-                        "release_published_at": item.get("published"),
-                        "release_metrics_available": bool(item.get("release_metrics")),
-                    }
+                    self._set_source_health(name, "ok", transport=transport, rss_http_status=403,
+                        last_success=datetime.now(timezone.utc).isoformat(),
+                        last_ms=round((time.perf_counter()-started)*1000, 2),
+                        release_published_at=item.get("published"),
+                        release_metrics_available=bool(item.get("release_metrics")))
                     await write_store(self.store, "update_source", name, success=True)
                     return
                 if response.status == 304:
                     self.retry_until.pop(name, None)
                     self.retry_delay.pop(name, None)
                     await write_store(self.store, "update_source", name, success=True)
-                    self.source_health[name] = {"status": "ok", "last_success": datetime.now(timezone.utc).isoformat(),
-                                                "last_ms": round((time.perf_counter()-started)*1000, 2), "not_modified": True}
+                    self._set_source_health(name, "ok", last_success=datetime.now(timezone.utc).isoformat(),
+                        last_ms=round((time.perf_counter()-started)*1000, 2), not_modified=True)
                     return
                 if response.status in {429, 503, 502, 504}:
                     if response.status == 429:
@@ -253,9 +259,9 @@ class Collector:
                         delay = retry_after_seconds(response.headers.get("Retry-After"), fallback=60, minimum=30, maximum=900)
                     self.retry_until[name] = time.monotonic() + delay
                     self.retry_delay[name] = delay
-                    self.source_health[name] = {"status": "rate_limited" if response.status == 429 else "degraded",
-                                                "http_status": response.status, "cooldown_seconds": delay,
-                                                "last_error": f"HTTP {response.status}; retrying after cooldown"}
+                    self._set_source_health(name, "rate_limited" if response.status == 429 else "degraded",
+                        http_status=response.status, cooldown_seconds=delay,
+                        last_error=f"HTTP {response.status}; retrying after cooldown")
                     await write_store(self.store, "update_source", name, error=f"HTTP {response.status}; retry in {delay}s")
                     return
                 response.raise_for_status()
@@ -315,7 +321,9 @@ class Collector:
                         await self.telegram.send(format_alert(event))
             elapsed = (time.perf_counter() - started) * 1000
             metrics.record("rss_fetch_parse_publish", elapsed)
-            self.source_health[name] = {"status": "ok", "last_success": datetime.now(timezone.utc).isoformat(), "last_ms": round(elapsed, 2), "entries": len(entries), "published_or_seeded": sum(1 for entry in entries if normalize(name, entry) is not None)}
+            self._set_source_health(name, "ok", last_success=datetime.now(timezone.utc).isoformat(),
+                last_ms=round(elapsed, 2), entries=len(entries),
+                published_or_seeded=sum(1 for entry in entries if normalize(name, entry) is not None))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -325,9 +333,9 @@ class Collector:
             self.retry_delay[name] = delay
             self.retry_until[name] = time.monotonic() + delay
             await write_store(self.store, "update_source", name, error=error_text[:250])
-            self.source_health[name] = {"status": "error", "last_error": error_text[:180],
-                                        "cooldown_seconds": delay,
-                                        "last_success": self.source_health.get(name, {}).get("last_success")}
+            self._set_source_health(name, "error", last_error=error_text[:180],
+                cooldown_seconds=delay,
+                last_success=self.source_health.get(name, {}).get("last_success"))
 
     async def run_forever(self):
         log.info("Starting %d feeds; interval=%ss", len(self.feeds), self.interval)
