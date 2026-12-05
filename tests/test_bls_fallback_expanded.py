@@ -11,7 +11,7 @@ def test_new_york_fed_fallback_covers_remaining_bls_principal_indicators():
     <table>
       <tr><td>8<a href="/prod">Productivity &amp; Costs (Revised)</a>(08:30)</td></tr>
       <tr><td>10<a href="/real">Real Earnings</a>(08:30)</td></tr>
-      <tr><td>17<a href="/imports">U.S. Import and Export Price Indexes</a>(08:30)</td></tr>
+      <tr><td>17<a href="/imports">Imports and Exports</a>(08:30)</td></tr>
       <tr><td>29<a href="/eci">Employment Cost Index</a>(08:30)</td></tr>
     </table>
     """
