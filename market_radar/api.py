@@ -216,7 +216,8 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "detected": detected_at.isoformat(),
             "level": classification.level, "score": classification.score,
             "assets": classification.assets, "reason": classification.reason,
-            "bias": classification.bias, "importance_breakdown": classification.importance_breakdown,\n            "scoring_model": "weighted_v2",
+            "bias": classification.bias, "importance_breakdown": classification.importance_breakdown,
+            "scoring_model": "weighted_v2",
             "category": payload.get("category") or ("Social" if payload.get("platform") == "x" else "Finance"),
             "platform": payload.get("platform"), "author": payload.get("author"),
         }
