@@ -1,10 +1,10 @@
 from market_radar.classifier import classify
 
-def test_cpi_tags_gold_and_dollar_and_scores_market_impact():
+def test_us_cpi_tags_dollar_not_gold_and_scores_market_impact():
     result = classify("US CPI inflation rises more than expected")
     assert result.level in {"HIGH", "CRITICAL"}
     assert 65 <= result.score <= 100
-    assert "GOLD / XAUUSD" in result.assets
+    assert "GOLD / XAUUSD" not in result.assets
     assert "USD / DXY" in result.assets
     assert result.importance_breakdown["event"] == 27
     assert result.importance_breakdown["crypto"] == 0
