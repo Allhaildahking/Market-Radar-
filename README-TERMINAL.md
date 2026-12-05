@@ -1,6 +1,6 @@
 # Market Radar Terminal
 
-The Next.js terminal connects to the Market Radar Python backend whenever
+The Market Radar interface connects to its data service whenever
 `NEXT_PUBLIC_MARKET_RADAR_API_URL` is configured. Without that setting, the
 interface displays its unconfigured/demo state rather than claiming to receive
 live market data.
