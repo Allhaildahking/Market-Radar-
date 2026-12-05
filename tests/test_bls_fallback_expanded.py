@@ -41,5 +41,8 @@ def test_canonical_identity_matches_nyfed_labels_to_bls_ics_names():
         "Productivity and Costs", local
     )
     assert canonical_bls_identity("U.S. Import and Export Price Indexes", local)
+    assert canonical_bls_identity("Imports and Exports", local) == canonical_bls_identity(
+        "U.S. Import and Export Price Indexes", local
+    )
     assert canonical_bls_identity("Real Earnings", local)
     assert canonical_bls_identity("Employment Cost Index", local)
