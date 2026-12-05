@@ -40,8 +40,6 @@ class EventHub:
             rows=rows[-limit:]
         elif len(rows)>limit:
             gap={"reason":"replay_limit_exceeded","requested_after":last_id,"oldest_available":oldest,"latest_available":high}; rows=rows[-limit:]
-        rows=[packet for packet in rows if not (packet.get("event") in {"news", "story_update"} and
-              isinstance(packet.get("data"), dict) and packet["data"].get("event_type") == "macro_release_snapshot")]
         return high,rows,gap
 
     async def _replay(self,last_id,limit=500):
@@ -53,6 +51,8 @@ class EventHub:
             gap={"reason":"replay_gap","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
         elif high-last_id>limit:
             gap={"reason":"replay_limit_exceeded","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
+        rows=[packet for packet in rows if not (packet.get("event") in {"news", "story_update"} and
+              isinstance(packet.get("data"), dict) and packet["data"].get("event_type") == "macro_release_snapshot")]
         return high,rows,gap
 
     async def sse(self,request):
