@@ -116,7 +116,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             item["assets"] = current_classification.assets
             item["reason"] = current_classification.reason
             item["bias"] = current_classification.bias
-            item["importance_breakdown"] = current_classification.importance_breakdown
+            item["importance_breakdown"] = current_classification.importance_breakdown\n            item["scoring_model"] = "weighted_v2"
             item["is_historical"] = bool(item.get("historical_seed") or item.get("stale_archive"))
         capped = items[:min(200, max(1, limit))]
         return web.json_response({"items": capped, "count": len(capped),
@@ -214,7 +214,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "link": link, "published": payload.get("published"),
             "detected": detected_at.isoformat(),
             "level": classification.level, "score": classification.score,
-            "assets": classification.assets, "reason": classification.reason,\n            "bias": classification.bias, "importance_breakdown": classification.importance_breakdown,
+            "assets": classification.assets, "reason": classification.reason,\n            "bias": classification.bias, "importance_breakdown": classification.importance_breakdown,\n            "scoring_model": "weighted_v2",
             "category": payload.get("category") or ("Social" if payload.get("platform") == "x" else "Finance"),
             "platform": payload.get("platform"), "author": payload.get("author"),
         }
