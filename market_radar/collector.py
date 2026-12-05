@@ -18,7 +18,7 @@ from .cross_source import publish_source_event
 from .latency import metrics
 from .telegram import format_alert
 from .release_data import parse_bls_release_metrics, parse_employment_situation
-from .events import market_event
+from .events import market_event, market_event_from_item
 
 log = logging.getLogger("market_radar")
 
@@ -150,14 +150,24 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
 
 class Collector:
     def __init__(self, session, store, telegram, feeds, interval, timeout,
-                 min_level="MEDIUM", bootstrap_silent=True, hub=None):
+                 min_level="MEDIUM", bootstrap_silent=True, hub=None, event_queue=None):
         self.session, self.store, self.telegram = session, store, telegram
         self.feeds, self.interval = feeds, interval
         self.timeout = aiohttp.ClientTimeout(total=timeout)
         self.min_level = LEVELS.get(min_level, 2)
         self.bootstrap_silent, self.hub = bootstrap_silent, hub
+        self.event_queue = event_queue
         self.bootstrapped, self.source_health = set(), {}
         self.retry_until, self.retry_delay = {}, {}
+
+    async def _publish_or_enqueue(self, item):
+        if self.event_queue is not None:
+            await self.event_queue.put(market_event_from_item(item, transport="rss"))
+            return None
+        if self.hub:
+            return await publish_source_event(item, self.store, self.hub)
+        await self.store.write("save_item", item)
+        return item
 
     async def poll_one(self, feed):
         name, url = feed["name"], feed["url"]
@@ -214,11 +224,8 @@ class Collector:
                         event = source_event(item, "official_economic_release")
                         event["source_fallback"] = item.get("source_fallback", transport)
                         event["verification_status"] = "OFFICIAL_BLS_PRIMARY_SOURCE"
-                        if self.hub:
-                            await publish_source_event(event, self.store, self.hub)
-                        else:
-                            await self.store.write("save_item", event)
-                        if published_is_fresh(item.get("published")) and LEVELS[event["level"]] >= self.min_level:
+                        published_event = await self._publish_or_enqueue(event)
+                        if published_event and published_is_fresh(item.get("published")) and LEVELS[event["level"]] >= self.min_level:
                             await self.telegram.send(format_alert(event))
                     self.source_health[name] = {
                         "status": "ok", "transport": transport, "rss_http_status": 403,
@@ -275,10 +282,7 @@ class Collector:
                         item["bootstrap_snapshot"] = True
                         event = source_event(item, feed.get("category", "publisher"))
                         event["bootstrap_snapshot"] = True
-                        if self.hub:
-                            await publish_source_event(event, self.store, self.hub)
-                        else:
-                            await self.store.write("save_item", event)
+                        await self._publish_or_enqueue(event)
                         visible += 1
                     else:
                         item["historical_seed"] = True
@@ -303,11 +307,8 @@ class Collector:
                     item["category"] = display_category(feed, item["assets"])
                     item["feed_category"] = feed.get("category", "publisher")
                     event = source_event(item, feed.get("category", "publisher"))
-                    if self.hub:
-                        await publish_source_event(event, self.store, self.hub)
-                    else:
-                        await self.store.write("save_item", event)
-                    if LEVELS[event["level"]] >= self.min_level:
+                    published_event = await self._publish_or_enqueue(event)
+                    if published_event and LEVELS[event["level"]] >= self.min_level:
                         await self.telegram.send(format_alert(event))
             elapsed = (time.perf_counter() - started) * 1000
             metrics.record("rss_fetch_parse_publish", elapsed)
