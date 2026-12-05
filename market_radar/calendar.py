@@ -61,12 +61,12 @@ def is_valid_calendar_event(event):
     if not isinstance(event, dict):
         return False
     title = re.sub(r"\s+", " ", str(event.get("title") or "")).strip()
-    if len(title) < 8 or len(title) > 220 or "@" in title:
-        return False
-    if re.fullmatch(r"\d{1,2},\s*\d{4}", title):
+    if not title or len(title) > 220 or "@" in title:
         return False
     if str(event.get("source") or "").casefold() != "statistics canada":
         return True
+    if len(title) < 8 or re.fullmatch(r"\d{1,2},\s*\d{4}", title):
+        return False
     lowered = title.casefold()
     return not (
         len(title) > 120
@@ -304,7 +304,7 @@ def parse_statcan_schedule(html, now=None):
             title = f"Labour Force Survey, {reference_month.strftime('%B %Y')}"
         # A release row must be a concise indicator name, never page boilerplate,
         # contact details, email-obfuscation tokens, or explanatory prose.
-        if len(title) < 8 or len(title) > 120:
+        if len(title) < 8 or len(title) > 120 or re.fullmatch(r"\d{1,2},\s*\d{4}", title):
             return
         lowered = title.casefold()
         if (title.startswith("(") or "@" in title or "[email protected]" in lowered
