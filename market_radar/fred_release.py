@@ -80,7 +80,7 @@ def build_employment_metrics(reference_month, payrolls, unemployment, earnings):
 
 
 def _reference_month_from_title(title):
-    match = re.search(r"([A-Za-z]+\\s+\\d{4})", str(title or ""))
+    match = re.search(r"([A-Za-z]+\s+\d{4})", str(title or ""))
     if not match:
         return None
     try:
