@@ -31,6 +31,7 @@ class PostgresStore:
                     "options": "-c search_path=market_radar,public"},
             open=True,
         )
+        self._execute("CREATE SCHEMA IF NOT EXISTS market_radar")
         self._execute("""
             CREATE TABLE IF NOT EXISTS seen (
                 item_id TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL,
