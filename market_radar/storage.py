@@ -155,7 +155,7 @@ class Store:
         kinds = list(dict.fromkeys(str(value) for value in event_types if str(value)))
         if not kinds:
             return []
-        limit = max(1, min(int(limit), 500))
+        limit = max(1, min(int(limit), 10000))
         placeholders = ",".join("?" for _ in kinds)
         with self._lock:
             rows = self.db.execute(
