@@ -546,3 +546,10 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .connection.is-live i { background: var(--green); }
 .connection.is-reconnecting i { background: var(--amber); }
 .connection.is-waiting i { background: var(--dim); }
+
+.section-connection.is-live { color: #82dba2; }
+.section-connection.is-reconnecting { color: #e3b66a; }
+.section-connection.is-waiting { color: #8d9baa; }
+.light .section-connection.is-live { color: #176b45; }
+.light .section-connection.is-reconnecting { color: #8a5b12; }
+.light .section-connection.is-waiting { color: #536577; }
