@@ -45,6 +45,10 @@ async def run():
         xintel = XIntel(session, store, hub, gdelt)
         scraper = PublicAnnouncementScraper(session, store, hub)
         liquidation_tracker = LiquidationTracker()
+        restored_liquidations = liquidation_tracker.restore(
+            store.latest_stream_events_by_type(["liquidation"], 5000)
+        )
+        log.info("Restored %d liquidation events from the current rolling window", restored_liquidations)
         app = build_app(hub, store, collector, xintel, gdelt, scraper)
         web_runner = web.AppRunner(app)
         await web_runner.setup()
