@@ -108,3 +108,22 @@ def test_calendar_api_hides_legacy_statistics_canada_boilerplate():
     app = build_app(hub, FakeStore([]), object(), object())
     data = asyncio.run(_request(app, "/api/calendar"))
     assert [event["id"] for event in data["events"]] == ["valid"]
+
+
+def test_market_state_restores_persisted_tape_after_hub_restart():
+    class DurableStore(FakeStore):
+        def latest_stream_events(self, limit=500):
+            return [
+                {"id": 11, "event": "liquidation", "data": {"id": "liq-persisted", "symbol": "BTCUSDT"}},
+                {"id": 12, "event": "liquidation_summary", "data": {"total_usd": 4567}},
+                {"id": 13, "event": "ticker", "data": {"symbol": "BTCUSDT", "price": 101000}},
+            ][:limit]
+
+    # A newly started API process has an empty in-memory EventHub, but its
+    # SQLite event history must still populate the first market-state snapshot.
+    app = build_app(EventHub(), DurableStore([]), object(), object())
+    data = asyncio.run(_request(app, "/api/market-state"))
+
+    assert data["liquidations"][0]["id"] == "liq-persisted"
+    assert data["liquidation_summary"]["total_usd"] == 4567
+    assert data["tickers"]["BTCUSDT"]["price"] == 101000
