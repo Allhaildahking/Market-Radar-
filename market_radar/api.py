@@ -63,6 +63,9 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
 
     app.on_response_prepare.append(cors_prepare)
 
+    async def root(_):
+        return web.json_response({"service": "market-radar-api", "status": "ok", "health": "/health"})
+
     async def health(_):
         calendar_sources = getattr(hub, "calendar_sources", {})
         calendar_healthy = any(item.get("status") == "ok" and item.get("events", 0) > 0 for item in calendar_sources.values())
@@ -265,6 +268,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             gdelt.enqueue(event)
         return web.json_response({"status": "accepted", "id": item_id}, status=202)
 
+    app.router.add_get("/", root)
     app.router.add_get("/health", health)
     app.router.add_get("/api/news", news)
     app.router.add_get("/api/stream", stream)
