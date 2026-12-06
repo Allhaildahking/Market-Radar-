@@ -110,6 +110,7 @@ async def _fetch_series(session, series_id, start_date, end_date):
 async def fred_employment_release_worker(session, hub, store=None, interval_seconds=900):
     """Attach FRED-mirrored BLS employment actuals when BLS blocks the host."""
     await asyncio.sleep(60)  # allow the initial calendar fetch to populate the hub
+    log.info("FRED BLS employment fallback started; interval=%ss", interval_seconds)
     while True:
         try:
             now = datetime.now(timezone.utc)
@@ -128,6 +129,7 @@ async def fred_employment_release_worker(session, hub, store=None, interval_seco
                 reference_month = _reference_month_from_title(title)
                 if not reference_month:
                     continue
+                log.info("Checking FRED BLS series for %s", reference_month)
                 month = datetime.strptime(reference_month, "%B %Y").replace(day=1)
                 previous_month = (month - timedelta(days=1)).replace(day=1)
                 start_date = previous_month.strftime("%Y-%m-%d")
@@ -139,6 +141,7 @@ async def fred_employment_release_worker(session, hub, store=None, interval_seco
                 )
                 metrics = build_employment_metrics(reference_month, payrolls, unemployment, earnings)
                 if not metrics:
+                    log.warning("FRED BLS series are incomplete for %s; no actuals attached", reference_month)
                     continue
                 release = {
                     "id": "fred-nfp-" + month.strftime("%Y-%m"),
