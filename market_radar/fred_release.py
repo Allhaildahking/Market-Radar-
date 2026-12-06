@@ -118,7 +118,9 @@ async def fred_employment_release_worker(session, hub, store=None, interval_seco
                 title = str(event.get("title") or "")
                 if "employment situation" not in title.lower() and "nonfarm payroll" not in title.lower():
                     continue
-                if isinstance(event.get("release_metrics"), dict) or isinstance(event.get("actual"), dict):
+                actual = event.get("actual")
+                has_actuals = isinstance(actual, dict) and any(value is not None for value in actual.values())
+                if isinstance(event.get("release_metrics"), dict) or has_actuals:
                     continue
                 scheduled = _scheduled_datetime(event.get("starts_at"))
                 if scheduled is None or scheduled > now or now - scheduled > timedelta(days=14):
