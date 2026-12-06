@@ -18,5 +18,8 @@
     "lucide-react": "^0.468.0",
     "typescript": "^5.7.2"
   },
-  "devDependencies": {}
+  "devDependencies": {},
+  "overrides": {
+    "postcss": "8.5.34"
+  }
 }
