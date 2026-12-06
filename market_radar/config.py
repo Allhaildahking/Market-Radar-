@@ -19,6 +19,6 @@ SEND_STARTUP_MESSAGE = env_bool("SEND_STARTUP_MESSAGE", True)
 DATABASE_PATH = os.getenv("DATABASE_PATH", "data/market_radar.sqlite3")
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8080"))
-USER_AGENT = os.getenv("USER_AGENT", "MarketRadar/0.1")
+USER_AGENT = os.getenv("USER_AGENT", "MarketRadar/1.0")
 
 WEBSOCKET_QUEUE_SIZE = max(100, int(os.getenv("WEBSOCKET_QUEUE_SIZE", "5000")))
