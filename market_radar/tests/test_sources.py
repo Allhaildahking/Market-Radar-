@@ -27,3 +27,8 @@ def test_open_source_discovered_official_and_fx_feeds_are_configured():
     assert feeds["FRED Blog"]["category"] == "economic_data"
     assert feeds["CNBC Economy"]["category"] == "markets_news"
     assert feeds["FXStreet"]["category"] == "markets_news"
+
+
+def test_federal_reserve_primary_feed_uses_https():
+    feeds = {feed["name"]: feed for feed in FEEDS}
+    assert feeds["Federal Reserve"]["url"].startswith("https://")
