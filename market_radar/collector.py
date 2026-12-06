@@ -163,7 +163,7 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
     title = clean_text(heading.get_text(" ", strip=True) if heading else "The Employment Situation", 350)
     month = re.search(r"THE EMPLOYMENT SITUATION\s*[-–]\s*([A-Za-z]+\s+\d{4})", page_text, re.I)
     if month:
-        title = "The Employment Situation - " + month.group(1)
+        title = "The Employment Situation - " + month.group(1).strip().title()
     link = "https://www.bls.gov/news.release/empsit.nr0.htm"
     item_id = hashlib.sha256(f"{source_name}|{published.isoformat()}|{link}".encode()).hexdigest()
     result = classify(title, summary)
