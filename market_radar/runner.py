@@ -40,11 +40,16 @@ async def run():
         market_event_queue = asyncio.Queue(maxsize=config.WEBSOCKET_QUEUE_SIZE)
         collector = Collector(session, store, telegram, FEEDS, config.POLL_INTERVAL_SECONDS,
                               config.REQUEST_TIMEOUT_SECONDS, config.MIN_ALERT_LEVEL,
-                              config.BOOTSTRAP_SILENT, hub, market_event_queue)
+                              config.BOOTSTRAP_SILENT, hub, market_event_queue,
+                              user_agent=config.USER_AGENT)
         gdelt = GDELTDiscovery(session, store, hub)
         xintel = XIntel(session, store, hub, gdelt)
         scraper = PublicAnnouncementScraper(session, store, hub)
         liquidation_tracker = LiquidationTracker()
+        restored_liquidations = liquidation_tracker.restore(
+            store.latest_stream_events_by_type(["liquidation"], 5000)
+        )
+        log.info("Restored %d liquidation events from the current rolling window", restored_liquidations)
         app = build_app(hub, store, collector, xintel, gdelt, scraper)
         web_runner = web.AppRunner(app)
         await web_runner.setup()
@@ -60,6 +65,7 @@ async def run():
             asyncio.create_task(economic_calendar(session, hub, store), name="economic-calendar"),
             asyncio.create_task(liquidation_stream(session, hub, liquidation_tracker), name="binance-liquidations"),
             asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),
+            asyncio.create_task(liquidation_tracker.run(hub), name="liquidation-health-snapshot"),
             asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
         ]
         tasks.append(asyncio.create_task(

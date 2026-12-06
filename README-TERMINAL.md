@@ -24,16 +24,18 @@ then reads:
 - `GET /api/sources` for source health
 - `GET /api/stream` for server-sent live updates and replay-gap recovery
 
-The backend persists news and calendar records in SQLite. Live prices and
-liquidation updates use a bounded in-memory SSE replay buffer; economic calendar
-events do not share that buffer and are restored from their own SQLite table.
+The backend persists news, calendar records and SSE event envelopes in
+SQLite. The market-state endpoint rebuilds recent liquidation, summary and
+ticker snapshots from event-type-scoped queries, so a high-volume ticker stream
+does not crowd the latest liquidation summary out of the initial page load.
+The in-memory EventHub remains the live fanout and short-term replay layer.
 
 **Storage note:** the default database path is `data/market_radar.sqlite3`.
-SQLite survives application-level restarts only while that file remains on the
-same filesystem. Render Free services use ephemeral filesystems, so a redeploy
-or instance replacement can still erase the database. Configure
+This improves recovery only while the SQLite file survives on the same
+filesystem. Render Free services use ephemeral filesystems, so a redeploy or
+instance replacement can still erase the database. Configure
 `DATABASE_PATH` to a mounted persistent disk or move the store to an external
-database if calendar history must survive deployments.
+database before treating historical storage as durable across deployments.
 
 ## Terminal features
 

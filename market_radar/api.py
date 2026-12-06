@@ -1,4 +1,3 @@
-import hashlib
 import os
 import secrets
 import time
@@ -110,15 +109,17 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         # Publisher time is the only chronology suitable for the public feed.
         # Undated bootstrap records deliberately sort behind every dated story.
         items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or "", reverse=True)
-        for item in items:
+        capped = items[:min(200, max(1, limit))]
+        # Run enrichment only for records that can actually be returned. Doing
+        # this for the full 2,000-row working set on every request wasted CPU
+        # and increased tail latency without changing the response.
+        for item in capped:
             if str(item.get("summary") or "").strip().startswith(
                 "Existing listing captured during initial official-source bootstrap."
             ):
                 item["summary"] = ""
             if str(item.get("source") or "").casefold() == "u.s. cftc":
                 item["category"] = "Business"
-            # Re-score stored items on read so the public feed uses the current
-            # 0-100 model even for records created by the previous ordinal scorer.
             current_classification = classify(str(item.get("title") or ""), str(item.get("summary") or ""))
             item["level"] = current_classification.level
             item["score"] = current_classification.score
@@ -130,7 +131,6 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             item["is_historical"] = bool(item.get("historical_seed") or item.get("stale_archive"))
             item.update(analyze_story(item))
             item.update(apply_event_evolution_score(item))
-        capped = items[:min(200, max(1, limit))]
         return web.json_response({"items": capped, "count": len(capped),
                                   "available": len(items), "limit": min(200, max(1, limit))})
 
@@ -160,7 +160,10 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         return web.json_response(metrics.snapshot())
 
     async def events(_):
-        visible = [packet for packet in hub.recent
+        # The replay table is the durable source of truth. The in-memory deque
+        # is only a hot cache and is empty after a process restart.
+        packets = store.latest_stream_events(500) if hasattr(store, "latest_stream_events") else list(hub.recent)
+        visible = [packet for packet in packets
                    if (packet.get("data") or {}).get("event_type") != "macro_release_snapshot"]
         return web.json_response({"events": visible[-200:]})
 
@@ -177,19 +180,30 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         })
 
     async def market_state(_):
-        packets = list(hub.recent)
-        liquidations = [p["data"] for p in packets if p.get("event") == "liquidation"][-100:]
-        summaries = [p["data"] for p in packets if p.get("event") == "liquidation_summary"]
-        calendars = [p["data"] for p in packets if p.get("event") == "calendar"]
+        # Query event classes separately: high-frequency ticker updates must not
+        # evict the most recent liquidation summary from the first-page snapshot.
+        typed_reader = getattr(store, "latest_stream_events_by_type", None)
+        if callable(typed_reader):
+            liquidation_packets = typed_reader(["liquidation"], 100)
+            summary_packets = typed_reader(["liquidation_summary"], 1)
+            ticker_packets = typed_reader(["ticker"], 100)
+        else:
+            packets = store.latest_stream_events(500) if hasattr(store, "latest_stream_events") else list(hub.recent)
+            if not packets:
+                packets = list(hub.recent)
+            liquidation_packets = [p for p in packets if p.get("event") == "liquidation"][-100:]
+            summary_packets = [p for p in packets if p.get("event") == "liquidation_summary"][-1:]
+            ticker_packets = [p for p in packets if p.get("event") == "ticker"][-100:]
+        liquidations = [packet["data"] for packet in liquidation_packets]
+        summary = summary_packets[-1]["data"] if summary_packets else None
         tickers = {}
-        for packet in packets:
-            if packet.get("event") == "ticker":
-                item = packet["data"]
-                if item.get("symbol"):
-                    tickers[item["symbol"]] = item
+        for packet in ticker_packets:
+            item = packet["data"]
+            if item.get("symbol"):
+                tickers[item["symbol"]] = item
         return web.json_response({
             "liquidations": list(reversed(liquidations)),
-            "liquidation_summary": summaries[-1] if summaries else None,
+            "liquidation_summary": summary,
             "tickers": tickers,
             "calendar": [item for item in getattr(hub, "calendar_events", {}).values()
                          if is_valid_calendar_event(item)],
@@ -211,8 +225,18 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         title = str(payload.get("title") or payload.get("text") or "").strip()[:500]
         source = str(payload.get("source") or "").strip()[:160]
         link = str(payload.get("link") or payload.get("url") or "").strip()[:2048]
-        if not title or not source or not link or urlparse(link).scheme not in {"http", "https"}:
-            return web.json_response({"error": "title, source and an http(s) link are required"}, status=422)
+        try:
+            parsed_link = urlparse(link)
+            valid_public_link = (
+                parsed_link.scheme.lower() in {"http", "https"}
+                and bool(parsed_link.hostname)
+                and not parsed_link.username
+                and not parsed_link.password
+            )
+        except ValueError:
+            valid_public_link = False
+        if not title or not source or not link or not valid_public_link:
+            return web.json_response({"error": "title, source and a valid public http(s) link are required"}, status=422)
         summary = str(payload.get("summary") or "")[:2000]
         detected_at = datetime.now(timezone.utc)
         dedupe_key = build_dedupe_key(title, link, detected_at)

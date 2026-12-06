@@ -137,8 +137,14 @@ class Store:
             rows = self.db.execute(
                 "SELECT event_id,event_type,payload,created_at FROM stream_events WHERE event_id > ? ORDER BY event_id ASC LIMIT ?",
                 (max(0, int(after_id)), limit)).fetchall()
-        return [{"id":int(i),"event":t,"data":json.loads(p),"created_at":c}
-                for i,t,p,c in rows if p]
+        events = []
+        for event_id, event_type, payload, created_at in rows:
+            try:
+                events.append({"id": int(event_id), "event": event_type,
+                               "data": json.loads(payload), "created_at": created_at})
+            except (TypeError, json.JSONDecodeError):
+                continue
+        return events
 
     def latest_stream_events(self, limit=500):
         limit = max(1, min(int(limit), 500))
@@ -147,8 +153,38 @@ class Store:
                 """SELECT event_id,event_type,payload,created_at FROM (
                      SELECT event_id,event_type,payload,created_at FROM stream_events
                      ORDER BY event_id DESC LIMIT ?) ORDER BY event_id ASC""",(limit,)).fetchall()
-        return [{"id":int(i),"event":t,"data":json.loads(p),"created_at":c}
-                for i,t,p,c in rows if p]
+        events = []
+        for event_id, event_type, payload, created_at in rows:
+            try:
+                events.append({"id": int(event_id), "event": event_type,
+                               "data": json.loads(payload), "created_at": created_at})
+            except (TypeError, json.JSONDecodeError):
+                continue
+        return events
+
+    def latest_stream_events_by_type(self, event_types, limit=100):
+        """Read a bounded recent slice for selected event types, independent of ticker volume."""
+        kinds = list(dict.fromkeys(str(value) for value in event_types if str(value)))
+        if not kinds:
+            return []
+        limit = max(1, min(int(limit), 10000))
+        placeholders = ",".join("?" for _ in kinds)
+        with self._lock:
+            rows = self.db.execute(
+                f"""SELECT event_id,event_type,payload,created_at FROM (
+                     SELECT event_id,event_type,payload,created_at FROM stream_events
+                     WHERE event_type IN ({placeholders})
+                     ORDER BY event_id DESC LIMIT ?) ORDER BY event_id ASC""",
+                (*kinds, limit),
+            ).fetchall()
+        events = []
+        for event_id, event_type, payload, created_at in rows:
+            try:
+                events.append({"id": int(event_id), "event": event_type,
+                               "data": json.loads(payload), "created_at": created_at})
+            except (TypeError, json.JSONDecodeError):
+                continue
+        return events
 
     def has_seen(self, item_id):
         with self._lock:

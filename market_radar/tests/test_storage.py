@@ -66,3 +66,35 @@ def test_sqlite_writer_uses_wal_and_normal_synchronous_mode(tmp_path):
     assert store.db.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
     assert store.db.execute("PRAGMA synchronous").fetchone()[0] == 1
     store.close()
+
+
+
+def test_typed_stream_snapshot_is_not_displaced_by_other_event_types(tmp_path):
+    store = Store(str(tmp_path / "typed-stream.sqlite3"))
+    store.save_stream_event("ticker", {"symbol": "BTCUSDT", "price": 100000})
+    store.save_stream_event("liquidation_summary", {"total_usd": 1234})
+    store.save_stream_event("ticker", {"symbol": "ETHUSDT", "price": 3000})
+    store.save_stream_event("liquidation", {"id": "liq-1"})
+
+    summaries = store.latest_stream_events_by_type(["liquidation_summary"], 1)
+    tickers = store.latest_stream_events_by_type(["ticker"], 10)
+
+    assert summaries[0]["data"]["total_usd"] == 1234
+    assert [row["data"]["symbol"] for row in tickers] == ["BTCUSDT", "ETHUSDT"]
+    assert store.latest_stream_events_by_type([], 10) == []
+    store.close()
+
+
+def test_corrupt_stream_payload_does_not_break_history_reads(tmp_path):
+    store = Store(str(tmp_path / "corrupt-stream.sqlite3"))
+    valid_id = store.save_stream_event("ticker", {"symbol": "BTCUSDT"})
+    with store._lock:
+        store.db.execute(
+            "INSERT INTO stream_events (event_type, payload, created_at) VALUES (?, ?, ?)",
+            ("ticker", "{not-json", "2026-12-06T00:00:00+00:00"),
+        )
+        store.db.commit()
+
+    assert [row["id"] for row in store.latest_stream_events(10)] == [valid_id]
+    assert [row["id"] for row in store.stream_events_after(0, 10)] == [valid_id]
+    store.close()
