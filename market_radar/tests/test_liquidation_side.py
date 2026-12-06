@@ -79,3 +79,36 @@ def test_liquidation_tracker_reports_rolling_totals_and_last_event_time():
         assert summary["sources"] == ["BYBIT"]
 
     asyncio.run(scenario())
+
+
+def test_liquidation_tracker_restores_only_the_current_rolling_window():
+    import asyncio
+    import time
+    from market_radar.liquidations import LiquidationTracker
+    from market_radar.stream import EventHub
+
+    now = int(time.time() * 1000)
+    tracker = LiquidationTracker()
+    restored = tracker.restore([
+        {"event": "liquidation", "data": {
+            "timestamp": now - 60000, "side": "LONG LIQUIDATED",
+            "notional_usd": 1000, "exchange": "BINANCE",
+        }},
+        {"event": "liquidation", "data": {
+            "timestamp": now - 2400000, "side": "SHORT LIQUIDATED",
+            "notional_usd": 9000, "exchange": "BYBIT",
+        }},
+        {"event": "liquidation", "data": {"timestamp": "bad"}},
+    ])
+    assert restored == 1
+
+    async def scenario():
+        hub = EventHub()
+        tracker.set_connected("BINANCE", True)
+        await tracker.publish_summary(hub)
+        summary = hub.recent[-1]["data"]
+        assert summary["long_usd"] == 1000
+        assert summary["short_usd"] == 0
+        assert summary["events"] == 1
+
+    asyncio.run(scenario())
