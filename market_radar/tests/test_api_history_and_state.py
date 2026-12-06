@@ -128,3 +128,13 @@ def test_market_state_restores_persisted_tape_after_hub_restart():
     assert data["liquidations"][0]["id"] == "liq-persisted"
     assert data["liquidation_summary"]["total_usd"] == 4567
     assert data["tickers"]["BTCUSDT"]["price"] == 101000
+
+
+def test_api_root_identifies_the_service():
+    app = build_app(EventHub(), FakeStore([]), object(), object())
+    data = asyncio.run(_request(app, "/"))
+    assert data == {
+        "service": "market-radar-api",
+        "status": "ok",
+        "health": "/health",
+    }
