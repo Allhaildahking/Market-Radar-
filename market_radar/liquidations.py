@@ -111,7 +111,12 @@ class LiquidationTracker:
     async def run(self, hub, interval_seconds=2):
         """Publish a fresh status snapshot even when no liquidation trades occur."""
         while True:
-            await self.publish_summary(hub)
+            try:
+                await self.publish_summary(hub)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                log.warning("Liquidation health snapshot failed: %s", exc)
             await asyncio.sleep(max(1, interval_seconds))
 
 
