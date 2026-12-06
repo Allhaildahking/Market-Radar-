@@ -1,147 +1,147 @@
-# MARKET RADAR
+# Market Radar
 
-A speed-first, free-first market-news collector that sends concise alerts to a Telegram channel.
+Market Radar is a source-attributed market-monitoring terminal. It collects public news and official announcements, tracks selected market data, and presents the information in a searchable live interface.
 
-**Important:** This starter uses RSS/Atom feeds with conditional HTTP requests. It is not an institutional newswire and cannot guarantee sub-second detection. The collector checks configured feeds every 10 seconds by default, but upstream publishers may update their feeds much later. The `detected_at` timestamp lets you measure our own collection delay.
+It is a developing independent project, **not an institutional newswire, exchange feed, broker terminal, or substitute for paid professional market-data services**. Coverage is limited to the sources and venues listed below. Feed refresh cadence, upstream delays, rate limits, outages and hosting constraints affect delivery.
 
-## What is implemented
+## Product surface
 
-- Concurrent feed polling with `ETag` / `Last-Modified` support
-- SQLite deduplication and persistence
-- Basic impact classification and asset tagging
-- Telegram channel delivery (text only; let Telegram handle phone sound)
-- Original source URL, publication time, detection time and measured delay
-- `/health` endpoint
-- Startup notification and silent first-run backfill to avoid flooding
-- No AI call in the hot path: classification stays fast and deterministic
+- **Market news:** publisher RSS/Atom feeds, official announcements and selected public-source discovery.
+- **Story intelligence:** rule-based impact screening, related coverage and conditional market-exposure context. Scores are screening priorities, not probabilities, forecasts or trade signals.
+- **Economic calendar:** schedules parsed from official statistical agencies and central banks, with release results attached only when an official report provides them.
+- **Market releases:** structured employment and macroeconomic figures extracted from source reports. Missing values remain unavailable; consensus is not invented.
+- **Crypto liquidations:** observed forced-order events from Binance USD-M and Bybit public streams. This is partial venue coverage, not a complete market-wide liquidation total.
+- **Market watch:** public Binance spot ticker updates and a separately sourced XAUUSD quote in the frontend.
+- **Source health:** per-source checks, freshness and failure state where the upstream adapter exposes them.
 
 ## Architecture
 
-```text
-RSS / Atom feeds
-      |
-      v
-Concurrent async collector (10s default)
-      |
-      v
-Normalize + classify + deduplicate
-      |
-      +----> SQLite event store
-      |
-      v
-Telegram Bot API
-      |
-      v
-Your Telegram channel -> Android high-priority notification
-```
+    Publisher RSS / official schedules / permitted public adapters
+                             |
+                             v
+                  Async ingestion workers
+                             |
+               normalize / timestamp / dedupe
+                             |
+                             v
+                  SQLite event and record store
+                             |
+                   classification / analysis
+                             |
+                 +-----------+-----------+
+                 |                       |
+                 v                       v
+           HTTP API + SSE            Telegram alerts
+                 |
+                 v
+           Next.js terminal
 
-The optional WebSocket adapter is configurable per provider; see Canonical multi-transport ingestion below. RSS remains the fallback when no permitted WebSocket provider is configured.
+The API and collectors currently run in the same Python process. The browser's SSE connection is a reader connection; closing a browser tab does not intentionally stop the server-side collectors. The browser reconnects when the page is reopened.
 
-## Quick start (Windows, macOS, Linux, Termux)
+## Technology
 
-1. Install Python 3.11 or newer.
-2. Create a Telegram bot with `@BotFather`.
-3. Add the bot to your private Telegram channel as an administrator with permission to post messages.
-4. Copy `.env.example` to `.env` and fill in the token and channel ID.
-5. Install and run:
+- Frontend: Next.js 15, React 19, TypeScript
+- Backend: Python 3.11+, aiohttp, asyncio
+- Persistence: SQLite with WAL mode, indexed records and a serialized async write queue
+- Delivery: Server-Sent Events with durable event IDs and bounded replay
+- Optional alerts: Telegram Bot API
+- CI: GitHub Actions, Python tests, TypeScript check and production build
 
-```bash
-python -m venv .venv
-# Windows:
-.venv\\Scripts\\activate
-# macOS/Linux/Termux:
-source .venv/bin/activate
+## Local development
 
-pip install -r requirements.txt
-python -m market_radar
-```
+### Requirements
 
-Open `http://127.0.0.1:8080/health` to confirm the process is alive.
+- Python 3.11+
+- Node.js 20+
+- npm
 
-### Get your channel ID
+### Backend
 
-- Create a private Telegram channel and add your bot as an administrator.
-- Post a message in the channel.
-- Use a Telegram bot-update viewer or a small `getUpdates` helper to identify the channel ID. Channel IDs commonly look like `-100...`.
-- Never paste your bot token into a public issue, chat, screenshot, or GitHub commit.
+    python -m venv .venv
+    # macOS / Linux
+    source .venv/bin/activate
+    # Windows PowerShell
+    .venv\Scripts\Activate.ps1
+
+    pip install -r requirements.txt
+    cp .env.example .env
+    python -m market_radar
+
+The API defaults to http://127.0.0.1:8080. Check /health for process status and source health.
+
+### Frontend
+
+In a second terminal:
+
+    npm install
+    NEXT_PUBLIC_MARKET_RADAR_API_URL=http://127.0.0.1:8080 npm run dev
+
+Open http://localhost:3000.
+
+For a local .env.local, set:
+
+    NEXT_PUBLIC_MARKET_RADAR_API_URL=http://127.0.0.1:8080
 
 ## Configuration
 
-See `.env.example`.
+Copy .env.example to .env and set only the providers you intend to use.
 
-- `POLL_INTERVAL_SECONDS=45`: fast polling can still be delayed by upstream RSS refresh cadence. The application enforces a 45-second minimum; respect each provider's published rate limits.
-- `BOOTSTRAP_SILENT=true`: first launch stores currently visible headlines without sending a backlog.
-- `SEND_STARTUP_MESSAGE=true`: sends a one-time startup confirmation.
-- `MIN_ALERT_LEVEL=MEDIUM`: choose `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`.
-- `DATABASE_PATH=data/market_radar.sqlite3`
+| Setting | Purpose |
+|---|---|
+| POLL_INTERVAL_SECONDS | RSS polling interval. The application enforces a 45-second minimum. |
+| REQUEST_TIMEOUT_SECONDS | Upstream request timeout. |
+| DATABASE_PATH | SQLite database file path. |
+| MARKET_RADAR_CORS_ORIGINS | Explicit comma-separated browser origins. Wildcard CORS is intentionally not enabled. |
+| INGEST_BEARER_TOKEN | Optional secret for authenticated push ingestion. |
+| X_INTEL_ENABLED | Enables the configured X RSS bridge. Disabled by default. |
+| X_RSS_BRIDGE_URL | Permitted bridge URL template containing {handle}. |
+| X_OFFICIAL_HANDLES | Accounts manually confirmed as official primary sources. |
+| GDELT_POLL_INTERVAL_SECONDS | Secondary discovery polling interval. Respect public rate limits. |
+| PUBLIC_SCRAPE_INTERVAL_SECONDS | Polite polling interval for supported public official indexes. |
+| WEBSOCKET_FEEDS | Optional JSON configuration for permitted WebSocket providers. |
 
-## Feed sources
+Do not commit .env, API tokens, Telegram credentials or provider secrets.
 
-The initial list is deliberately small and mostly official / publisher feeds. Feed URLs can change or become rate-limited; monitor `/health` and logs.
+## API
 
-- Federal Reserve press releases
-- US Treasury press releases
-- SEC press releases
-- European Central Bank press releases
-- CoinDesk RSS
-- Cointelegraph RSS
+| Endpoint | Description |
+|---|---|
+| GET /health | Process uptime, source state, stream status and latency metrics |
+| GET /api/news | Persisted and enriched news records |
+| GET /api/stream | Live SSE stream with replay IDs and gap notifications |
+| GET /api/history | Bounded durable stream history |
+| GET /api/sources | Source and adapter health |
+| GET /api/latency | Recorded application latency metrics |
+| GET /api/calendar | Validated economic calendar records |
+| GET /api/market-state | Recent liquidation, summary and ticker snapshots |
+| POST /api/ingest | Authenticated push ingestion when configured |
 
-Add more feeds in `market_radar/sources.py`. Prefer official feeds, exchange announcements, regulator releases and publisher-provided feeds. Respect terms of service and rate limits.
+## Data integrity rules
 
-## Latency measurement
+1. Publisher publication time and local detection time are separate fields. Detection time is never substituted for a missing publication timestamp.
+2. Source attribution does not mean independent verification. The UI must preserve that distinction.
+3. Scheduled events and published results are different states.
+4. Missing consensus, prices, values or source timestamps remain missing. The system does not fabricate them.
+5. Market-impact scores are deterministic screening heuristics. They are not confidence probabilities, expected returns or directional trade instructions.
+6. Liquidation totals represent only the exchanges and events actually observed.
+7. A source marked healthy means its adapter recently responded; it does not prove that the publisher's entire output was received.
 
-Every alert includes:
-- `Published`: timestamp supplied by the publisher/feed (may be missing or inaccurate)
-- `Detected`: when this collector first saw the item
-- `Feed-to-detection`: measured difference when a publication timestamp exists
+## Known limitations
 
-This does **not** measure the time from the original announcement to the publisher's feed. For a fair benchmark, compare the same event across original source timestamps and our detection timestamp over many events.
+- RSS delivery is bounded by the publisher's own update cadence. A 45-second poll does not make a publisher feed real-time.
+- Some publishers block or rate-limit automated requests. One source failure should not stop the other collectors, but coverage can be incomplete.
+- X ingestion depends on a configured permitted bridge. It is disabled by default and must not be presented as complete platform coverage.
+- GDELT is a secondary discovery source and may rate-limit requests.
+- Crypto liquidation streams cover supported public exchange feeds only.
+- The current deployment uses SQLite and the API/collectors share one process. A separate worker is unsafe until storage is moved to a shared persistent database.
+- Render Free uses an ephemeral filesystem. SQLite data can be lost on redeploy or instance replacement unless a persistent disk or external database is configured.
+- Free hosting can sleep or restart. It is not suitable for a guaranteed always-on, low-latency production feed.
 
-## Free hosting reality
+## Operating principles
 
-A continuously connected collector needs a process that stays awake. Free serverless cron often runs on a schedule (commonly one minute or longer), and free web hosts may sleep. Those are poor fits for a speed-first alert system.
-
-Free-first deployment options:
-1. Run on an always-on Windows PC / spare machine while testing.
-2. Investigate an Oracle Cloud Always Free VM if available to your account and region; availability and signup verification vary.
-3. Use free cloud hosting only after checking sleep, background-worker and usage restrictions.
-
-GitHub Actions is excellent for tests and builds, but scheduled workflows are not a low-latency always-on worker.
-
-## Roadmap
-
-- [ ] Validate all RSS endpoints and record per-source freshness
-- [x] Add a provider-neutral WebSocket adapter with keepalives, bounded handoff and reconnect backoff
-- [ ] Configure a real public/authorized WebSocket news provider and validate its message schema
-- [ ] Add official webhook adapters where offered
-- [ ] Add X / Truth Social adapters only through lawful, documented access
-- [ ] Add source health scoring and reconnect/backoff
-- [ ] Add optional AI explanation as a second message, never blocking the first alert
-- [ ] Add market price confirmation (separate data source)
-- [ ] Add alert replay and latency dashboard
-
-## Safety
-
-Market Radar reports information, not trade instructions. A headline's likely impact can reverse or be priced in already. Verify important events at the original source and confirm with live price action before trading.
-
-
-## Canonical multi-transport ingestion
-
-RSS, WebSocket and push ingestion normalize into the same MarketEvent contract.
-URL-based keys remove common tracking parameters and normalize scheme/path;
-URL-less events use a normalized headline hash scoped to the UTC detection date.
-All runtime SQLite mutations are serialized through one bounded async writer
-queue. SQLite uses WAL mode and a unique deduplication-key index.
-
-The provider-neutral WebSocket adapter is inactive until a permitted provider is
-configured. RSS continues normally when no WebSocket feed is set.
-
-Configure optional providers with WEBSOCKET_FEEDS as a JSON array. Each entry
-requires name and a ws:// or wss:// URL; subscription is optional:
-
-    WEBSOCKET_FEEDS=[{"name":"provider-wire","url":"wss://feed.example/ws","subscription":{"op":"subscribe","channel":"announcements"}}]
-    WEBSOCKET_QUEUE_SIZE=5000
-
-The example endpoint above is illustrative, not a live provider. Choose a
-provider whose terms permit this use and map its message schema to title,
-URL and publication timestamp before enabling it.
+- Prefer primary publishers and official institutions.
+- Keep source attribution and timestamps visible.
+- Show stale, unavailable and degraded states honestly.
+- Avoid changing navigation and workflows without a usability reason.
+- Preserve historical records and replay gaps explicitly.
+- Do not claim institutional-grade coverage until data licensing, redundancy, storage durability, monitoring and service-level objectives support that claim.
