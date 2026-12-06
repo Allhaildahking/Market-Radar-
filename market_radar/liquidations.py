@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import math
 import time
 from collections import deque
 
@@ -56,7 +57,8 @@ class LiquidationTracker:
                 side = str(item["side"])
                 value = float(item["notional_usd"])
                 exchange = str(item["exchange"])
-                if stamp >= cutoff and side in {"LONG LIQUIDATED", "SHORT LIQUIDATED"} and value >= 0:
+                if (stamp >= cutoff and side in {"LONG LIQUIDATED", "SHORT LIQUIDATED"}
+                        and math.isfinite(value) and value > 0 and exchange):
                     restored.append((stamp, side, value, exchange))
             except (KeyError, TypeError, ValueError, OverflowError):
                 continue
@@ -66,8 +68,8 @@ class LiquidationTracker:
 
     def _prune(self):
         cutoff = int(time.time() * 1000) - 1800000
-        while self.window and self.window[0][0] < cutoff:
-            self.window.popleft()
+        if self.window and any(row[0] < cutoff for row in self.window):
+            self.window = deque(row for row in self.window if row[0] >= cutoff)
 
     async def publish_summary(self, hub):
         self._prune()
@@ -92,8 +94,16 @@ class LiquidationTracker:
         })
 
     async def record(self, hub, event):
-        stamp = int(event["timestamp"])
-        self.window.append((stamp, event["side"], float(event["notional_usd"]), event["exchange"]))
+        try:
+            stamp = int(event["timestamp"])
+            side = str(event["side"])
+            value = float(event["notional_usd"])
+            exchange = str(event["exchange"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return
+        if side not in {"LONG LIQUIDATED", "SHORT LIQUIDATED"} or not math.isfinite(value) or value <= 0 or not exchange:
+            return
+        self.window.append((stamp, side, value, exchange))
         self._prune()
         if time.monotonic() - self.last_summary >= 2:
             await self.publish_summary(hub)
@@ -120,6 +130,9 @@ async def liquidation_stream(session, hub, tracker):
                             o = json.loads(msg.data).get("o", {})
                             qty = float(o.get("z") or o.get("q") or 0)
                             price = float(o.get("ap") or o.get("p") or 0)
+                            symbol = str(o.get("s") or "")
+                            if not symbol or not math.isfinite(qty) or not math.isfinite(price) or qty <= 0 or price <= 0:
+                                continue
                             notional = round(price * qty, 2)
                             stamp = int(o.get("T") or time.time() * 1000)
                             side = liquidation_side(o.get("S"))
@@ -173,7 +186,7 @@ async def bybit_liquidation_stream(session, hub, tracker):
                                 qty = float(order.get("v") or 0)
                                 price = float(order.get("p") or 0)
                                 stamp = int(order.get("T") or payload.get("ts") or time.time() * 1000)
-                                if not symbol or qty <= 0 or price <= 0:
+                                if not symbol or not math.isfinite(qty) or not math.isfinite(price) or qty <= 0 or price <= 0:
                                     continue
                                 side = liquidation_side(order.get("S"))
                                 event = {
