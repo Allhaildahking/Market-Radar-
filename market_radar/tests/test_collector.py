@@ -79,3 +79,17 @@ def test_original_publication_and_update_timestamps_remain_separate():
     assert item is not None
     assert item["published"] == "2026-12-05T10:00:00+00:00"
     assert item["updated_at"] == "2026-12-05T12:00:00+00:00"
+
+
+def test_normalize_discards_non_http_or_hostless_source_links():
+    unsafe = normalize("Test Publisher", {
+        "title": "Untrusted link should not become a clickable source",
+        "link": "javascript:alert(1)",
+    })
+    hostless = normalize("Test Publisher", {
+        "title": "Hostless link should not become a clickable source",
+        "link": "https://",
+    })
+
+    assert unsafe is not None and unsafe["link"] == ""
+    assert hostless is not None and hostless["link"] == ""
