@@ -431,6 +431,9 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
         event["release_status"] = metrics.get("status") or "actuals_from_official_release"
         event["release_source"] = metrics.get("source") or release.get("source")
         event["release_source_url"] = metrics.get("source_url") or release.get("source_url") or release.get("link")
+        report_url = release.get("link")
+        if report_url and report_url != event["release_source_url"]:
+            event["release_report_url"] = report_url
         # Detection time from a secondary series mirror is not the release time.
         event["release_published_at"] = (
             release.get("source_published_at")
@@ -484,7 +487,7 @@ async def _publish_events(hub, events, store=None):
                 release_fields = {
                     key: duplicate.get(key) for key in (
                         "release_metrics", "actual", "forecast", "previous",
-                        "release_status", "release_source", "release_source_url",
+                        "release_status", "release_source", "release_source_url", "release_report_url",
                         "release_published_at",
                     ) if duplicate.get(key) is not None
                 }
