@@ -100,6 +100,8 @@ Copy .env.example to .env and set only the providers you intend to use.
 | PUBLIC_SCRAPE_INTERVAL_SECONDS | Polite polling interval for supported public official indexes. |
 | WEBSOCKET_FEEDS | Optional JSON configuration for permitted WebSocket providers. |
 
+Read endpoints are public by default. CORS is a browser-origin policy, not authentication. Push ingestion requires the bearer token configured through INGEST_BEARER_TOKEN. Do not enable the optional read-token middleware for the browser terminal until a cookie/session or short-lived stream-ticket flow is implemented; native EventSource cannot attach a custom Authorization header.
+
 Do not commit .env, API tokens, Telegram credentials or provider secrets.
 
 ## API
