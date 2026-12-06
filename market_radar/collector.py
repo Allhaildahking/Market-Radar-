@@ -140,8 +140,9 @@ def parse_bls_release_html(html: bytes | str, source_name="US BLS Employment Sit
     """Extract a newly published BLS Employment Situation report from its official page."""
     soup = BeautifulSoup(html, "html.parser")
     page_text = soup.get_text(" ", strip=True)
-    pre = soup.find("pre")
-    summary = clean_text(pre.get_text(" ", strip=True) if pre else page_text, 20000)
+    # Some BLS page templates include unrelated preformatted blocks. Parse the
+    # full document text so a stray <pre> cannot hide the actual release summary.
+    summary = clean_text(page_text, 20000)
     if "nonfarm payroll employment" not in summary.lower():
         return None
     embargo = re.search(
