@@ -83,3 +83,18 @@ def test_typed_stream_snapshot_is_not_displaced_by_other_event_types(tmp_path):
     assert [row["data"]["symbol"] for row in tickers] == ["BTCUSDT", "ETHUSDT"]
     assert store.latest_stream_events_by_type([], 10) == []
     store.close()
+
+
+def test_corrupt_stream_payload_does_not_break_history_reads(tmp_path):
+    store = Store(str(tmp_path / "corrupt-stream.sqlite3"))
+    valid_id = store.save_stream_event("ticker", {"symbol": "BTCUSDT"})
+    with store._lock:
+        store.db.execute(
+            "INSERT INTO stream_events (event_type, payload, created_at) VALUES (?, ?, ?)",
+            ("ticker", "{not-json", "2026-12-06T00:00:00+00:00"),
+        )
+        store.db.commit()
+
+    assert [row["id"] for row in store.latest_stream_events(10)] == [valid_id]
+    assert [row["id"] for row in store.stream_events_after(0, 10)] == [valid_id]
+    store.close()
