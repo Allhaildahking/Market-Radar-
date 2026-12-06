@@ -5,6 +5,7 @@ from . import config
 from .collector import Collector
 from .sources import FEEDS
 from .storage import Store
+from .postgres_storage import PostgresStore
 from .telegram import Telegram
 from .stream import EventHub
 from .x_intel import XIntel
@@ -21,7 +22,8 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("market_radar")
 
 async def run():
-    store = Store(config.DATABASE_PATH)
+    store = PostgresStore(config.DATABASE_URL) if config.DATABASE_URL else Store(config.DATABASE_PATH)
+    log.info("Using %s storage backend", "PostgreSQL" if config.DATABASE_URL else "SQLite (local fallback)")
     await store.start_writer()
     hub = EventHub(store=store)
     # Restore the durable calendar independently from the high-churn SSE replay buffer.
