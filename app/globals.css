@@ -542,3 +542,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 
 .nav-glyph { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 18px; }
 .nav-glyph svg { width: 16px; height: 16px; stroke-width: 1.8; }
+
+.connection.is-live i { background: var(--green); }
+.connection.is-reconnecting i { background: var(--amber); }
+.connection.is-waiting i { background: var(--dim); }
