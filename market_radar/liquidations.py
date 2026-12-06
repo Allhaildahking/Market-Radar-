@@ -43,6 +43,27 @@ class LiquidationTracker:
         else:
             self.connected_sources.discard(str(exchange).upper())
 
+    def restore(self, packets):
+        """Restore the current 30-minute window from persisted liquidation events."""
+        cutoff = int(time.time() * 1000) - 1800000
+        restored = []
+        for packet in packets or []:
+            item = packet.get("data") or {}
+            try:
+                stamp = int(item["timestamp"])
+                if stamp < 100_000_000_000:
+                    stamp *= 1000
+                side = str(item["side"])
+                value = float(item["notional_usd"])
+                exchange = str(item["exchange"])
+                if stamp >= cutoff and side in {"LONG LIQUIDATED", "SHORT LIQUIDATED"} and value >= 0:
+                    restored.append((stamp, side, value, exchange))
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+        self.window = deque(sorted(restored, key=lambda row: row[0]))
+        self._prune()
+        return len(self.window)
+
     def _prune(self):
         cutoff = int(time.time() * 1000) - 1800000
         while self.window and self.window[0][0] < cutoff:
