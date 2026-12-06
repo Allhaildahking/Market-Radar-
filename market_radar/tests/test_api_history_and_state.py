@@ -112,12 +112,13 @@ def test_calendar_api_hides_legacy_statistics_canada_boilerplate():
 
 def test_market_state_restores_persisted_tape_after_hub_restart():
     class DurableStore(FakeStore):
-        def latest_stream_events(self, limit=500):
-            return [
+        def latest_stream_events_by_type(self, event_types, limit=100):
+            rows = [
                 {"id": 11, "event": "liquidation", "data": {"id": "liq-persisted", "symbol": "BTCUSDT"}},
                 {"id": 12, "event": "liquidation_summary", "data": {"total_usd": 4567}},
                 {"id": 13, "event": "ticker", "data": {"symbol": "BTCUSDT", "price": 101000}},
-            ][:limit]
+            ]
+            return [row for row in rows if row["event"] in event_types][-limit:]
 
     # A newly started API process has an empty in-memory EventHub, but its
     # SQLite event history must still populate the first market-state snapshot.
