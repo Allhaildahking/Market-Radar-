@@ -226,8 +226,10 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         title = str(payload.get("title") or payload.get("text") or "").strip()[:500]
         source = str(payload.get("source") or "").strip()[:160]
         link = str(payload.get("link") or payload.get("url") or "").strip()[:2048]
-        if not title or not source or not link or urlparse(link).scheme not in {"http", "https"}:
-            return web.json_response({"error": "title, source and an http(s) link are required"}, status=422)
+        parsed_link = urlparse(link)
+        if (not title or not source or not link or parsed_link.scheme.lower() not in {"http", "https"}
+                or not parsed_link.hostname or parsed_link.username or parsed_link.password):
+            return web.json_response({"error": "title, source and a valid public http(s) link are required"}, status=422)
         summary = str(payload.get("summary") or "")[:2000]
         detected_at = datetime.now(timezone.utc)
         dedupe_key = build_dedupe_key(title, link, detected_at)
