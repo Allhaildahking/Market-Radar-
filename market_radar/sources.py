@@ -5,7 +5,7 @@ one blocked publisher must not stop the rest of the collection pipeline.
 """
 
 FEEDS = [
-    {"name": "Federal Reserve", "url": "http://www.federalreserve.gov/feeds/press_all.xml", "category": "central_bank", "is_original_source": True, "timeout_seconds": 12},
+    {"name": "Federal Reserve", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "category": "central_bank", "is_original_source": True, "timeout_seconds": 12},
     {"name": "European Central Bank", "url": "https://www.ecb.europa.eu/rss/press.html", "category": "central_bank", "is_original_source": True},
     {"name": "Bank of England", "url": "https://www.bankofengland.co.uk/rss/news", "category": "central_bank", "is_original_source": True},
     {"name": "New York Fed Liberty Street Economics", "url": "https://libertystreeteconomics.newyorkfed.org/feed/", "category": "central_bank"},
