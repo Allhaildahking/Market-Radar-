@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from html import unescape
 from zoneinfo import ZoneInfo
+from urllib.parse import urlsplit
 from bs4 import BeautifulSoup
 
 import aiohttp
@@ -91,6 +92,12 @@ def retry_after_seconds(value, fallback=300, minimum=30, maximum=21600):
 def normalize(source: str, entry: dict, transport="rss", is_original_source=False) -> dict | None:
     title = clean_text(entry.get("title", ""), 350)
     link = (entry.get("link") or entry.get("url") or "").strip()
+    try:
+        parsed_link = urlsplit(link)
+        if parsed_link.scheme.lower() not in {"http", "https"} or not parsed_link.hostname:
+            link = ""
+    except ValueError:
+        link = ""
     if not title:
         return None
     summary = clean_text(entry.get("summary", "") or entry.get("description", ""), 500)
@@ -181,13 +188,15 @@ def feed_timeout_for(feed: dict, default_seconds: float = 8) -> aiohttp.ClientTi
 
 class Collector:
     def __init__(self, session, store, telegram, feeds, interval, timeout,
-                 min_level="MEDIUM", bootstrap_silent=True, hub=None, event_queue=None):
+                 min_level="MEDIUM", bootstrap_silent=True, hub=None, event_queue=None,
+                 user_agent="MarketRadar/1.0"):
         self.session, self.store, self.telegram = session, store, telegram
         self.feeds, self.interval = feeds, interval
         self.timeout = aiohttp.ClientTimeout(total=timeout)
         self.min_level = LEVELS.get(min_level, 2)
         self.bootstrap_silent, self.hub = bootstrap_silent, hub
         self.event_queue = event_queue
+        self.user_agent = str(user_agent or "MarketRadar/1.0").strip()
         self.bootstrapped, self.source_health = set(), {}
         self.retry_until, self.retry_delay = {}, {}
 
@@ -217,7 +226,7 @@ class Collector:
                                         "cooldown_seconds": round(remaining)}
             return
         headers = self.store.source_headers(name)
-        headers["User-Agent"] = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        headers["User-Agent"] = self.user_agent
         headers["Accept"] = "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"
         started = time.perf_counter()
         feed_timeout = feed_timeout_for(feed, self.timeout.total or 8)
@@ -337,7 +346,7 @@ class Collector:
                         continue
                     if name.startswith("US BLS"):
                         item["release_metrics"] = parse_bls_release_metrics(item["title"], clean_text(entry.get("summary", ""), 5000))
-                    # Undated or older-than-24h RSS entries belong in the archive, not live alerts.
+                    # Undated or older-than-window RSS entries belong in the archive, not live alerts.
                     if not published_is_fresh(item.get("published")):
                         item["historical_seed"] = True
                         await write_store(self.store, "save_item", item)
