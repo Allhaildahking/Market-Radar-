@@ -77,6 +77,20 @@ export default function DataSection({ section: rawSection }: { section: string }
   }, [events, section]);
 
   useEffect(() => {
+    if (!selectedEvent) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedEvent(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [selectedEvent]);
+
+  useEffect(() => {
     if (!valid) return;
     let alive = true;
     if (API) {
