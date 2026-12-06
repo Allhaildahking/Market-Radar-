@@ -49,7 +49,7 @@ export default function DataSection({ section: rawSection }: { section: string }
 
 
   useEffect(() => {
-    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setClockNow(Date.now()), 5000);
     return () => window.clearInterval(timer);
   }, []);
 
