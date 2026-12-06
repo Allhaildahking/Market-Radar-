@@ -40,7 +40,8 @@ async def run():
         market_event_queue = asyncio.Queue(maxsize=config.WEBSOCKET_QUEUE_SIZE)
         collector = Collector(session, store, telegram, FEEDS, config.POLL_INTERVAL_SECONDS,
                               config.REQUEST_TIMEOUT_SECONDS, config.MIN_ALERT_LEVEL,
-                              config.BOOTSTRAP_SILENT, hub, market_event_queue)
+                              config.BOOTSTRAP_SILENT, hub, market_event_queue,
+                              user_agent=config.USER_AGENT)
         gdelt = GDELTDiscovery(session, store, hub)
         xintel = XIntel(session, store, hub, gdelt)
         scraper = PublicAnnouncementScraper(session, store, hub)
