@@ -93,3 +93,34 @@ def test_normalize_discards_non_http_or_hostless_source_links():
 
     assert unsafe is not None and unsafe["link"] == ""
     assert hostless is not None and hostless["link"] == ""
+
+
+def test_bls_html_fallback_extracts_actuals_when_page_has_an_unrelated_pre_block(monkeypatch):
+    from market_radar.collector import parse_bls_release_html
+
+    monkeypatch.setattr("market_radar.collector.published_is_fresh", lambda *args, **kwargs: True)
+    html = """
+    <html><body>
+      <pre>Unrelated page navigation and formatting text.</pre>
+      <h1>Employment Situation Summary</h1>
+      <p>Transmission of material in this news release is embargoed until
+      8:30 a.m. (ET) Friday, December 4, 2026</p>
+      <h2>THE EMPLOYMENT SITUATION - NOVEMBER 2026</h2>
+      <p>Total nonfarm payroll employment was essentially unchanged in November (-6,000),
+      and the unemployment rate changed little at 4.0 percent.</p>
+      <p>In November, average hourly earnings for all employees on private nonfarm payrolls
+      increased by 8 cents, or 0.2 percent, to $38.10.</p>
+      <p>The change in total nonfarm payroll employment for September was revised down by
+      57,000, from +60,000 to +3,000.</p>
+    </body></html>
+    """
+
+    item = parse_bls_release_html(html)
+
+    assert item is not None
+    assert item["title"] == "The Employment Situation - November 2026"
+    assert item["published"] == "2026-12-04T13:30:00+00:00"
+    assert item["release_metrics"]["nonfarm_payroll_change"] == -6000
+    assert item["release_metrics"]["unemployment_rate_percent"] == 4.0
+    assert item["release_metrics"]["average_hourly_earnings_usd"] == 38.1
+    assert item["release_metrics"]["revisions"][0]["revised"] == 3000
