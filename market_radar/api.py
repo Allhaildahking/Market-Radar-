@@ -1,6 +1,7 @@
 import hashlib
 import os
 import secrets
+import time
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 from aiohttp import web
@@ -16,6 +17,9 @@ _ALLOWED = [v.strip().rstrip("/") for v in os.getenv(
     "MARKET_RADAR_CORS_ORIGINS",
     "https://market-radar-web.onrender.com,http://localhost:3000,http://127.0.0.1:3000"
 ).split(",") if v.strip() and v.strip() != "*"]
+
+_PROCESS_STARTED_AT = datetime.now(timezone.utc)
+_PROCESS_STARTED_MONOTONIC = time.monotonic()
 
 def _origin_allowed(origin):
     return not origin or origin.rstrip("/") in _ALLOWED
@@ -80,6 +84,10 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         degraded = bool(degraded_components)
         return web.json_response({
             "status": "degraded" if degraded else "ok", "service": "market-radar",
+            "process": {
+                "started_at": _PROCESS_STARTED_AT.isoformat(),
+                "uptime_seconds": max(0, int(time.monotonic() - _PROCESS_STARTED_MONOTONIC)),
+            },
             "degraded_sources": degraded_sources, "degraded_components": degraded_components,
             "calendar": {"status": "ok" if calendar_healthy else "degraded",
                          "events": len(getattr(hub, "calendar_events", {})), "sources": calendar_sources},
