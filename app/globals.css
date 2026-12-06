@@ -530,3 +530,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .story-meta time, .source { font-size: 9px; }
   .news-column, .calendar-column { padding: 17px 13px 22px; }
 }
+
+
+/* Data-state labels must describe observed adapter state, not assumed availability. */
+.liquidation-live.is-live { color: #8de2ae; border-color: #2d6847; background: #14291e; }
+.liquidation-live.is-stale { color: #e8b96b; border-color: #70552b; background: #2a2114; }
+.liquidation-live.is-waiting { color: #a4b0bc; border-color: #3c4b59; background: #17212b; }
+.light .liquidation-live.is-live { color: #176b45; border-color: #b8dfc5; background: #e7f5eb; }
+.light .liquidation-live.is-stale { color: #8a5b12; border-color: #ead7b2; background: #fff7e8; }
+.light .liquidation-live.is-waiting { color: #536577; border-color: #d5dfe7; background: #f1f5f8; }
