@@ -42,7 +42,8 @@ export function useMarketRadar({
     if(!Number.isFinite(price)||price<=0)throw new Error("biquote returned no valid XAUUSD price");
     const marketState=String(quote.marketState||"unknown").toLowerCase();
     const stale=Boolean(quote.stale)||marketState==="closed"||(ageSeconds!==null&&ageSeconds>300);
-    if(alive)setLivePrices(previous=>({...previous,XAUUSD:{symbol:"XAUUSD",price,bid:Number(quote.bid),ask:Number(quote.ask),change_pct:stale?null:Number(quote.dayDiffPercent),timestamp:quote.timestamp||quote.lastQuoteAt||null,stale,quoteAgeSeconds:ageSeconds,marketState,source:quote.source||"biquote",status:stale?"stale":"live"}}));
+    const status=stale?"stale":ageSeconds===null?"unverified":"live";
+    if(alive)setLivePrices(previous=>({...previous,XAUUSD:{symbol:"XAUUSD",price,bid:Number(quote.bid),ask:Number(quote.ask),change_pct:status==="live"?Number(quote.dayDiffPercent):null,timestamp:quote.timestamp||quote.lastQuoteAt||null,stale,quoteAgeSeconds:ageSeconds,quoteReceivedAt:Date.now(),marketState,source:quote.source||"biquote",status}}));
    }catch(error){
     if(alive)setLivePrices(previous=>previous.XAUUSD?({...previous,XAUUSD:{...previous.XAUUSD,status:"stale",lastError:String(error)}}):({...previous,XAUUSD:{symbol:"XAUUSD",status:"unavailable",source:"biquote"}}));
    }
@@ -65,7 +66,7 @@ export function useMarketRadar({
    const numeric=typeof value==="number"?value:Number(value);
    const timestampMs=Number.isFinite(numeric)?(numeric>1e12?numeric:numeric*1000):Date.parse(String(value||""));
    const age=Number.isFinite(timestampMs)?Math.max(0,Math.floor((Date.now()-timestampMs)/1000)):null;
-   return {...raw,quoteAgeSeconds:age,status:age===null?"unverified":age>30?"stale":"live"};
+   return {...raw,quoteAgeSeconds:age,quoteReceivedAt:Date.now(),status:age===null?"unverified":age>30?"stale":"live"};
   };
   const measureEvent=(raw:any)=>{if(raw?._radar_emitted_at){const ms=Math.max(0,Date.now()-Number(raw._radar_emitted_at)*1000);if(alive)setDeliveryMs(ms);}return raw;};
   const mapStory=(x:any):Story=>{
