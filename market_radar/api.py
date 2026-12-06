@@ -1,4 +1,3 @@
-import hashlib
 import os
 import secrets
 import time
@@ -226,9 +225,17 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         title = str(payload.get("title") or payload.get("text") or "").strip()[:500]
         source = str(payload.get("source") or "").strip()[:160]
         link = str(payload.get("link") or payload.get("url") or "").strip()[:2048]
-        parsed_link = urlparse(link)
-        if (not title or not source or not link or parsed_link.scheme.lower() not in {"http", "https"}
-                or not parsed_link.hostname or parsed_link.username or parsed_link.password):
+        try:
+            parsed_link = urlparse(link)
+            valid_public_link = (
+                parsed_link.scheme.lower() in {"http", "https"}
+                and bool(parsed_link.hostname)
+                and not parsed_link.username
+                and not parsed_link.password
+            )
+        except ValueError:
+            valid_public_link = False
+        if not title or not source or not link or not valid_public_link:
             return web.json_response({"error": "title, source and a valid public http(s) link are required"}, status=422)
         summary = str(payload.get("summary") or "")[:2000]
         detected_at = datetime.now(timezone.utc)
