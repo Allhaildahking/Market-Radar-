@@ -27,9 +27,10 @@ This audit improves reliability and user-facing honesty without pretending those
 - Added dialog semantics to the feed and navigation drawers.
 - Made the feed footer distinguish a live stream from a reconnecting stream.
 - Replaced vague source availability labels with responding-source counts.
-- Made quote age advance continuously. Timestamp-less XAUUSD quotes are unverified, not live.
-- Added explicit Binance and BiQuote price-source labels.
+- Made quote age advance continuously without forcing a full-page render every second. Timestamp-less XAUUSD quotes are unverified, not live.
+- Unified the home and calendar views on the same BiQuote XAUUSD reference and explicit Binance/BiQuote source labels.
 - Added quote-age labels to the dedicated liquidation market-watch view.
+- Displayed X bridge and GDELT discovery states, including disabled, rate-limited and stale states, rather than implying they are active.
 
 ### Backend and data integrity
 
@@ -41,6 +42,7 @@ This audit improves reliability and user-facing honesty without pretending those
 - Added stable-connection-aware reconnect backoff to the Binance spot ticker stream.
 - News enrichment now runs only on the records returned to the browser, rather than on the entire 2,000-record working set on every request.
 - Source URLs from feeds and push ingestion must be valid HTTP(S) links with a hostname; credentials in ingested URLs are rejected.
+- Corrupt stream payloads are skipped by history readers instead of taking down an API snapshot.
 - The collector uses the configured, transparent User-Agent instead of impersonating a desktop browser.
 - Updated the Federal Reserve feed to HTTPS.
 - Corrected the sample CORS allowlist and polling interval so they match backend enforcement.
@@ -49,7 +51,7 @@ This audit improves reliability and user-facing honesty without pretending those
 
 - Replaced the outdated Telegram-starter README with an accurate description of the current terminal, architecture, endpoints and limitations.
 - Updated the terminal README to describe persisted SSE event envelopes and the ephemeral-filesystem caveat.
-- Added tests for persisted market-state recovery, event-type-scoped storage queries, liquidation status and rolling-window restoration, ticker reconnect backoff, malformed source URLs and related ingestion behavior.
+- Added tests for persisted market-state recovery, event-type-scoped storage queries, liquidation status and rolling-window restoration, ticker reconnect backoff, malformed source URLs, corrupt stream rows and related ingestion behavior.
 
 ## Remaining blockers before an institutional-grade claim
 
@@ -88,6 +90,10 @@ The frontend has no committed npm lockfile and dependencies use version ranges. 
 The main terminal page and module page are large client components. The stylesheet has accumulated layers of overrides, and API payloads rely heavily on any.
 
 **Required:** split the UI into typed components, define shared API response types, centralize design tokens, consolidate CSS and add formatting/lint checks. Do this in small reviewed changes to avoid destabilizing the working terminal.
+
+### P1 — API access model
+
+Read endpoints are public by default. The optional read-token middleware currently accepts a token in the query string, which can leak through URL logs, while the browser's native EventSource does not send a custom Authorization header. Do not enable a read token for the browser terminal until the project adopts a proper cookie/session or short-lived stream-ticket design. Push ingestion remains protected by its bearer token. CORS is not authentication.
 
 ### P1 — Production validation and observability
 
