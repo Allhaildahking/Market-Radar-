@@ -112,3 +112,34 @@ def test_liquidation_tracker_restores_only_the_current_rolling_window():
         assert summary["events"] == 1
 
     asyncio.run(scenario())
+
+
+def test_liquidation_tracker_rejects_nonfinite_and_out_of_window_events():
+    import asyncio
+    import time
+    from market_radar.liquidations import LiquidationTracker
+    from market_radar.stream import EventHub
+
+    async def scenario():
+        tracker = LiquidationTracker()
+        hub = EventHub()
+        now = int(time.time() * 1000)
+        await tracker.record(hub, {
+            "timestamp": now, "side": "LONG LIQUIDATED",
+            "notional_usd": 1000, "exchange": "BINANCE",
+        })
+        await tracker.record(hub, {
+            "timestamp": now - 2400000, "side": "SHORT LIQUIDATED",
+            "notional_usd": 9000, "exchange": "BYBIT",
+        })
+        await tracker.record(hub, {
+            "timestamp": now, "side": "SHORT LIQUIDATED",
+            "notional_usd": float("nan"), "exchange": "BYBIT",
+        })
+        await tracker.publish_summary(hub)
+        summary = hub.recent[-1]["data"]
+        assert summary["long_usd"] == 1000
+        assert summary["short_usd"] == 0
+        assert summary["events"] == 1
+
+    asyncio.run(scenario())
