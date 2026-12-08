@@ -62,3 +62,22 @@ def test_linked_withdrawal_reduces_original_event_score():
     adjusted = apply_event_evolution_score(item)
     assert adjusted["importance_breakdown"]["event_evolution_adjustment"] == -15
     assert adjusted["score"] < classify(item["title"]).score
+
+def test_major_central_bank_rate_actions_are_high_impact():
+    examples = [
+        "Fed cuts rates by 50 basis points",
+        "Bank of Japan raises interest rates",
+    ]
+    for headline in examples:
+        result = classify(headline)
+        assert result.level in {"HIGH", "CRITICAL"}, (headline, result.score, result.level)
+        assert result.score >= 65, (headline, result.score)
+    assert "USD / DXY" in classify(examples[0]).assets
+    assert "FOREX" in classify(examples[1]).assets
+
+
+def test_large_bitcoin_drawdown_is_high_impact():
+    result = classify("Bitcoin crashes 20%")
+    assert result.level in {"HIGH", "CRITICAL"}
+    assert result.score >= 65
+    assert "CRYPTO" in result.assets
