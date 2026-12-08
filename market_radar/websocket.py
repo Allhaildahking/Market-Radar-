@@ -140,10 +140,10 @@ async def market_event_worker(queue: asyncio.Queue[MarketEvent], store, hub, tel
                     and not published.get("bootstrap_snapshot")
                     and published_is_fresh(published.get("published"))
                     and LEVELS.get(published.get("level", "LOW"), 0) >= LEVELS.get(min_level, 2)):
-                try:
-                    await telegram.send(format_alert(published))
-                except Exception:
-                    log.exception("Telegram delivery failed for queued RSS event %s", published.get("id"))
+                from .storage import write_store
+                await write_store(store, "enqueue_telegram_alert",
+                                  published.get("id") or published.get("dedupe_key"),
+                                  format_alert(published))
         except asyncio.CancelledError:
             raise
         except Exception:
