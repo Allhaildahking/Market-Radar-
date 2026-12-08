@@ -88,6 +88,19 @@ class Store:
             )"""
         )
         self.db.execute("CREATE INDEX IF NOT EXISTS idx_stream_events_created ON stream_events(created_at)")
+        self.db.execute(
+            """CREATE TABLE IF NOT EXISTS telegram_outbox (
+                alert_id TEXT PRIMARY KEY,
+                message TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                next_attempt_at TEXT NOT NULL,
+                last_error TEXT,
+                created_at TEXT NOT NULL,
+                sent_at TEXT
+            )"""
+        )
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_telegram_outbox_pending ON telegram_outbox(status, next_attempt_at)")
         self.db.commit()
 
     def save_stream_event(self, event_type, payload):
@@ -238,7 +251,7 @@ class Store:
 
     async def write(self, operation, *args, **kwargs):
         """Queue a supported database mutation and await its committed result."""
-        allowed = {"save_item", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event"}
+        allowed = {"save_item", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent"}
         if operation not in allowed:
             raise ValueError(f"Unsupported queued SQLite operation: {operation}")
         queue = getattr(self, "_write_queue", None)
@@ -372,6 +385,52 @@ class Store:
             except (TypeError, json.JSONDecodeError):
                 continue
         return events
+
+    def enqueue_telegram_alert(self, alert_id, message):
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            cursor = self.db.execute(
+                """INSERT OR IGNORE INTO telegram_outbox
+                   (alert_id, message, status, attempts, next_attempt_at, created_at)
+                   VALUES (?, ?, 'pending', 0, ?, ?)""",
+                (str(alert_id), str(message), now, now),
+            )
+            self.db.commit()
+            return cursor.rowcount == 1
+
+    def pending_telegram_alerts(self, limit=25):
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            rows = self.db.execute(
+                """SELECT alert_id, message, attempts FROM telegram_outbox
+                   WHERE status = 'pending' AND next_attempt_at <= ?
+                   ORDER BY created_at ASC LIMIT ?""",
+                (now, max(1, min(int(limit), 100))),
+            ).fetchall()
+        return [{"alert_id": row[0], "message": row[1], "attempts": int(row[2])} for row in rows]
+
+    def retry_telegram_alert(self, alert_id, error, delay_seconds):
+        now = datetime.now(timezone.utc)
+        next_attempt = (now.timestamp() + max(1, int(delay_seconds)))
+        next_at = datetime.fromtimestamp(next_attempt, timezone.utc).isoformat()
+        with self._lock:
+            self.db.execute(
+                """UPDATE telegram_outbox SET attempts = attempts + 1,
+                   next_attempt_at = ?, last_error = ?
+                   WHERE alert_id = ? AND status = 'pending'""",
+                (next_at, str(error)[:500], str(alert_id)),
+            )
+            self.db.commit()
+
+    def mark_telegram_alert_sent(self, alert_id):
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self.db.execute(
+                """UPDATE telegram_outbox SET status = 'sent', sent_at = ?, last_error = NULL
+                   WHERE alert_id = ? AND status = 'pending'""",
+                (now, str(alert_id)),
+            )
+            self.db.commit()
 
     def source_headers(self, source):
         with self._lock:
