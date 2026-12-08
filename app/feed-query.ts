@@ -8,7 +8,7 @@ type StoryLike = {
 };
 
 function tokenize(query: string): string[] {
-  return query.match(/"[^"]*"|'[^']*'|\\(|\\)|\\bAND\\b|\\bOR\\b|[^\\s()]+/gi) || [];
+  return query.match(/"[^"]*"|'[^']*'|\(|\)|\bAND\b|\bOR\b|[^\s()]+/gi) || [];
 }
 
 export function matchesFeedQuery(story: StoryLike, query: string): boolean {
