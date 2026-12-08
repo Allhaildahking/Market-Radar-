@@ -11,6 +11,7 @@ from .stream import EventHub
 from .x_intel import XIntel
 from .calendar import economic_calendar, is_valid_calendar_event
 from .bls_release import bls_employment_release_worker
+from .fred_macro import run_fred_macro_fallback
 from .liquidations import LiquidationTracker, liquidation_stream, bybit_liquidation_stream
 from .market_data import market_ticker_stream
 from .gdelt import GDELTDiscovery
@@ -67,6 +68,7 @@ async def run():
             asyncio.create_task(scraper.run(), name="official-public-scraper"),
             asyncio.create_task(economic_calendar(session, hub, store), name="economic-calendar"),
             asyncio.create_task(bls_employment_release_worker(session, hub, store), name="bls-employment-release"),
+            asyncio.create_task(run_fred_macro_fallback(session, store, hub, collector), name="fred-macro-fallback"),
             asyncio.create_task(liquidation_stream(session, hub, liquidation_tracker), name="binance-liquidations"),
             asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),
             asyncio.create_task(liquidation_tracker.run(hub), name="liquidation-health-snapshot"),
