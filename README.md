@@ -1,124 +1,150 @@
-# MARKET RADAR
+# Market Radar
 
-A speed-first, free-first market-news collector that sends concise alerts to a Telegram channel.
+Market Radar is a dark, real-time-oriented market monitoring terminal for financial news, macroeconomic events and selected market data.
 
-**Important:** This starter uses RSS/Atom feeds with conditional HTTP requests. It is not an institutional newswire and cannot guarantee sub-second detection. The collector checks configured feeds every 10 seconds by default, but upstream publishers may update their feeds much later. The `detected_at` timestamp lets you measure our own collection delay.
+It is a developing project, not an institutional newswire, broker terminal or substitute for licensed market-data services. Coverage and delivery depend on upstream publishers, public endpoints, rate limits and hosting availability. RSS polling cannot guarantee sub-second delivery.
 
-## What is implemented
+## What it does
 
-- Concurrent feed polling with `ETag` / `Last-Modified` support
-- SQLite deduplication and persistence
-- Basic impact classification and asset tagging
-- Telegram channel delivery (text only; let Telegram handle phone sound)
-- Original source URL, publication time, detection time and measured delay
-- `/health` endpoint
-- Startup notification and silent first-run backfill to avoid flooding
-- No AI call in the hot path: classification stays fast and deterministic
+- Collects financial headlines from configured publisher feeds and official sources.
+- Tracks selected public-source announcements and source availability.
+- Displays an economic calendar and published macroeconomic release information where source data is available.
+- Presents selected crypto market activity, including liquidation data from supported public exchange streams.
+- Displays market-watch information such as Bitcoin and XAUUSD when the configured data source is available.
+- Stores collected records locally and exposes backend health information.
+- Supports optional Telegram alerts.
 
-## Architecture
+Source health indicates whether an adapter is responding; it does not guarantee complete publisher coverage. Impact labels are screening aids, not trade signals or probability estimates.
 
-```text
-RSS / Atom feeds
-      |
-      v
-Concurrent async collector (10s default)
-      |
-      v
-Normalize + classify + deduplicate
-      |
-      +----> SQLite event store
-      |
-      v
-Telegram Bot API
-      |
-      v
-Your Telegram channel -> Android high-priority notification
-```
+## Project structure
 
-For genuinely faster feeds, add a WebSocket / webhook adapter. Do not pretend a 10-second RSS poll is a 50ms institutional feed.
+- `market_radar/` — Python backend, collectors and API.
+- `app/`, `components/`, `lib/` — Next.js terminal interface.
+- `requirements.txt` — Python dependencies.
+- `package.json` — frontend scripts and dependencies.
+- `.env.example` — backend configuration template.
 
-## Quick start (Windows, macOS, Linux, Termux)
+## Requirements
 
-1. Install Python 3.11 or newer.
-2. Create a Telegram bot with `@BotFather`.
-3. Add the bot to your private Telegram channel as an administrator with permission to post messages.
-4. Copy `.env.example` to `.env` and fill in the token and channel ID.
-5. Install and run:
+- Python 3.11 or newer
+- Node.js 20 or newer
+- npm
+
+## Run locally
+
+### 1. Backend
+
+Create and activate a virtual environment:
 
 ```bash
 python -m venv .venv
-# Windows:
-.venv\\Scripts\\activate
-# macOS/Linux/Termux:
+
+# macOS / Linux
 source .venv/bin/activate
 
+# Windows PowerShell
+.venv\\Scripts\\Activate.ps1
+```
+
+Install dependencies and create your local environment file:
+
+```bash
 pip install -r requirements.txt
+cp .env.example .env
+```
+
+On Windows, copy `.env.example` to `.env` manually if `cp` is unavailable.
+
+Start the backend:
+
+```bash
 python -m market_radar
 ```
 
-Open `http://127.0.0.1:8080/health` to confirm the process is alive.
+The default backend address is `http://127.0.0.1:8080`. Check `http://127.0.0.1:8080/health` for its health response.
 
-### Get your channel ID
+### 2. Frontend
 
-- Create a private Telegram channel and add your bot as an administrator.
-- Post a message in the channel.
-- Use a Telegram bot-update viewer or a small `getUpdates` helper to identify the channel ID. Channel IDs commonly look like `-100...`.
-- Never paste your bot token into a public issue, chat, screenshot, or GitHub commit.
+Open a second terminal in the repository root:
+
+```bash
+npm install
+NEXT_PUBLIC_MARKET_RADAR_API_URL=http://127.0.0.1:8080 npm run dev
+```
+
+Open `http://localhost:3000`.
+
+For a persistent local frontend setting, put this in `.env.local`:
+
+```dotenv
+NEXT_PUBLIC_MARKET_RADAR_API_URL=http://127.0.0.1:8080
+```
 
 ## Configuration
 
-See `.env.example`.
+Copy `.env.example` to `.env` and configure only the integrations you intend to use.
 
-- `POLL_INTERVAL_SECONDS=10`: fast polling can still be delayed by upstream RSS refresh cadence. Start at 10; don't hammer providers at 1 second.
-- `BOOTSTRAP_SILENT=true`: first launch stores currently visible headlines without sending a backlog.
-- `SEND_STARTUP_MESSAGE=true`: sends a one-time startup confirmation.
-- `MIN_ALERT_LEVEL=MEDIUM`: choose `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL`.
-- `DATABASE_PATH=data/market_radar.sqlite3`
+| Variable | Purpose |
+|---|---|
+| `POLL_INTERVAL_SECONDS` | Publisher-feed polling interval. Faster polling cannot force publishers to refresh their feeds. |
+| `REQUEST_TIMEOUT_SECONDS` | Timeout for upstream HTTP requests. |
+| `MIN_ALERT_LEVEL` | Minimum alert level for Telegram delivery. |
+| `BOOTSTRAP_SILENT` | Store the initial feed backlog without sending a flood of alerts. |
+| `SEND_STARTUP_MESSAGE` | Send a startup message when Telegram delivery is configured. |
+| `DATABASE_PATH` | Local SQLite database file path. |
+| `TELEGRAM_BOT_TOKEN` | Optional Telegram bot token. Keep it secret. |
+| `TELEGRAM_CHAT_ID` | Destination channel or chat for Telegram alerts. |
+| `X_RSS_BRIDGE_URL` | Optional permitted RSS bridge URL template containing `{handle}`. |
+| `X_WATCHLIST` | Comma-separated X accounts configured for monitoring. |
+| `X_OFFICIAL_HANDLES` | Accounts manually verified as official primary sources. |
+| `PUBLIC_SCRAPE_INTERVAL_SECONDS` | Polling interval for supported public announcement pages. |
+| `GDELT_POLL_INTERVAL_SECONDS` | Secondary GDELT discovery polling interval. |
+| `GDELT_TARGETED_INTERVAL_SECONDS` | Polling interval for targeted GDELT queries. |
+| `MARKET_RADAR_CORS_ORIGINS` | Allowed browser origins for the API. Use explicit origins in production. |
+| `INGEST_BEARER_TOKEN` | Optional secret for authenticated push ingestion. |
 
-## Feed sources
+Never commit `.env`, bot tokens, database credentials or provider secrets. Do not expose server-side secrets through variables prefixed with `NEXT_PUBLIC_`.
 
-The initial list is deliberately small and mostly official / publisher feeds. Feed URLs can change or become rate-limited; monitor `/health` and logs.
+## Storage and deployment
 
-- Federal Reserve press releases
-- US Treasury press releases
-- SEC press releases
-- European Central Bank press releases
-- CoinDesk RSS
-- Cointelegraph RSS
+The current default storage is SQLite at `DATABASE_PATH`. SQLite is suitable for local development and testing.
 
-Add more feeds in `market_radar/sources.py`. Prefer official feeds, exchange announcements, regulator releases and publisher-provided feeds. Respect terms of service and rate limits.
+Some hosting platforms use ephemeral filesystems. On those platforms, SQLite data may be lost when an instance is replaced or redeployed unless a persistent disk is attached. Confirm the hosting provider's storage behaviour before relying on stored history.
 
-## Latency measurement
+Do not assume a hosted service is using a persistent database unless its database configuration and runtime connection have been explicitly set and verified. A database change also requires a planned migration if existing records must be retained.
 
-Every alert includes:
-- `Published`: timestamp supplied by the publisher/feed (may be missing or inaccurate)
-- `Detected`: when this collector first saw the item
-- `Feed-to-detection`: measured difference when a publication timestamp exists
+Free hosting may sleep, restart or impose request limits. It cannot provide a guaranteed always-on, low-latency market feed.
 
-This does **not** measure the time from the original announcement to the publisher's feed. For a fair benchmark, compare the same event across original source timestamps and our detection timestamp over many events.
+## Data integrity and limitations
 
-## Free hosting reality
+- Publisher publication time and local detection time are different measurements.
+- Missing timestamps, prices, consensus values and release figures must remain unavailable rather than being guessed.
+- Economic calendar schedules and actual published results are separate pieces of information.
+- X monitoring depends on a configured, permitted bridge and is not complete coverage of the platform.
+- GDELT is a secondary discovery source and may rate-limit requests.
+- Liquidation streams cover only the supported exchanges and public feeds being observed.
+- A healthy adapter does not prove that every upstream item was received.
+- Market-impact labels are heuristic classifications, not forecasts, confidence probabilities or directional trade instructions.
 
-A continuously connected collector needs a process that stays awake. Free serverless cron often runs on a schedule (commonly one minute or longer), and free web hosts may sleep. Those are poor fits for a speed-first alert system.
+## Development checks
 
-Free-first deployment options:
-1. Run on an always-on Windows PC / spare machine while testing.
-2. Investigate an Oracle Cloud Always Free VM if available to your account and region; availability and signup verification vary.
-3. Use free cloud hosting only after checking sleep, background-worker and usage restrictions.
+Frontend scripts currently defined in `package.json`:
 
-GitHub Actions is excellent for tests and builds, but scheduled workflows are not a low-latency always-on worker.
+```bash
+npm run dev
+npm run build
+npm run start
+```
 
-## Roadmap
+Install Python dependencies with `pip install -r requirements.txt`. Run the repository's available backend tests from the project root when present.
 
-- [ ] Validate all RSS endpoints and record per-source freshness
-- [ ] Add exchange-native WebSocket adapters (where public and permitted)
-- [ ] Add official webhook adapters where offered
-- [ ] Add X / Truth Social adapters only through lawful, documented access
-- [ ] Add source health scoring and reconnect/backoff
-- [ ] Add optional AI explanation as a second message, never blocking the first alert
-- [ ] Add market price confirmation (separate data source)
-- [ ] Add alert replay and latency dashboard
+## Security
 
-## Safety
+- Keep credentials in environment variables or the hosting provider's secret store.
+- Use explicit CORS origins in production.
+- Protect any push-ingestion endpoint with a strong secret.
+- Do not publish database URLs, API keys or Telegram bot tokens in issues, logs or screenshots.
 
-Market Radar reports information, not trade instructions. A headline's likely impact can reverse or be priced in already. Verify important events at the original source and confirm with live price action before trading.
+## Trading disclaimer
+
+Market Radar provides information, not financial advice or trade instructions. News can be incomplete, delayed, already priced in or quickly contradicted. Verify important announcements at the original source and assess live market conditions independently.
