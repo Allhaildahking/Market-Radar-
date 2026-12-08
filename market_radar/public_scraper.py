@@ -267,7 +267,7 @@ class PublicAnnouncementScraper:
             else:
                 # Newest-first listing order is preserved; cap work to avoid hammering
                 # an official site if its index unexpectedly expands.
-                for announcement in reversed(announcements[-20:]):
+                for announcement in reversed(announcements[:20]):
                     candidate = normalize(name, {"title": announcement["title"], "link": announcement["link"], "summary": ""})
                     if not candidate or self.store.has_seen(candidate["id"]):
                         continue
