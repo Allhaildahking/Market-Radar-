@@ -37,6 +37,16 @@ class Store:
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(seen)")}
         if "payload" not in columns:
             self.db.execute("ALTER TABLE seen ADD COLUMN payload TEXT")
+        # Preserve pre-payload stories when upgrading an existing SQLite database.
+        # Reconstruct only rows that have not already been serialized.
+        self.db.execute(
+            """UPDATE seen
+               SET payload = json_object(
+                   'id', item_id, 'source', source, 'title', title, 'link', link,
+                   'published', published, 'detected', detected, 'level', alert_level
+               )
+               WHERE payload IS NULL"""
+        )
         self.db.execute(
             """CREATE TABLE IF NOT EXISTS source_state (
                 source TEXT PRIMARY KEY,
