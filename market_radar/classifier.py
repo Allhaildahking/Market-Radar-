@@ -119,7 +119,7 @@ def _score_event(text: str, assets: list[str], matched_event: bool, routine: boo
         scope = 8
     else:
         scope = 5
-    specificity = 10 if matched_event else 6 if _CORPORATE.search(text) or _POLICY.search(text) else 2
+    specificity = 10 if matched_event or _EMERGENCY.search(text) else 6 if _CORPORATE.search(text) or _POLICY.search(text) else 2
     parts = {"event": event, "severity": severity, "asset_relevance": asset_relevance, "scope": scope, "specificity": specificity}
     return max(0, min(100, sum(parts.values()))), parts
 
