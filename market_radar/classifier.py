@@ -111,7 +111,7 @@ def _score_event(text: str, assets: list[str], matched_event: bool, routine: boo
         event, severity = 5, 4
 
     asset_relevance = 20 if len(assets) >= 2 else 16 if assets and assets[0] != "GENERAL MARKETS" else 5
-    if re.search(r"\b(global|worldwide|across markets|systemic|sovereign|international|cross-border)\b", text, re.I):
+    if re.search(r"\b(global|worldwide|across markets|systemic|sovereign|international|cross-border|emergency)\b", text, re.I):
         scope = 15
     elif re.search(r"\b(us|u\.s\.|united states|china|europe|euro area|japan|uk|britain|india|opec|federal reserve|fed|ecb|boj|boe)\b", text, re.I):
         scope = 12
@@ -170,12 +170,6 @@ def classify(title: str, summary: str = "") -> Classification:
                     re.search(r"\b(cpi|inflation|pce|payrolls?|interest rate|monetary policy)\b", lower))
     if us_macro and "USD / DXY" not in assets:
         assets.append("USD / DXY")
-    if re.search(r"\\b(fed|federal reserve|fomc)\\b", lower) and re.search(r"\\b(cut|cuts|hike|hikes|raise|raises|lower|lowers)\\b.{0,30}\\b(rates?|interest rates?)\\b", lower):
-        if "USD / DXY" not in assets:
-            assets.append("USD / DXY")
-    if re.search(r"\\b(boj|bank of japan|japan|japanese)\\b", lower) and re.search(r"\\b(rate|rates|interest|monetary policy|central bank)\\b", lower):
-        if "FOREX" not in assets:
-            assets.append("FOREX")
     if not assets:
         assets = ["GENERAL MARKETS"]
     matched_event = is_market_relevant(title, summary)
