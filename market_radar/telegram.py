@@ -59,6 +59,9 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
 
     log = logging.getLogger("market_radar.telegram")
     while True:
+        if not getattr(telegram, "enabled", True):
+            await asyncio.sleep(poll_interval)
+            continue
         try:
             pending = store.pending_telegram_alerts(25)
         except asyncio.CancelledError:
