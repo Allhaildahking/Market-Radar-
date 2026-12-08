@@ -1,177 +1,150 @@
 # Market Radar
 
-Market Radar is a source-attributed market-monitoring terminal. It collects public news and official announcements, tracks selected market data, and presents the information in a searchable live interface.
+Market Radar is a dark, real-time-oriented market monitoring terminal for financial news, macroeconomic events and selected market data.
 
-It is a developing project, **not an institutional newswire, exchange feed, broker terminal, or substitute for paid professional market-data services**. Coverage is limited to the sources and venues listed below. Feed refresh cadence, upstream delays, rate limits, outages and hosting constraints affect delivery.
+It is a developing project, not an institutional newswire, broker terminal or substitute for licensed market-data services. Coverage and delivery depend on upstream publishers, public endpoints, rate limits and hosting availability. RSS polling cannot guarantee sub-second delivery.
 
-## Product surface
+## What it does
 
-- **Market news:** publisher RSS/Atom feeds, official announcements and selected public-source discovery.
-- **Story intelligence:** rule-based impact screening, related coverage and conditional market-exposure context. Scores are screening priorities, not probabilities, forecasts or trade signals.
-- **Economic calendar:** schedules parsed from official statistical agencies and central banks, with release results attached only when an official report provides them.
-- **Market releases:** structured employment and macroeconomic figures extracted from source reports. Missing values remain unavailable; consensus is not invented.
-- **Crypto liquidations:** observed forced-order events from Binance USD-M and Bybit public streams. This is partial venue coverage, not a complete market-wide liquidation total.
-- **Market watch:** public Binance spot ticker updates and a separately sourced XAUUSD quote in the frontend.
-- **Source health:** per-source checks, freshness and failure state where the upstream adapter exposes them.
+- Collects financial headlines from configured publisher feeds and official sources.
+- Tracks selected public-source announcements and source availability.
+- Displays an economic calendar and published macroeconomic release information where source data is available.
+- Presents selected crypto market activity, including liquidation data from supported public exchange streams.
+- Displays market-watch information such as Bitcoin and XAUUSD when the configured data source is available.
+- Stores collected records locally and exposes backend health information.
+- Supports optional Telegram alerts.
 
-## Architecture
+Source health indicates whether an adapter is responding; it does not guarantee complete publisher coverage. Impact labels are screening aids, not trade signals or probability estimates.
 
-```text
-Publisher RSS / official schedules / permitted public adapters
-                         |
-                         v
-              Async ingestion workers
-                         |
-           normalize / timestamp / dedupe
-                         |
-                         v
-             Storage adapter (SQLite or PostgreSQL)
-                         |
-                classification / analysis
-                         |
-             +-----------+-----------+
-             |                       |
-             v                       v
-       HTTP API + SSE            Telegram alerts
-             |
-             v
-       Next.js terminal
-```
+## Project structure
 
-The API and collectors currently run in the same Python process. The browser's SSE connection is a reader connection; closing a browser tab does not intentionally stop the server-side collectors. The browser reconnects when the page is reopened.
+- `market_radar/` — Python backend, collectors and API.
+- `app/`, `components/`, `lib/` — Next.js terminal interface.
+- `requirements.txt` — Python dependencies.
+- `package.json` — frontend scripts and dependencies.
+- `.env.example` — backend configuration template.
 
-### Persistence backends
+## Requirements
 
-- **SQLite** is the default for local development when `DATABASE_URL` is empty. It uses WAL mode, indexed records and a serialized async write queue.
-- **PostgreSQL** is selected when `DATABASE_URL` is set. The adapter uses psycopg 3 and a bounded connection pool. The Supabase migration creates a private `market_radar` schema for news/deduplication records, source state, calendar events and durable SSE replay events.
-- PostgreSQL is intended for shared, persistent deployment storage. The application connects server-side; database credentials must never be exposed to the browser.
-- The PostgreSQL adapter does not automatically import an existing SQLite database. Plan and verify any historical-data migration before switching a live deployment.
-
-## Technology
-
-- Frontend: Next.js 15, React 19, TypeScript
-- Backend: Python 3.11+, aiohttp, asyncio
-- Persistence: SQLite for local fallback; PostgreSQL via psycopg 3 when configured
-- Delivery: Server-Sent Events with durable event IDs and bounded replay
-- Optional alerts: Telegram Bot API
-- CI: GitHub Actions, Python tests, dependency audits, TypeScript check and production build
-
-## Local development
-
-### Requirements
-
-- Python 3.11+
-- Node.js 20+
+- Python 3.11 or newer
+- Node.js 20 or newer
 - npm
 
-### Backend
+## Run locally
 
-    python -m venv .venv
-    # macOS / Linux
-    source .venv/bin/activate
-    # Windows PowerShell
-    .venv\Scripts\Activate.ps1
+### 1. Backend
 
-    pip install -r requirements.txt
-    cp .env.example .env
-    python -m market_radar
+Create and activate a virtual environment:
 
-The API defaults to http://127.0.0.1:8080. Check `/health` for process status and source health. Without `DATABASE_URL`, the backend uses the local SQLite file configured by `DATABASE_PATH`.
+```bash
+python -m venv .venv
 
-### Frontend
+# macOS / Linux
+source .venv/bin/activate
 
-In a second terminal:
+# Windows PowerShell
+.venv\\Scripts\\Activate.ps1
+```
 
-    npm install
-    NEXT_PUBLIC_MARKET_RADAR_API_URL=http://127.0.0.1:8080 npm run dev
+Install dependencies and create your local environment file:
 
-Open http://localhost:3000.
+```bash
+pip install -r requirements.txt
+cp .env.example .env
+```
 
-For a local `.env.local`, set:
+On Windows, copy `.env.example` to `.env` manually if `cp` is unavailable.
 
-    NEXT_PUBLIC_MARKET_RADAR_API_URL=http://127.0.0.1:8080
+Start the backend:
 
-## PostgreSQL / Supabase setup
+```bash
+python -m market_radar
+```
 
-PostgreSQL is optional. SQLite remains the local default.
+The default backend address is `http://127.0.0.1:8080`. Check `http://127.0.0.1:8080/health` for its health response.
 
-1. Create a Supabase project and open **Direct → Connection string** (or the project's connection settings).
-2. Select **Session pooler** and copy the PostgreSQL URI. Use the database password in the URI and keep SSL enabled (`sslmode=require`).
-3. Apply `supabase/migrations/20261206061920_market_radar_storage_schema.sql` to the project using the Supabase SQL Editor or your migration workflow. The backend also performs idempotent schema initialization on startup.
-4. Set `DATABASE_URL` on the backend/API service only. Do not prefix it with `NEXT_PUBLIC_`, commit it, or expose it to frontend code.
-5. Restart the backend and confirm its logs report the PostgreSQL storage backend, then verify health and persisted records.
+### 2. Frontend
 
-Use the Supabase **Session Pooler** URI for the hosted backend where a direct database connection is not suitable for the host's network. Never publish the connection string or database password.
+Open a second terminal in the repository root:
 
-The migration creates the `market_radar` schema and its tables. It revokes access from `PUBLIC`, `anon` and `authenticated`; the backend connects with the database role's credentials. The browser should continue to call the Market Radar API, not query these tables directly.
+```bash
+npm install
+NEXT_PUBLIC_MARKET_RADAR_API_URL=http://127.0.0.1:8080 npm run dev
+```
 
-**Deployment note:** the PostgreSQL code and migration are present on this development branch. The hosted Render API must not be considered switched to PostgreSQL until its server-side `DATABASE_URL` is configured and the deployment is verified. Existing SQLite history is not automatically copied to PostgreSQL.
+Open `http://localhost:3000`.
+
+For a persistent local frontend setting, put this in `.env.local`:
+
+```dotenv
+NEXT_PUBLIC_MARKET_RADAR_API_URL=http://127.0.0.1:8080
+```
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set only the providers you intend to use.
+Copy `.env.example` to `.env` and configure only the integrations you intend to use.
 
-| Setting | Purpose |
+| Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | Optional PostgreSQL connection URI. When set, PostgreSQL is used instead of SQLite. Keep server-side only. |
-| `DATABASE_PATH` | SQLite database file path used when `DATABASE_URL` is empty. |
-| `POLL_INTERVAL_SECONDS` | RSS polling interval. The application enforces a 45-second minimum. |
-| `REQUEST_TIMEOUT_SECONDS` | Upstream request timeout. |
-| `MARKET_RADAR_CORS_ORIGINS` | Explicit comma-separated browser origins. Wildcard CORS is intentionally not enabled. |
+| `POLL_INTERVAL_SECONDS` | Publisher-feed polling interval. Faster polling cannot force publishers to refresh their feeds. |
+| `REQUEST_TIMEOUT_SECONDS` | Timeout for upstream HTTP requests. |
+| `MIN_ALERT_LEVEL` | Minimum alert level for Telegram delivery. |
+| `BOOTSTRAP_SILENT` | Store the initial feed backlog without sending a flood of alerts. |
+| `SEND_STARTUP_MESSAGE` | Send a startup message when Telegram delivery is configured. |
+| `DATABASE_PATH` | Local SQLite database file path. |
+| `TELEGRAM_BOT_TOKEN` | Optional Telegram bot token. Keep it secret. |
+| `TELEGRAM_CHAT_ID` | Destination channel or chat for Telegram alerts. |
+| `X_RSS_BRIDGE_URL` | Optional permitted RSS bridge URL template containing `{handle}`. |
+| `X_WATCHLIST` | Comma-separated X accounts configured for monitoring. |
+| `X_OFFICIAL_HANDLES` | Accounts manually verified as official primary sources. |
+| `PUBLIC_SCRAPE_INTERVAL_SECONDS` | Polling interval for supported public announcement pages. |
+| `GDELT_POLL_INTERVAL_SECONDS` | Secondary GDELT discovery polling interval. |
+| `GDELT_TARGETED_INTERVAL_SECONDS` | Polling interval for targeted GDELT queries. |
+| `MARKET_RADAR_CORS_ORIGINS` | Allowed browser origins for the API. Use explicit origins in production. |
 | `INGEST_BEARER_TOKEN` | Optional secret for authenticated push ingestion. |
-| `X_INTEL_ENABLED` | Enables the configured X RSS bridge. Disabled by default. |
-| `X_RSS_BRIDGE_URL` | Permitted bridge URL template containing `{handle}`. |
-| `X_OFFICIAL_HANDLES` | Accounts manually confirmed as official primary sources. |
-| `GDELT_POLL_INTERVAL_SECONDS` | Secondary discovery polling interval. Respect public rate limits. |
-| `PUBLIC_SCRAPE_INTERVAL_SECONDS` | Polite polling interval for supported public official indexes. |
-| `WEBSOCKET_FEEDS` | Optional JSON configuration for permitted WebSocket providers. |
 
-Read endpoints are public by default. CORS is a browser-origin policy, not authentication. Push ingestion requires the bearer token configured through `INGEST_BEARER_TOKEN`. Do not enable the optional read-token middleware for the browser terminal until a cookie/session or short-lived stream-ticket flow is implemented; native EventSource cannot attach a custom Authorization header.
+Never commit `.env`, bot tokens, database credentials or provider secrets. Do not expose server-side secrets through variables prefixed with `NEXT_PUBLIC_`.
 
-Do not commit `.env`, API tokens, Telegram credentials, database URLs or provider secrets.
+## Storage and deployment
 
-## API
+The current default storage is SQLite at `DATABASE_PATH`. SQLite is suitable for local development and testing.
 
-| Endpoint | Description |
-|---|---|
-| `GET /health` | Process uptime, source state, stream status and latency metrics |
-| `GET /api/news` | Persisted and enriched news records |
-| `GET /api/stream` | Live SSE stream with replay IDs and gap notifications |
-| `GET /api/history` | Bounded durable stream history |
-| `GET /api/sources` | Source and adapter health |
-| `GET /api/latency` | Recorded application latency metrics |
-| `GET /api/calendar` | Validated economic calendar records |
-| `GET /api/market-state` | Recent liquidation, summary and ticker snapshots |
-| `POST /api/ingest` | Authenticated push ingestion when configured |
+Some hosting platforms use ephemeral filesystems. On those platforms, SQLite data may be lost when an instance is replaced or redeployed unless a persistent disk is attached. Confirm the hosting provider's storage behaviour before relying on stored history.
 
-## Data integrity rules
+Do not assume a hosted service is using a persistent database unless its database configuration and runtime connection have been explicitly set and verified. A database change also requires a planned migration if existing records must be retained.
 
-1. Publisher publication time and local detection time are separate fields. Detection time is never substituted for a missing publication timestamp.
-2. Source attribution does not mean independent verification. The UI must preserve that distinction.
-3. Scheduled events and published results are different states.
-4. Missing consensus, prices, values or source timestamps remain missing. The system does not fabricate them.
-5. Market-impact scores are deterministic screening heuristics. They are not confidence probabilities, expected returns or directional trade instructions.
-6. Liquidation totals represent only the exchanges and events actually observed.
-7. A source marked healthy means its adapter recently responded; it does not prove that the publisher's entire output was received.
+Free hosting may sleep, restart or impose request limits. It cannot provide a guaranteed always-on, low-latency market feed.
 
-## Known limitations
+## Data integrity and limitations
 
-- RSS delivery is bounded by the publisher's own update cadence. A 45-second poll does not make a publisher feed real-time.
-- Some publishers block or rate-limit automated requests. One source failure should not stop the other collectors, but coverage can be incomplete.
-- X ingestion depends on a configured permitted bridge. It is disabled by default and must not be presented as complete platform coverage.
+- Publisher publication time and local detection time are different measurements.
+- Missing timestamps, prices, consensus values and release figures must remain unavailable rather than being guessed.
+- Economic calendar schedules and actual published results are separate pieces of information.
+- X monitoring depends on a configured, permitted bridge and is not complete coverage of the platform.
 - GDELT is a secondary discovery source and may rate-limit requests.
-- Crypto liquidation streams cover supported public exchange feeds only.
-- The API and collectors currently share one process. A separate worker is unsafe until the application is designed and tested for independent workers.
-- Render Free uses an ephemeral filesystem. SQLite data can be lost on redeploy or instance replacement unless a persistent disk or external database is configured.
-- A configured PostgreSQL database provides external persistence, but the Supabase Free project has no backup configured at present. Do not treat it as a backup or high-availability system.
-- Free hosting can sleep or restart. It is not suitable for a guaranteed always-on, low-latency production feed.
-- A PostgreSQL switch does not migrate existing SQLite records automatically.
+- Liquidation streams cover only the supported exchanges and public feeds being observed.
+- A healthy adapter does not prove that every upstream item was received.
+- Market-impact labels are heuristic classifications, not forecasts, confidence probabilities or directional trade instructions.
 
-## Operating principles
+## Development checks
 
-- Prefer primary publishers and official institutions.
-- Keep source attribution and timestamps visible.
-- Show stale, unavailable and degraded states honestly.
-- Avoid changing navigation and workflows without a usability reason.
-- Preserve historical records and replay gaps explicitly.
-- Do not claim institutional-grade coverage until data licensing, redundancy, storage durability, monitoring and service-level objectives support that claim.
+Frontend scripts currently defined in `package.json`:
+
+```bash
+npm run dev
+npm run build
+npm run start
+```
+
+Install Python dependencies with `pip install -r requirements.txt`. Run the repository's available backend tests from the project root when present.
+
+## Security
+
+- Keep credentials in environment variables or the hosting provider's secret store.
+- Use explicit CORS origins in production.
+- Protect any push-ingestion endpoint with a strong secret.
+- Do not publish database URLs, API keys or Telegram bot tokens in issues, logs or screenshots.
+
+## Trading disclaimer
+
+Market Radar provides information, not financial advice or trade instructions. News can be incomplete, delayed, already priced in or quickly contradicted. Verify important announcements at the original source and assess live market conditions independently.
