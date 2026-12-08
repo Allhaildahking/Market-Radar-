@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Market Radar — Real-time Financial Intelligence",
-  description: "A high-density financial news terminal for market-moving events, macro releases and crypto liquidations.",
+  title: "Market Radar | Global Markets, News & Data",
+  description: "Global market news, economic releases, market prices and digital asset intelligence in one place.",
   applicationName: "Market Radar",
 };
 

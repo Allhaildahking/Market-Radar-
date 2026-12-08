@@ -5,22 +5,33 @@ from . import config
 from .collector import Collector
 from .sources import FEEDS
 from .storage import Store
+from .postgres_storage import PostgresStore
 from .telegram import Telegram
 from .stream import EventHub
 from .x_intel import XIntel
-from .calendar import economic_calendar
+from .calendar import economic_calendar, is_valid_calendar_event
+from .bls_release import bls_employment_release_worker
+from .fred_macro import run_fred_macro_fallback
 from .liquidations import LiquidationTracker, liquidation_stream, bybit_liquidation_stream
 from .market_data import market_ticker_stream
 from .gdelt import GDELTDiscovery
 from .api import build_app
+from .websocket import load_websocket_feeds, run_ws_adapter, market_event_worker
 from .public_scraper import PublicAnnouncementScraper
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("market_radar")
 
 async def run():
-    store = Store(config.DATABASE_PATH)
-    hub = EventHub()
+    store = PostgresStore(config.DATABASE_URL) if config.DATABASE_URL else Store(config.DATABASE_PATH)
+    log.info("Using %s storage backend", "PostgreSQL" if config.DATABASE_URL else "SQLite (local fallback)")
+    await store.start_writer()
+    hub = EventHub(store=store)
+    # Restore the durable calendar independently from the high-churn SSE replay buffer.
+    hub.calendar_events = {
+        event["id"]: event for event in store.latest_calendar_events(20000)
+        if is_valid_calendar_event(event)
+    }
     connector = TCPConnector(limit=60, ttl_dns_cache=300, keepalive_timeout=30)
     async with ClientSession(connector=connector) as session:
         telegram = Telegram(session, config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_CHAT_ID)
@@ -30,13 +41,19 @@ async def run():
             except Exception:
                 log.exception("Telegram startup notification failed")
 
+        market_event_queue = asyncio.Queue(maxsize=config.WEBSOCKET_QUEUE_SIZE)
         collector = Collector(session, store, telegram, FEEDS, config.POLL_INTERVAL_SECONDS,
                               config.REQUEST_TIMEOUT_SECONDS, config.MIN_ALERT_LEVEL,
-                              config.BOOTSTRAP_SILENT, hub)
+                              config.BOOTSTRAP_SILENT, hub, market_event_queue,
+                              user_agent=config.USER_AGENT)
         gdelt = GDELTDiscovery(session, store, hub)
         xintel = XIntel(session, store, hub, gdelt)
         scraper = PublicAnnouncementScraper(session, store, hub)
         liquidation_tracker = LiquidationTracker()
+        restored_liquidations = liquidation_tracker.restore(
+            store.latest_stream_events_by_type(["liquidation"], 5000)
+        )
+        log.info("Restored %d liquidation events from the current rolling window", restored_liquidations)
         app = build_app(hub, store, collector, xintel, gdelt, scraper)
         web_runner = web.AppRunner(app)
         await web_runner.setup()
@@ -49,11 +66,27 @@ async def run():
             asyncio.create_task(xintel.run(), name="x-watchlist"),
             asyncio.create_task(gdelt.run(), name="gdelt-discovery"),
             asyncio.create_task(scraper.run(), name="official-public-scraper"),
-            asyncio.create_task(economic_calendar(session, hub), name="economic-calendar"),
+            asyncio.create_task(economic_calendar(session, hub, store), name="economic-calendar"),
+            asyncio.create_task(bls_employment_release_worker(session, hub, store), name="bls-employment-release"),
+            asyncio.create_task(run_fred_macro_fallback(session, store, hub, collector), name="fred-macro-fallback"),
             asyncio.create_task(liquidation_stream(session, hub, liquidation_tracker), name="binance-liquidations"),
             asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),
+            asyncio.create_task(liquidation_tracker.run(hub), name="liquidation-health-snapshot"),
             asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
         ]
+        tasks.append(asyncio.create_task(
+            market_event_worker(market_event_queue, store, hub, telegram, config.MIN_ALERT_LEVEL),
+            name="market-event-writer",
+        ))
+        websocket_feeds = load_websocket_feeds()
+        if websocket_feeds:
+            for feed in websocket_feeds:
+                tasks.append(asyncio.create_task(
+                    run_ws_adapter(feed, market_event_queue), name=f"websocket-{feed['name']}"
+                ))
+            log.info("Started %d configurable WebSocket news adapters", len(websocket_feeds))
+        else:
+            log.info("No WebSocket news feeds configured; RSS remains active")
         try:
             await asyncio.gather(*tasks)
         finally:
@@ -61,6 +94,7 @@ async def run():
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
             await web_runner.cleanup()
+            await store.stop_writer()
             store.close()
 
 if __name__ == "__main__":

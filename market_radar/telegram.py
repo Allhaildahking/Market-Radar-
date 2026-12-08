@@ -4,11 +4,12 @@ from html import escape
 class Telegram:
     def __init__(self, session: aiohttp.ClientSession, token: str, chat_id: str):
         self.session = session
-        self.base = f"https://api.telegram.org/bot{token}"
+        self.enabled = bool(token and chat_id)
+        self.base = f"https://api.telegram.org/bot{token}" if token else ""
         self.chat_id = chat_id
 
     async def send(self, text: str):
-        if not self.chat_id or not self.base:
+        if not self.enabled:
             return
         url = f"{self.base}/sendMessage"
         payload = {

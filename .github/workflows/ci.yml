@@ -2,20 +2,38 @@ name: Market Radar CI
 
 on:
   push:
-    branches: [main, feat/terminal-foundation]
+    branches: [main, feat/terminal-foundation, 'fix/**', 'feat/**']
   pull_request:
-    branches: [main]
+    branches: [main, feat/terminal-foundation, 'fix/**', 'feat/**']
 
 jobs:
   python:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: market_radar
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d market_radar"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/market_radar
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - run: pip install -r requirements.txt pytest
+      - run: pip install -r requirements.txt pytest pip-audit
       - run: python -m pytest -q
+      - name: Audit Python dependencies
+        run: pip-audit -r requirements.txt
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -24,5 +42,7 @@ jobs:
         with:
           node-version: "20"
       - run: npm install
+      - name: Audit npm dependencies
+        run: npm audit --audit-level=moderate
       - run: npx tsc --noEmit
       - run: npm run build

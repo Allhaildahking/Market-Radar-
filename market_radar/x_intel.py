@@ -64,7 +64,10 @@ class XIntel:
         self.official_handles = {x.strip().lstrip("@").lower() for x in os.getenv("X_OFFICIAL_HANDLES", "").split(",") if x.strip()}
         self.interval = max(5, int(os.getenv("X_POLL_INTERVAL_SECONDS", "15")))
         self.max_age_hours = max(1, int(os.getenv("X_MAX_AGE_HOURS", "24")))
-        self.enabled = bool(self.template and self.handles and os.getenv("X_INTEL_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"})
+        self.enabled = bool(
+            self.template and self.handles
+            and os.getenv("X_INTEL_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+        )
         self.last_success = None
         self.last_error = None
         self.published = 0
@@ -72,12 +75,14 @@ class XIntel:
         self.rejected_undated = 0
         self.rejected_irrelevant = 0
         self.last_post_at = None
+        self.source_health = {}
 
     async def run(self):
         if not self.enabled:
-            log.info("X ingestion is disabled by default; set X_INTEL_ENABLED=true only after validating a permitted, stable bridge.")
+            log.warning("X bridge disabled; configure X_RSS_BRIDGE_URL and X_WATCHLIST.")
             return
         while True:
+            cycle_errors = []
             for handle in self.handles:
                 started = time.perf_counter()
                 try:
@@ -125,23 +130,53 @@ class XIntel:
                         self.published += 1
                         self.last_post_at = published
                     self.last_success = datetime.now(timezone.utc).isoformat()
-                    self.last_error = None
+                    self.source_health[handle] = {
+                        "status": "ok", "last_success": self.last_success,
+                        "published": self.published, "last_error": None,
+                    }
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
-                    self.last_error = str(exc)[:300]
+                    error = str(exc)[:240]
+                    cycle_errors.append(f"{handle}: {error}")
+                    prior = self.source_health.get(handle, {})
+                    self.source_health[handle] = {
+                        **prior, "status": "error", "last_error": error,
+                    }
                     log.warning("X bridge %s failed: %s", handle, exc)
                 finally:
                     metrics.record("x_source_poll", (time.perf_counter() - started) * 1000)
+            # A success from one handle must not hide a failure from another.
+            self.last_error = "; ".join(cycle_errors)[:300] if cycle_errors else None
             await asyncio.sleep(self.interval)
 
     def status(self):
+        state = (
+            "error" if self.enabled and self.last_error else
+            "connected" if self.enabled and self.last_success else
+            "connecting" if self.enabled else
+            "not_configured" if not self.template else
+            "watchlist_missing" if not self.handles else "disabled"
+        )
+        message = (
+            "One or more X watchlist polls failed; inspect per-handle source health and the last error."
+            if self.enabled and self.last_error else
+            "RSS bridge reachable; only timestamped original posts inside the live window are admitted."
+            if self.enabled and self.last_success else
+            "Bridge configured; waiting for first successful poll."
+            if self.enabled else
+            "RSS bridge URL is missing. X does not provide a public unauthenticated timeline feed; configure a permitted bridge to ingest posts."
+            if not self.template else
+            "X watchlist is empty. Add account handles to X_WATCHLIST."
+            if not self.handles else
+            "X ingestion is intentionally disabled. Set X_INTEL_ENABLED=true only after validating the RSS bridge."
+        )
         return {
             "enabled": self.enabled,
-            "state": "connected" if self.enabled and self.last_success else "error" if self.enabled and self.last_error else "disabled_by_config" if not self.enabled else "connecting",
+            "state": state,
             "bridge_configured": bool(self.template),
             "watchlist_configured": bool(self.handles),
-            "configuration_message": ("RSS bridge reachable; only timestamped original posts inside the live window are admitted." if self.enabled and self.last_success else "Bridge configured; waiting for first successful poll." if self.enabled and not self.last_error else "X ingestion is safely disabled. Enable X_INTEL_ENABLED only after a stable, permitted bridge is available."),
+            "configuration_message": message,
             "handles": self.handles if self.enabled else [],
             "configured_official_handles": sorted(self.official_handles),
             "interval_seconds": self.interval,
@@ -153,4 +188,5 @@ class XIntel:
             "rejected_stale": self.rejected_stale,
             "rejected_undated": self.rejected_undated,
             "rejected_irrelevant": self.rejected_irrelevant,
+            "source_health": self.source_health,
         }

@@ -57,3 +57,84 @@ def test_market_state_returns_recent_liquidations_summary_and_tickers():
         assert data["tickers"]["BTCUSDT"]["price"] == 99000
 
     asyncio.run(scenario())
+
+
+def test_news_places_undated_bootstrap_below_dated_stories_and_hides_internal_summary():
+    items = [
+        {"id": "undated", "historical_seed": True,
+         "detected": "2026-12-05T15:00:00+00:00",
+         "summary": "Existing listing captured during initial official-source bootstrap."},
+        {"id": "dated", "published": "2026-12-05T11:23:00+00:00",
+         "detected": "2026-12-05T11:23:01+00:00", "summary": "Fresh publisher report."},
+    ]
+    app = build_app(EventHub(), FakeStore(items), object(), object())
+    data = asyncio.run(_request(app, "/api/news?limit=20"))
+    assert [item["id"] for item in data["items"]] == ["dated", "undated"]
+    assert data["items"][1]["summary"] == ""
+
+
+def test_news_reclassifies_legacy_cftc_housekeeping_as_low_business_coverage():
+    items = [{
+        "id": "old-cftc-order",
+        "source": "U.S. CFTC",
+        "title": "CFTC Secures Court Order Directing Louisiana Man in Civil Fraud Case",
+        "summary": "Routine civil fraud enforcement action.",
+        "category": "Macro",
+        "level": "HIGH",
+        "score": 88,
+        "published": "2026-12-05T10:00:00+00:00",
+    }]
+    app = build_app(EventHub(), FakeStore(items), object(), object())
+    data = asyncio.run(_request(app, "/api/news?limit=20"))
+    story = data["items"][0]
+    assert story["category"] == "Business"
+    assert story["level"] == "LOW"
+    assert 0 <= story["score"] <= 15
+    assert story["scoring_model"] == "weighted_v2"
+
+
+def test_calendar_api_hides_legacy_statistics_canada_boilerplate():
+    hub = EventHub()
+    hub.calendar_events = {
+        "junk": {
+            "id": "junk", "title": "This list is compiled for planning purposes only.",
+            "source": "Statistics Canada", "starts_at": "2026-12-05T13:30:00+00:00",
+        },
+        "valid": {
+            "id": "valid", "title": "Labour Force Survey, November 2026",
+            "source": "Statistics Canada", "starts_at": "2026-12-05T13:30:00+00:00",
+        },
+    }
+    app = build_app(hub, FakeStore([]), object(), object())
+    data = asyncio.run(_request(app, "/api/calendar"))
+    assert [event["id"] for event in data["events"]] == ["valid"]
+
+
+def test_market_state_restores_persisted_tape_after_hub_restart():
+    class DurableStore(FakeStore):
+        def latest_stream_events_by_type(self, event_types, limit=100):
+            rows = [
+                {"id": 11, "event": "liquidation", "data": {"id": "liq-persisted", "symbol": "BTCUSDT"}},
+                {"id": 12, "event": "liquidation_summary", "data": {"total_usd": 4567}},
+                {"id": 13, "event": "ticker", "data": {"symbol": "BTCUSDT", "price": 101000}},
+            ]
+            return [row for row in rows if row["event"] in event_types][-limit:]
+
+    # A newly started API process has an empty in-memory EventHub, but its
+    # SQLite event history must still populate the first market-state snapshot.
+    app = build_app(EventHub(), DurableStore([]), object(), object())
+    data = asyncio.run(_request(app, "/api/market-state"))
+
+    assert data["liquidations"][0]["id"] == "liq-persisted"
+    assert data["liquidation_summary"]["total_usd"] == 4567
+    assert data["tickers"]["BTCUSDT"]["price"] == 101000
+
+
+def test_api_root_identifies_the_service():
+    app = build_app(EventHub(), FakeStore([]), object(), object())
+    data = asyncio.run(_request(app, "/"))
+    assert data == {
+        "service": "market-radar-api",
+        "status": "ok",
+        "health": "/health",
+    }

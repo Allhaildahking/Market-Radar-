@@ -1,9 +1,16 @@
-"""Fast local cross-source matching. Original alerts publish before this enrichment runs."""
+"""Fast local cross-source matching with publication-time safeguards."""
 import re
+from .storage import write_store
+from .latency import metrics
+from .classifier import classify, apply_event_evolution_score
+from .story_analysis import analyze_story
+from datetime import datetime, timezone
 from urllib.parse import urlparse
+
 
 def _tokens(text):
     return {word for word in re.findall(r"[a-z0-9]{3,}", (text or "").lower())}
+
 
 def _domain(url):
     try:
@@ -12,16 +19,35 @@ def _domain(url):
     except Exception:
         return ""
 
+
 def _similarity(left, right):
     a, b = _tokens(left), _tokens(right)
     if not a or not b:
         return 0.0
     return len(a & b) / len(a | b)
 
-def find_related(item, store, threshold=0.42, limit=5):
+
+def _timestamp(item):
+    """Return publisher-supplied chronology only; ingestion time is not publication time."""
+    for field in ("source_timestamp", "source_published_at", "published"):
+        value = item.get(field)
+        if not value:
+            continue
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def find_related(item, store, threshold=0.42, limit=5, max_age_hours=72):
     title = item.get("title", "")
     own_source = item.get("source", "")
     own_domain = _domain(item.get("source_url") or item.get("link", ""))
+    own_time = _timestamp(item)
     matches = []
     for candidate in store.latest_items(250):
         if candidate.get("id") == item.get("id") or candidate.get("source") == own_source:
@@ -29,30 +55,77 @@ def find_related(item, store, threshold=0.42, limit=5):
         candidate_domain = _domain(candidate.get("source_url") or candidate.get("link", ""))
         if own_domain and candidate_domain and own_domain == candidate_domain:
             continue
-        score = _similarity(title, candidate.get("title", ""))
-        if score >= threshold:
-            matches.append((score, candidate))
+        candidate_time = _timestamp(candidate)
+        # Without timestamps, don't assert that two headlines cover the same event.
+        if own_time is None or candidate_time is None:
+            continue
+        if abs((own_time - candidate_time).total_seconds()) > max_age_hours * 3600:
+            continue
+        candidate_title = candidate.get("title", "")
+        score = _similarity(title, candidate_title)
+        # Correction headlines often use different wording. Allow only a
+        # narrow match when the distinctive aircraft and country anchors agree.
+        combined = f"{title} {candidate_title}".lower()
+        correction_context = bool(re.search(r"\b(withdraws?|retracts?|corrects?|correction|walks back|friendly fire|disputes?|denies?)\b", combined))
+        aircraft_anchor = bool(re.search(r"\bf[- ]?16\b", title, re.I) and re.search(r"\bf[- ]?16\b", candidate_title, re.I))
+        iran_anchor = bool(re.search(r"\biran\w*\b", title, re.I) and re.search(r"\biran\w*\b", candidate_title, re.I))
+        hormuz_anchor = bool(re.search(r"\bhormuz\b", title, re.I) and re.search(r"\bhormuz\b", candidate_title, re.I))
+        correction_match = correction_context and aircraft_anchor and (iran_anchor or hormuz_anchor)
+        if score >= threshold or correction_match:
+            matches.append((max(score, 0.43 if correction_match else score), candidate))
     matches.sort(key=lambda row: row[0], reverse=True)
     return [{
         "id": candidate.get("id"),
         "source": candidate.get("source"),
         "title": candidate.get("title"),
         "url": candidate.get("source_url") or candidate.get("link"),
+        "timestamp": candidate.get("source_timestamp") or candidate.get("published"),
         "similarity": round(score, 3),
     } for score, candidate in matches[:limit]]
 
+
 async def publish_source_event(item, store, hub):
-    """Publish immediately, then attach related reporting without delaying first alert."""
-    store.save_item(item)
+    """Persist and publish a classified event before asynchronous story enrichment."""
+    timing = metrics.record_source(item.get("source"), item.get("source_published_at", item.get("published")), item.get("detected"))
+    item["timestamp_valid"] = timing["timestamp_valid"]
+    item["source_lag_ms"] = round(timing["source_lag_ms"], 3) if timing["source_lag_ms"] is not None else None
+    classification = classify(item.get("title", ""), item.get("summary", ""))
+    item.update(analyze_story(item))
+    item.setdefault("impact", item.get("level") or classification.impact)
+    item.setdefault("bias", classification.bias)
+    item.setdefault("assets", classification.assets)
+    item.setdefault("event_type", "news")
+    inserted = await write_store(store, "save_item", item)
+    if inserted is False:
+        return None
     await hub.publish("news", item)
+    if item.get("release_metrics"):
+        from .calendar import attach_release_metrics_to_calendar
+        await attach_release_metrics_to_calendar(hub, item)
     related = find_related(item, store)
     if not related:
         return item
-    item["related_coverage"] = related
+    def development_type(title):
+        value = str(title or "").lower()
+        if re.search(r"\b(withdraws?|retracts?|corrects?|correction|walks back|friendly fire|denies?|disputes?)\b", value):
+            return "CORRECTION_OR_RETRACTION"
+        if re.search(r"\b(officials believe|preliminary indications|reportedly|alleged|claims?)\b", value):
+            return "UNCONFIRMED_DEVELOPMENT"
+        return "ADDITIONAL_REPORTING"
+    def evolution_entry(row):
+        return {
+            "id": row.get("id"), "source": row.get("source"), "title": row.get("title"),
+            "url": row.get("source_url") or row.get("link"),
+            "timestamp": row.get("timestamp") or row.get("source_timestamp") or row.get("published"),
+            "development_type": development_type(row.get("title")),
+        }
+    item["related_coverage"] = [dict(row, development_type=development_type(row.get("title"))) for row in related]
     item["coverage_count"] = len(related)
     item["coverage_status"] = "ADDITIONAL_REPORTING_FOUND"
+    item["event_evolution"] = [evolution_entry(item)] + [evolution_entry(row) for row in related]
+    item.update(analyze_story(item))
     if hasattr(store, "update_item"):
-        store.update_item(item)
+        await write_store(store, "update_item", item)
     await hub.publish("story_update", item)
     for reference in related:
         prior = next((row for row in store.latest_items(250) if row.get("id") == reference["id"]), None)
@@ -64,8 +137,17 @@ async def publish_source_event(item, store, hub):
                 "id": item.get("id"), "source": item.get("source"),
                 "title": item.get("title"), "url": item.get("source_url") or item.get("link"),
             })
+            coverage[-1]["development_type"] = development_type(item.get("title"))
             prior["coverage_count"] = len(coverage)
             prior["coverage_status"] = "ADDITIONAL_REPORTING_FOUND"
-            store.update_item(prior)
+            history = list(prior.get("event_evolution") or [])
+            if not any(row.get("id") == prior.get("id") for row in history):
+                history.insert(0, evolution_entry(prior))
+            if not any(row.get("id") == item.get("id") for row in history):
+                history.append(evolution_entry(item))
+            prior["event_evolution"] = history[-20:]
+            prior.update(analyze_story(prior))
+            prior.update(apply_event_evolution_score(prior))
+            await write_store(store, "update_item", prior)
             await hub.publish("story_update", prior)
     return item

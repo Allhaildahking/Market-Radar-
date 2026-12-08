@@ -26,6 +26,11 @@ def test_authenticated_push_ingestion_publishes_source_event(tmp_path, monkeypat
         }
         denied = await client.post("/api/ingest", json=payload)
         assert denied.status == 401
+        invalid_url = await client.post(
+            "/api/ingest", json={**payload, "link": "https://"},
+            headers={"Authorization": "Bearer test-secret"},
+        )
+        assert invalid_url.status == 422
         accepted = await client.post("/api/ingest", json=payload, headers={"Authorization": "Bearer test-secret"})
         assert accepted.status == 202
         assert any(packet["event"] == "news" for packet in hub.recent)
@@ -45,7 +50,7 @@ def test_sse_response_has_cors_headers_before_stream_starts(tmp_path):
             headers={"Origin": "https://market-radar-web.onrender.com"},
         )
         assert response.status == 200
-        assert response.headers.get("Access-Control-Allow-Origin") == "*"
+        assert response.headers.get("Access-Control-Allow-Origin") == "https://market-radar-web.onrender.com"
         response.close()
         await client.close()
         store.close()

@@ -1,31 +1,428 @@
-import sqlite3,json
+"""SQLite persistence for news items and conditional source-fetch state."""
+import asyncio
+import json
+import inspect
+import os
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from pathlib import Path
-from datetime import datetime,timezone
+from threading import RLock
+
+
 class Store:
- def __init__(self,path):
-  Path(path).parent.mkdir(parents=True,exist_ok=True);self.db=sqlite3.connect(path,check_same_thread=False)
-  self.db.execute("CREATE TABLE IF NOT EXISTS seen (item_id TEXT PRIMARY KEY,source TEXT NOT NULL,title TEXT NOT NULL,link TEXT NOT NULL,published TEXT,detected TEXT NOT NULL,alert_level TEXT NOT NULL,payload TEXT)")
-  cols=[r[1] for r in self.db.execute("PRAGMA table_info(seen)")]
-  if "payload" not in cols:self.db.execute("ALTER TABLE seen ADD COLUMN payload TEXT")
-  self.db.execute("CREATE TABLE IF NOT EXISTS source_state (source TEXT PRIMARY KEY,etag TEXT,modified TEXT,last_checked TEXT,last_success TEXT,last_error TEXT)")
-  self.db.commit()
- def has_seen(self,item_id):return self.db.execute("SELECT 1 FROM seen WHERE item_id=?",(item_id,)).fetchone() is not None
- def save_item(self,item):
-  self.db.execute("INSERT OR IGNORE INTO seen (item_id,source,title,link,published,detected,alert_level,payload) VALUES (?,?,?,?,?,?,?,?)",(item["id"],item["source"],item["title"],item["link"],item.get("published"),item["detected"],item["level"],json.dumps(item)))
-  self.db.commit()
- def update_item(self,item):
-  self.db.execute("UPDATE seen SET payload=? WHERE item_id=?",(json.dumps(item),item["id"]))
-  self.db.commit()
- def latest_items(self,limit=50):
-  rows=self.db.execute("SELECT payload FROM seen WHERE payload IS NOT NULL ORDER BY detected DESC LIMIT ?",(limit,)).fetchall()
-  return [json.loads(r[0]) for r in rows]
- def source_headers(self,source):
-  row=self.db.execute("SELECT etag,modified FROM source_state WHERE source=?",(source,)).fetchone()
-  if not row:return {}
-  return {k:v for k,v in (("If-None-Match",row[0]),("If-Modified-Since",row[1])) if v}
- def update_source(self,source,etag=None,modified=None,error=None,success=False):
-  now=datetime.now(timezone.utc).isoformat()
-  self.db.execute("""INSERT INTO source_state(source,etag,modified,last_checked,last_success,last_error) VALUES(?,?,?,?,?,?)
-  ON CONFLICT(source) DO UPDATE SET etag=COALESCE(excluded.etag,source_state.etag),modified=COALESCE(excluded.modified,source_state.modified),last_checked=excluded.last_checked,last_success=CASE WHEN ? THEN excluded.last_success ELSE source_state.last_success END,last_error=excluded.last_error""",(source,etag,modified,now,now if success else None,error,int(success)))
-  self.db.commit()
- def close(self):self.db.close()
+    """Thread-safe SQLite store with explicit indexes and bounded query helpers."""
+
+    def __init__(self, path):
+        database = Path(path)
+        database.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = RLock()
+        self.stream_event_max_rows = max(1000, int(os.getenv("STREAM_EVENT_MAX_ROWS", "100000")))
+        self.db = sqlite3.connect(str(database), check_same_thread=False, timeout=15)
+        self.db.execute("PRAGMA busy_timeout = 15000")
+        self.db.execute("PRAGMA journal_mode = WAL")
+        self.db.execute("PRAGMA synchronous = NORMAL")
+        self.db.execute(
+            """CREATE TABLE IF NOT EXISTS seen (
+                item_id TEXT PRIMARY KEY,
+                source TEXT NOT NULL,
+                title TEXT NOT NULL,
+                link TEXT NOT NULL,
+                published TEXT,
+                detected TEXT NOT NULL,
+                alert_level TEXT NOT NULL,
+                payload TEXT
+            )"""
+        )
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(seen)")}
+        if "payload" not in columns:
+            self.db.execute("ALTER TABLE seen ADD COLUMN payload TEXT")
+        # Preserve pre-payload stories when upgrading an existing SQLite database.
+        # Reconstruct only rows that have not already been serialized.
+        self.db.execute(
+            """UPDATE seen
+               SET payload = json_object(
+                   'id', item_id, 'source', source, 'title', title, 'link', link,
+                   'published', published, 'detected', detected, 'level', alert_level
+               )
+               WHERE payload IS NULL"""
+        )
+        self.db.execute(
+            """CREATE TABLE IF NOT EXISTS source_state (
+                source TEXT PRIMARY KEY,
+                etag TEXT,
+                modified TEXT,
+                last_checked TEXT,
+                last_success TEXT,
+                last_error TEXT
+            )"""
+        )
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_seen_detected ON seen(detected DESC)"
+        )
+        if "dedupe_key" not in columns:
+            self.db.execute("ALTER TABLE seen ADD COLUMN dedupe_key TEXT")
+        self.db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_seen_dedupe_key ON seen(dedupe_key) WHERE dedupe_key IS NOT NULL AND dedupe_key != ''"
+        )
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_seen_source_detected ON seen(source, detected DESC)"
+        )
+        self.db.execute(
+            """CREATE TABLE IF NOT EXISTS calendar_events (
+                event_id TEXT PRIMARY KEY,
+                starts_at TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )"""
+        )
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_calendar_starts_at ON calendar_events(starts_at)"
+        )
+        self.db.execute(
+            """CREATE TABLE IF NOT EXISTS stream_events (
+                event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_type TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )"""
+        )
+        self.db.execute("CREATE INDEX IF NOT EXISTS idx_stream_events_created ON stream_events(created_at)")
+        self.db.commit()
+
+    def save_stream_event(self, event_type, payload):
+        """Commit a delivery event and return its durable monotonic SSE cursor."""
+        encoded = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
+        created_at = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            cursor = self.db.execute(
+                "INSERT INTO stream_events (event_type, payload, created_at) VALUES (?, ?, ?)",
+                (str(event_type), encoded, created_at),
+            )
+            event_id = int(cursor.lastrowid)
+            if event_id > self.stream_event_max_rows:
+                cutoff = event_id - self.stream_event_max_rows
+                self.db.execute("DELETE FROM stream_events WHERE event_id <= ?", (cutoff,))
+            self.db.commit()
+            return event_id
+
+    def stream_event_bounds(self):
+        with self._lock:
+            row = self.db.execute("SELECT COALESCE(MIN(event_id),0), COALESCE(MAX(event_id),0) FROM stream_events").fetchone()
+        return {"oldest": int(row[0]), "latest": int(row[1])}
+
+    def stream_replay_snapshot(self, after_id=0, limit=500):
+        """Atomically capture a replay high-water mark and its corresponding rows."""
+        limit = max(1, min(int(limit), 500))
+        after_id = max(0, int(after_id))
+        with self._lock:
+            oldest, latest = self.db.execute(
+                "SELECT COALESCE(MIN(event_id),0), COALESCE(MAX(event_id),0) FROM stream_events"
+            ).fetchone()
+            if after_id == 0:
+                rows = self.db.execute(
+                    """SELECT event_id,event_type,payload,created_at FROM (
+                         SELECT event_id,event_type,payload,created_at FROM stream_events
+                         WHERE event_id <= ? ORDER BY event_id DESC LIMIT ?
+                       ) ORDER BY event_id ASC""", (latest, limit)
+                ).fetchall()
+            else:
+                rows = self.db.execute(
+                    """SELECT event_id,event_type,payload,created_at FROM stream_events
+                       WHERE event_id > ? AND event_id <= ? ORDER BY event_id ASC LIMIT ?""",
+                    (after_id, latest, limit)
+                ).fetchall()
+        events = []
+        for event_id,event_type,payload,created_at in rows:
+            try:
+                events.append({"id":int(event_id),"event":event_type,
+                               "data":json.loads(payload),"created_at":created_at})
+            except (TypeError,json.JSONDecodeError):
+                continue
+        return {"oldest":int(oldest),"latest":int(latest),"events":events}
+
+    def stream_events_after(self, after_id=0, limit=500):
+        limit = max(1, min(int(limit), 500))
+        with self._lock:
+            rows = self.db.execute(
+                "SELECT event_id,event_type,payload,created_at FROM stream_events WHERE event_id > ? ORDER BY event_id ASC LIMIT ?",
+                (max(0, int(after_id)), limit)).fetchall()
+        events = []
+        for event_id, event_type, payload, created_at in rows:
+            try:
+                events.append({"id": int(event_id), "event": event_type,
+                               "data": json.loads(payload), "created_at": created_at})
+            except (TypeError, json.JSONDecodeError):
+                continue
+        return events
+
+    def latest_stream_events(self, limit=500):
+        limit = max(1, min(int(limit), 500))
+        with self._lock:
+            rows = self.db.execute(
+                """SELECT event_id,event_type,payload,created_at FROM (
+                     SELECT event_id,event_type,payload,created_at FROM stream_events
+                     ORDER BY event_id DESC LIMIT ?) ORDER BY event_id ASC""",(limit,)).fetchall()
+        events = []
+        for event_id, event_type, payload, created_at in rows:
+            try:
+                events.append({"id": int(event_id), "event": event_type,
+                               "data": json.loads(payload), "created_at": created_at})
+            except (TypeError, json.JSONDecodeError):
+                continue
+        return events
+
+    def latest_stream_events_by_type(self, event_types, limit=100):
+        """Read a bounded recent slice for selected event types, independent of ticker volume."""
+        kinds = list(dict.fromkeys(str(value) for value in event_types if str(value)))
+        if not kinds:
+            return []
+        limit = max(1, min(int(limit), 10000))
+        placeholders = ",".join("?" for _ in kinds)
+        with self._lock:
+            rows = self.db.execute(
+                f"""SELECT event_id,event_type,payload,created_at FROM (
+                     SELECT event_id,event_type,payload,created_at FROM stream_events
+                     WHERE event_type IN ({placeholders})
+                     ORDER BY event_id DESC LIMIT ?) ORDER BY event_id ASC""",
+                (*kinds, limit),
+            ).fetchall()
+        events = []
+        for event_id, event_type, payload, created_at in rows:
+            try:
+                events.append({"id": int(event_id), "event": event_type,
+                               "data": json.loads(payload), "created_at": created_at})
+            except (TypeError, json.JSONDecodeError):
+                continue
+        return events
+
+    def has_seen(self, item_id):
+        with self._lock:
+            return self.db.execute(
+                "SELECT 1 FROM seen WHERE item_id = ?", (item_id,)
+            ).fetchone() is not None
+
+    def save_item(self, item):
+        """Insert once by canonical event key; return True only for a new event."""
+        from .events import build_dedupe_key, as_utc
+        detected = as_utc(item.get("detected")) or datetime.now(timezone.utc)
+        dedupe_key = item.get("dedupe_key") or build_dedupe_key(
+            item.get("title", ""), item.get("source_url") or item.get("link"), detected
+        )
+        item = dict(item)
+        item["dedupe_key"] = dedupe_key
+        item.setdefault("detected", detected.isoformat())
+        item.setdefault("id", dedupe_key)
+        payload = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
+        with self._lock:
+            cursor = self.db.execute(
+                """INSERT OR IGNORE INTO seen
+                   (item_id, source, title, link, published, detected, alert_level, payload, dedupe_key)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    item["id"], item["source"], item["title"], item.get("link") or "",
+                    item.get("published"), item["detected"], item.get("level", "LOW"),
+                    payload, dedupe_key,
+                ),
+            )
+            self.db.commit()
+            return cursor.rowcount == 1
+
+    async def start_writer(self, max_queue_size=5000):
+        """Start the process-wide single-writer queue for all SQLite mutations."""
+        if getattr(self, "_write_task", None) and not self._write_task.done():
+            return
+        self._write_queue = asyncio.Queue(maxsize=max(1, int(max_queue_size)))
+        self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-sqlite")
+        self._write_task = asyncio.create_task(self._drain_writes(), name="sqlite-single-writer")
+
+    async def write(self, operation, *args, **kwargs):
+        """Queue a supported database mutation and await its committed result."""
+        allowed = {"save_item", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event"}
+        if operation not in allowed:
+            raise ValueError(f"Unsupported queued SQLite operation: {operation}")
+        queue = getattr(self, "_write_queue", None)
+        task = getattr(self, "_write_task", None)
+        if queue is None or task is None or task.done():
+            executor = getattr(self, "_writer_executor", None)
+            if executor is None:
+                self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-sqlite")
+                executor = self._writer_executor
+            loop = asyncio.get_running_loop()
+            return await loop.run_in_executor(executor, lambda: getattr(self, operation)(*args, **kwargs))
+        future = asyncio.get_running_loop().create_future()
+        await queue.put((operation, args, kwargs, future))
+        return await future
+
+    async def _drain_writes(self):
+        loop = asyncio.get_running_loop()
+        while True:
+            command = await self._write_queue.get()
+            if command is None:
+                self._write_queue.task_done()
+                break
+            operation, args, kwargs, future = command
+            try:
+                result = await loop.run_in_executor(
+                    self._writer_executor, lambda: getattr(self, operation)(*args, **kwargs)
+                )
+                if not future.cancelled():
+                    future.set_result(result)
+            except Exception as exc:
+                if not future.cancelled():
+                    future.set_exception(exc)
+            finally:
+                self._write_queue.task_done()
+
+    async def stop_writer(self):
+        task = getattr(self, "_write_task", None)
+        queue = getattr(self, "_write_queue", None)
+        if task and not task.done() and queue is not None:
+            await queue.join()
+            await queue.put(None)
+            await task
+        self._write_task = None
+        self._write_queue = None
+
+    def update_item(self, item):
+        payload = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
+        with self._lock:
+            self.db.execute(
+                "UPDATE seen SET payload = ? WHERE item_id = ?",
+                (payload, item["id"]),
+            )
+            self.db.commit()
+
+    def latest_items(self, limit=50):
+        limit = max(0, min(int(limit), 1000))
+        with self._lock:
+            rows = self.db.execute(
+                """SELECT payload FROM seen
+                   WHERE payload IS NOT NULL
+                   ORDER BY detected DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        items = []
+        for row in rows:
+            try:
+                items.append(json.loads(row[0]))
+            except (TypeError, json.JSONDecodeError):
+                # One corrupt historical row must not break the entire feed.
+                continue
+        return items
+
+    def latest_release_items(self, limit=500):
+        """Return bounded, persisted release-metric stories for calendar reconciliation."""
+        limit = max(0, min(int(limit), 1000))
+        with self._lock:
+            rows = self.db.execute(
+                """SELECT payload FROM seen
+                   WHERE payload IS NOT NULL AND payload LIKE '%"release_metrics"%'
+                   ORDER BY detected DESC LIMIT ?""",
+                (limit,),
+            ).fetchall()
+        items = []
+        for row in rows:
+            try:
+                item = json.loads(row[0])
+                if isinstance(item.get("release_metrics"), dict):
+                    items.append(item)
+            except (TypeError, json.JSONDecodeError):
+                continue
+        return items
+
+    def save_calendar_event(self, event):
+        """Persist schedule events outside the bounded live SSE replay buffer."""
+        event_id = str(event.get("id") or "").strip()
+        starts_at = str(event.get("starts_at") or "").strip()
+        if not event_id or not starts_at:
+            return
+        payload = json.dumps(event, separators=(",", ":"), ensure_ascii=False)
+        updated_at = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self.db.execute(
+                """INSERT INTO calendar_events (event_id, starts_at, payload, updated_at)
+                   VALUES (?, ?, ?, ?)
+                   ON CONFLICT(event_id) DO UPDATE SET
+                     starts_at = excluded.starts_at,
+                     payload = excluded.payload,
+                     updated_at = excluded.updated_at""",
+                (event_id, starts_at, payload, updated_at),
+            )
+            self.db.commit()
+
+    def delete_calendar_event(self, event_id):
+        with self._lock:
+            self.db.execute("DELETE FROM calendar_events WHERE event_id = ?", (str(event_id),))
+            self.db.commit()
+
+    def latest_calendar_events(self, limit=5000):
+        limit = max(0, min(int(limit), 20000))
+        with self._lock:
+            rows = self.db.execute(
+                "SELECT payload FROM calendar_events ORDER BY starts_at ASC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        events = []
+        for row in rows:
+            try:
+                event = json.loads(row[0])
+                if isinstance(event, dict) and event.get("id"):
+                    events.append(event)
+            except (TypeError, json.JSONDecodeError):
+                continue
+        return events
+
+    def source_headers(self, source):
+        with self._lock:
+            row = self.db.execute(
+                "SELECT etag, modified FROM source_state WHERE source = ?",
+                (source,),
+            ).fetchone()
+        if not row:
+            return {}
+        return {
+            key: value
+            for key, value in (("If-None-Match", row[0]), ("If-Modified-Since", row[1]))
+            if value
+        }
+
+    def update_source(self, source, etag=None, modified=None, error=None, success=False):
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            self.db.execute(
+                """INSERT INTO source_state
+                   (source, etag, modified, last_checked, last_success, last_error)
+                   VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(source) DO UPDATE SET
+                     etag = COALESCE(excluded.etag, source_state.etag),
+                     modified = COALESCE(excluded.modified, source_state.modified),
+                     last_checked = excluded.last_checked,
+                     last_success = CASE WHEN ? THEN excluded.last_success
+                                         ELSE source_state.last_success END,
+                     last_error = excluded.last_error""",
+                (
+                    source, etag, modified, now, now if success else None,
+                    error, int(success),
+                ),
+            )
+            self.db.commit()
+
+    def close(self):
+        with self._lock:
+            self.db.close()
+        executor = getattr(self, "_writer_executor", None)
+        if executor is not None:
+            executor.shutdown(wait=True)
+            self._writer_executor = None
+
+
+async def write_store(store, operation, *args, **kwargs):
+    """Use the production writer queue, while remaining compatible with simple test stores."""
+    writer = getattr(store, "write", None)
+    if callable(writer):
+        return await writer(operation, *args, **kwargs)
+    result = getattr(store, operation)(*args, **kwargs)
+    if inspect.isawaitable(result):
+        return await result
+    return result
