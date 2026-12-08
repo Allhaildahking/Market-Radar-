@@ -56,6 +56,17 @@ MARKET_EVENT_PATTERNS = [
     r"\b(stock|shares|equities|market)\b.{0,70}\b(surge|rally|selloff|sell-off|crash|halt|record high|record low)\b",
 ]
 _COMPILED_EVENT_PATTERNS = [re.compile(p, re.IGNORECASE) for p in MARKET_EVENT_PATTERNS]
+_MAJOR_POLICY_ACTION = re.compile(
+    r"\\b(fed|federal reserve|ecb|european central bank|boj|bank of japan|boe|bank of england|central bank)\\b"
+    r".{0,100}\\b(cut|cuts|hike|hikes|raise|raises|lower|lowers|increase|increases|decrease|decreases)\\b"
+    r".{0,40}\\b(rates?|interest rates?)\\b",
+    re.IGNORECASE,
+)
+_CRYPTO_DRAWDOWN = re.compile(
+    r"\\b(bitcoin|btc|ethereum|eth|crypto)\\b.{0,60}\\b"
+    r"(crash|crashes|crashed|plunge|plunges|plunged|collapse|collapses|collapsed|selloff|sell-off|slump|slumps|slumped)\\b",
+    re.IGNORECASE,
+)
 _ROUTINE = re.compile(
     r"\b(court order|civil fraud|staff advisory|staff notice|research pilot|pilot programme|"
     r"pilot program|technical paper|research paper|administrative order|routine filing)\b",
@@ -83,7 +94,8 @@ def _contains(text: str, term: str) -> bool:
 
 def is_market_relevant(title: str, summary: str = "") -> bool:
     text = f"{title or ''} {summary or ''}"
-    return any(pattern.search(text) for pattern in _COMPILED_EVENT_PATTERNS)
+    return (_MAJOR_POLICY_ACTION.search(text) is not None or _CRYPTO_DRAWDOWN.search(text) is not None
+            or any(pattern.search(text) for pattern in _COMPILED_EVENT_PATTERNS))
 
 def _score_event(text: str, assets: list[str], matched_event: bool, routine: bool) -> tuple[int, dict[str, int]]:
     """Return transparent weighted components; no source reputation is guessed here."""
@@ -91,9 +103,9 @@ def _score_event(text: str, assets: list[str], matched_event: bool, routine: boo
         return 8, {"event": 2, "severity": 1, "asset_relevance": 2, "scope": 1, "specificity": 2}
     if _EMERGENCY.search(text):
         event, severity = 30, 25
-    elif _POLICY.search(text):
+    elif _POLICY.search(text) or _MAJOR_POLICY_ACTION.search(text):
         event, severity = 27, 21
-    elif _CORPORATE.search(text) or matched_event:
+    elif _CORPORATE.search(text) or matched_event or _CRYPTO_DRAWDOWN.search(text):
         event, severity = 22, 16
     else:
         event, severity = 5, 4
@@ -152,6 +164,12 @@ def classify(title: str, summary: str = "") -> Classification:
                     re.search(r"\b(cpi|inflation|pce|payrolls?|interest rate|monetary policy)\b", lower))
     if us_macro and "USD / DXY" not in assets:
         assets.append("USD / DXY")
+    if re.search(r"\\b(fed|federal reserve|fomc)\\b", lower) and re.search(r"\\b(cut|cuts|hike|hikes|raise|raises|lower|lowers)\\b.{0,30}\\b(rates?|interest rates?)\\b", lower):
+        if "USD / DXY" not in assets:
+            assets.append("USD / DXY")
+    if re.search(r"\\b(boj|bank of japan|japan|japanese)\\b", lower) and re.search(r"\\b(rate|rates|interest|monetary policy|central bank)\\b", lower):
+        if "FOREX" not in assets:
+            assets.append("FOREX")
     if not assets:
         assets = ["GENERAL MARKETS"]
     matched_event = is_market_relevant(title, summary)
