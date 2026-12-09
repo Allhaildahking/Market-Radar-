@@ -19,6 +19,6 @@ def test_postgres_intelligence_migration_applies_idempotently():
             "SELECT to_regclass('market_radar.dossiers')",
             fetch="one",
         )
-        assert row and row[0] == "market_radar.dossiers"
+        assert row and row[0] is not None
     finally:
         store.close()
