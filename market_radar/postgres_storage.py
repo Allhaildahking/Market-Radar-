@@ -176,6 +176,42 @@ class PostgresStore:
              item.get("published"), item["detected"], item.get("level", "LOW"), encoded, dedupe))
         return count == 1
 
+    def save_item_and_enqueue_telegram_alert(self, item, message):
+        """Atomically persist a new story and its notification, so neither can be orphaned."""
+        from .events import build_dedupe_key, as_utc
+        detected = as_utc(item.get("detected")) or datetime.now(timezone.utc)
+        item = dict(item)
+        dedupe_key = item.get("dedupe_key") or build_dedupe_key(
+            item.get("title", ""), item.get("source_url") or item.get("link"), detected
+        )
+        item["dedupe_key"] = dedupe_key
+        item.setdefault("detected", detected.isoformat())
+        item.setdefault("id", dedupe_key)
+        encoded = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
+        now = datetime.now(timezone.utc).isoformat()
+        with self.pool.connection() as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """INSERT INTO seen
+                           (item_id,source,title,link,published,detected,alert_level,payload,dedupe_key)
+                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)
+                           ON CONFLICT DO NOTHING""",
+                        (item["id"], item["source"], item["title"], item.get("link") or "",
+                         item.get("published"), item["detected"], item.get("level", "LOW"),
+                         encoded, dedupe_key),
+                    )
+                    inserted = cur.rowcount == 1
+                    if inserted:
+                        cur.execute(
+                            """INSERT INTO telegram_outbox
+                               (alert_id,message,status,attempts,next_attempt_at,created_at)
+                               VALUES (%s,%s,'pending',0,%s,%s)
+                               ON CONFLICT(alert_id) DO NOTHING""",
+                            (str(item["id"]), str(message), now, now),
+                        )
+        return inserted
+
     def update_item(self, item):
         encoded = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         self._execute("UPDATE seen SET payload=%s::jsonb WHERE item_id=%s", (encoded, item["id"]))
@@ -276,7 +312,7 @@ class PostgresStore:
         self._write_task = asyncio.create_task(self._drain_writes(), name="postgres-single-writer")
 
     async def write(self, operation, *args, **kwargs):
-        allowed = {"save_item", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent"}
+        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent"}
         if operation not in allowed:
             raise ValueError(f"Unsupported queued PostgreSQL operation: {operation}")
         if not self._write_queue or not self._write_task or self._write_task.done():
