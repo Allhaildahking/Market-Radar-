@@ -92,6 +92,11 @@ async def publish_source_event(item, store, hub):
     item["source_lag_ms"] = round(timing["source_lag_ms"], 3) if timing["source_lag_ms"] is not None else None
     classification = classify(item.get("title", ""), item.get("summary", ""))
     item.update(analyze_story(item))
+    item.setdefault("title", "Untitled market event")
+    item.setdefault("source", "Unknown source")
+    item.setdefault("level", classification.level)
+    item.setdefault("score", classification.score)
+    item.setdefault("reason", classification.reason)
     item.setdefault("impact", item.get("level") or classification.impact)
     item.setdefault("bias", classification.bias)
     item.setdefault("assets", classification.assets)
