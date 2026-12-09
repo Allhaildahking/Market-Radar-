@@ -266,6 +266,15 @@ class PostgresStore:
             VALUES (%s,%s,'pending',0,%s,%s) ON CONFLICT(alert_id) DO NOTHING""",
             (str(alert_id), str(message), now, now)) == 1
 
+    def expire_stale_telegram_alerts(self, max_age_hours=6):
+        cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - max(1, int(max_age_hours)) * 3600, timezone.utc).isoformat()
+        return self._execute(
+            """UPDATE telegram_outbox SET status='expired',
+               last_error='Expired before delivery; review fresh alerts only'
+               WHERE status='pending' AND created_at < %s""",
+            (cutoff,),
+        )
+
     def pending_telegram_alerts(self, limit=25):
         now = datetime.now(timezone.utc).isoformat()
         rows = self._execute("""SELECT alert_id,message,attempts FROM telegram_outbox
@@ -312,7 +321,7 @@ class PostgresStore:
         self._write_task = asyncio.create_task(self._drain_writes(), name="postgres-single-writer")
 
     async def write(self, operation, *args, **kwargs):
-        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent"}
+        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent", "expire_stale_telegram_alerts"}
         if operation not in allowed:
             raise ValueError(f"Unsupported queued PostgreSQL operation: {operation}")
         if not self._write_queue or not self._write_task or self._write_task.done():

@@ -18,6 +18,7 @@ from .gdelt import GDELTDiscovery
 from .api import build_app
 from .websocket import load_websocket_feeds, run_ws_adapter, market_event_worker
 from .public_scraper import PublicAnnouncementScraper
+from .intelligence_migrations import apply_postgres_intelligence_migration
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("market_radar")
@@ -25,6 +26,10 @@ log = logging.getLogger("market_radar")
 async def run():
     store = PostgresStore(config.DATABASE_URL) if config.DATABASE_URL else Store(config.DATABASE_PATH)
     log.info("Using %s storage backend", "PostgreSQL" if config.DATABASE_URL else "SQLite (local fallback)")
+    if isinstance(store, PostgresStore):
+        with store.pool.connection() as connection:
+            apply_postgres_intelligence_migration(connection)
+        log.info("Applied PostgreSQL intelligence migrations")
     await store.start_writer()
     hub = EventHub(store=store)
     # Restore the durable calendar independently from the high-churn SSE replay buffer.

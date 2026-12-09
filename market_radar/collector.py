@@ -232,7 +232,7 @@ class Collector:
         feed_timeout = feed_timeout_for(feed, self.timeout.total or 8)
         try:
             async with self.session.get(url, headers=headers, timeout=feed_timeout) as response:
-                if response.status == 403 and (feed.get("fallback_feed_url") or feed.get("fallback_url")):
+                if response.status in {403, 404, 429, 500, 502, 503, 504} and (feed.get("fallback_feed_url") or feed.get("fallback_url")):
                     item, transport = None, None
                     mirror_url = feed.get("fallback_feed_url")
                     if mirror_url:
@@ -244,14 +244,14 @@ class Collector:
                                 candidate = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")) )
                                 if candidate and published_is_fresh(candidate.get("published"), max_age_hours=72):
                                     candidate["release_metrics"] = parse_bls_release_metrics(candidate["title"], clean_text(entry.get("summary", ""), 5000))
-                                    candidate["source_fallback"] = "official_bls_rss_mirror"
+                                    candidate["source_fallback"] = "publisher_rss_fallback"
                                     candidate["source_url"] = candidate["link"]
                                     item, transport = candidate, "official_rss_mirror"
                                     break
                         except asyncio.CancelledError:
                             raise
                         except Exception as mirror_error:
-                            log.warning("Official BLS RSS mirror failed: %s", str(mirror_error)[:180])
+                            log.warning("%s RSS fallback failed: %s", name, str(mirror_error)[:180])
                     if item is None and feed.get("fallback_url"):
                         try:
                             async with self.session.get(feed["fallback_url"], headers=headers, timeout=feed_timeout) as fallback:
@@ -264,17 +264,17 @@ class Collector:
                         except asyncio.CancelledError:
                             raise
                         except Exception as fallback_error:
-                            log.warning("Official BLS HTML fallback failed: %s", str(fallback_error)[:180])
+                            log.warning("%s HTML fallback failed: %s", name, str(fallback_error)[:180])
                     if item is None:
-                        raise ValueError("BLS RSS returned 403 and official fallbacks had no current report")
+                        raise ValueError(f"{name} RSS returned HTTP {response.status}; configured fallbacks had no current report")
                     if not self.store.has_seen(item["id"]):
                         item["category"] = "Macro"
                         item["feed_category"] = feed.get("category", "economic_data")
                         event = source_event(item, "official_economic_release")
                         event["source_fallback"] = item.get("source_fallback", transport)
-                        event["verification_status"] = "OFFICIAL_BLS_PRIMARY_SOURCE"
+                        event["verification_status"] = "OFFICIAL_PUBLISHER_PRIMARY_SOURCE"
                         published_event = await self._publish_or_enqueue(event)
-                    self._set_source_health(name, "ok", transport=transport, rss_http_status=403,
+                    self._set_source_health(name, "ok", transport=transport, rss_http_status=response.status,
                         last_success=datetime.now(timezone.utc).isoformat(),
                         last_ms=round((time.perf_counter()-started)*1000, 2),
                         release_published_at=item.get("published"),

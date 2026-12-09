@@ -125,7 +125,8 @@ async def publish_source_event(item, store, hub):
         and not item.get("bootstrap_snapshot")
     )
     atomic_alert_writer = getattr(store, "save_item_and_enqueue_telegram_alert", None)
-    if should_alert and callable(atomic_alert_writer):
+    telegram_configured = bool(os.getenv("TELEGRAM_BOT_TOKEN", "").strip() and os.getenv("TELEGRAM_CHAT_ID", "").strip())
+    if should_alert and telegram_configured and callable(atomic_alert_writer):
         from .telegram import format_alert
         item.setdefault("link", item.get("source_url") or "")
         item.setdefault("detected", datetime.now(timezone.utc).isoformat())

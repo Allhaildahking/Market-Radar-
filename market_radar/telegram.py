@@ -63,6 +63,9 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
             await asyncio.sleep(poll_interval)
             continue
         try:
+            expire = getattr(store, "expire_stale_telegram_alerts", None)
+            if callable(expire):
+                await write_store(store, "expire_stale_telegram_alerts", 6)
             pending = store.pending_telegram_alerts(25)
         except asyncio.CancelledError:
             raise

@@ -152,8 +152,12 @@ reader-facing news headline or masquerade as a newly published report.
     interval = max(300, int(os.getenv("FRED_FALLBACK_INTERVAL_SECONDS", "300")))
     timeout = aiohttp.ClientTimeout(total=12)
     await asyncio.sleep(20)  # Let the first BLS collection pass establish source health.
+    retry_delay = interval
     while True:
+        next_sleep = interval
         bls_health = collector.source_health.get("US BLS Employment Situation", {})
+        if bls_health.get("status") == "ok":
+            retry_delay = interval
         if bls_health.get("status") != "ok":
             started = time.perf_counter()
             try:
@@ -167,6 +171,7 @@ reader-facing news headline or masquerade as a newly published report.
                 # only to the already scheduled economic-calendar release.
                 from .calendar import attach_release_metrics_to_calendar
                 await attach_release_metrics_to_calendar(hub, item, store)
+                retry_delay = interval
                 collector._set_source_health(
                     "FRED Macro Mirror", "ok",
                     last_success=datetime.now(timezone.utc).isoformat(),
@@ -179,9 +184,12 @@ reader-facing news headline or masquerade as a newly published report.
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
+                retry_delay = min(21600, max(interval, retry_delay * 2))
+                next_sleep = retry_delay
                 collector._set_source_health(
                     "FRED Macro Mirror", "error",
                     last_error=(str(exc).strip() or type(exc).__name__)[:180],
+                    next_retry_in_seconds=retry_delay,
                     last_ms=round((time.perf_counter() - started) * 1000, 2),
                 )
-        await asyncio.sleep(interval)
+        await asyncio.sleep(next_sleep)

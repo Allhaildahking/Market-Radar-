@@ -32,6 +32,8 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt pytest pip-audit
       - run: python -m pytest -q
+      - name: Build API Docker image and verify migration packaging
+        run: docker build -t market-radar-api:test .
       - name: Audit Python dependencies
         run: pip-audit -r requirements.txt
   frontend:

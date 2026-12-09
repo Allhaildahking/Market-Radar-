@@ -5,7 +5,7 @@ one blocked publisher must not stop the rest of the collection pipeline.
 """
 
 FEEDS = [
-    {"name": "Federal Reserve", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "category": "central_bank", "is_original_source": True, "timeout_seconds": 12},
+    {"name": "Federal Reserve", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "fallback_feed_url": "https://www.federalreserve.gov/feeds/press_monetary.xml", "category": "central_bank", "is_original_source": True, "timeout_seconds": 12},
     {"name": "European Central Bank", "url": "https://www.ecb.europa.eu/rss/press.html", "category": "central_bank", "is_original_source": True},
     {"name": "Bank of England", "url": "https://www.bankofengland.co.uk/rss/news", "category": "central_bank", "is_original_source": True},
     {"name": "New York Fed Liberty Street Economics", "url": "https://libertystreeteconomics.newyorkfed.org/feed/", "category": "central_bank"},
@@ -15,6 +15,9 @@ FEEDS = [
     {"name": "US BLS Employment Situation", "url": "https://www.bls.gov/feed/empsit.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/empsit.rss", "fallback_url": "https://www.bls.gov/news.release/empsit.nr0.htm", "category": "economic_data", "is_original_source": True},
     {"name": "US BLS Principal Economic Indicators", "url": "https://www.bls.gov/feed/bls_latest.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/bls_latest.rss", "category": "economic_data", "is_original_source": True},
     {"name": "US BLS CPI", "url": "https://www.bls.gov/feed/cpi.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/cpi.rss", "category": "economic_data", "is_original_source": True},
+    {"name": "US BLS CPI Latest Numbers", "url": "https://www.bls.gov/feed/cpi_latest.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/cpi_latest.rss", "category": "economic_data", "is_original_source": True},
+    {"name": "US BLS Employment Latest Numbers", "url": "https://www.bls.gov/feed/ces_latest.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/ces_latest.rss", "category": "economic_data", "is_original_source": True},
+    {"name": "US BLS PPI Latest Numbers", "url": "https://www.bls.gov/feed/ppi_latest.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/ppi_latest.rss", "category": "economic_data", "is_original_source": True},
     {"name": "US BLS PPI", "url": "https://www.bls.gov/feed/ppi.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/ppi.rss", "category": "economic_data", "is_original_source": True},
     {"name": "US BLS JOLTS", "url": "https://www.bls.gov/feed/jolts.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/jolts.rss", "category": "economic_data", "is_original_source": True},
     {"name": "BBC World", "url": "https://feeds.bbci.co.uk/news/world/rss.xml", "category": "world_news"},

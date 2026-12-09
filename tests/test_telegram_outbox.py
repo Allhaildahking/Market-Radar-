@@ -120,6 +120,8 @@ def test_live_x_and_discovery_sources_use_the_same_durable_outbox(tmp_path, monk
     from market_radar.stream import EventHub
 
     async def scenario():
+        monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token")
+        monkeypatch.setenv("TELEGRAM_CHAT_ID", "test-chat")
         store = Store(str(tmp_path / "all-source-outbox.sqlite3"))
         now = datetime.now(timezone.utc).isoformat()
         item = {
@@ -168,3 +170,47 @@ def test_postgres_story_and_alert_are_committed_together():
         store._execute("DELETE FROM telegram_outbox WHERE alert_id=%s", (story_id,))
         store._execute("DELETE FROM seen WHERE item_id=%s", (story_id,))
         store.close()
+
+
+def test_outbox_expires_stale_pending_alerts(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    store = Store(str(tmp_path / "stale-outbox.sqlite3"))
+    store.enqueue_telegram_alert("old-alert", "old message")
+    with store._lock:
+        old = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+        store.db.execute("UPDATE telegram_outbox SET created_at=? WHERE alert_id=?", (old, "old-alert"))
+        store.db.commit()
+    assert store.expire_stale_telegram_alerts(6) == 1
+    assert store.pending_telegram_alerts() == []
+    with store._lock:
+        status = store.db.execute("SELECT status FROM telegram_outbox WHERE alert_id=?", ("old-alert",)).fetchone()[0]
+    assert status == "expired"
+    store.close()
+
+
+def test_unconfigured_telegram_does_not_enqueue_live_story(tmp_path, monkeypatch):
+    import asyncio
+    from datetime import datetime, timezone
+    from market_radar.cross_source import publish_source_event
+    from market_radar.stream import EventHub
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "")
+
+    async def scenario():
+        store = Store(str(tmp_path / "no-telegram-outbox.sqlite3"))
+        now = datetime.now(timezone.utc).isoformat()
+        item = {
+            "id": "no-telegram-story", "source": "Test publisher",
+            "title": "Federal Reserve makes emergency rate decision",
+            "summary": "Fresh publisher report", "link": "https://example.com/fed",
+            "published": now, "detected": now, "level": "HIGH", "score": 90,
+            "assets": ["USD"], "reason": "central bank decision", "event_type": "news",
+        }
+        await publish_source_event(item, store, EventHub())
+        assert store.has_seen("no-telegram-story")
+        assert store.pending_telegram_alerts() == []
+        store.close()
+
+    asyncio.run(scenario())
