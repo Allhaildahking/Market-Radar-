@@ -81,3 +81,15 @@ def test_large_bitcoin_drawdown_is_high_impact():
     assert result.level in {"HIGH", "CRITICAL"}
     assert result.score >= 65
     assert "CRYPTO" in result.assets
+
+
+def test_past_tense_central_bank_actions_are_critical_and_tagged():
+    fed = classify("Fed raised interest rates")
+    boj = classify("Bank of Japan raised interest rates")
+    fed_increase = classify("Fed increases rates")
+    assert fed.level == "CRITICAL" and fed.score >= 85
+    assert boj.level == "CRITICAL" and boj.score >= 85
+    assert fed_increase.level == "CRITICAL" and fed_increase.score >= 85
+    assert "USD / DXY" in fed.assets
+    assert "USD / DXY" in fed_increase.assets
+    assert "FOREX" in boj.assets
