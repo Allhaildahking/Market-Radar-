@@ -80,3 +80,61 @@ def test_outbox_worker_retries_failed_delivery_and_marks_success(monkeypatch):
         assert store.errors and store.errors[0][1] == 15
 
     asyncio.run(scenario())
+
+
+def test_story_and_telegram_outbox_insert_are_atomic(tmp_path):
+    import sqlite3
+    import pytest
+
+    store = Store(str(tmp_path / "atomic-outbox.sqlite3"))
+    item = {
+        "id": "atomic-story-1", "source": "Test RSS", "title": "Fed raises interest rates",
+        "link": "https://example.com/fed", "published": "2026-12-09T10:00:00+00:00",
+        "detected": "2026-12-09T10:00:01+00:00", "level": "HIGH",
+    }
+    with store._lock:
+        store.db.execute(
+            """CREATE TRIGGER fail_outbox_insert BEFORE INSERT ON telegram_outbox
+               BEGIN SELECT RAISE(ABORT, 'simulated outbox write failure'); END"""
+        )
+        store.db.commit()
+    with pytest.raises(sqlite3.IntegrityError):
+        store.save_item_and_enqueue_telegram_alert(item, "alert")
+    assert store.has_seen("atomic-story-1") is False
+    with store._lock:
+        store.db.execute("DROP TRIGGER fail_outbox_insert")
+        store.db.commit()
+    assert store.save_item_and_enqueue_telegram_alert(item, "alert") is True
+    assert store.save_item_and_enqueue_telegram_alert(item, "duplicate") is False
+    assert store.has_seen("atomic-story-1") is True
+    pending = store.pending_telegram_alerts()
+    assert len(pending) == 1
+    assert pending[0]["message"] == "alert"
+    store.close()
+
+
+def test_live_x_and_discovery_sources_use_the_same_durable_outbox(tmp_path, monkeypatch):
+    import asyncio
+    from datetime import datetime, timezone
+    from market_radar.cross_source import publish_source_event
+    from market_radar.stream import EventHub
+
+    async def scenario():
+        store = Store(str(tmp_path / "all-source-outbox.sqlite3"))
+        now = datetime.now(timezone.utc).isoformat()
+        item = {
+            "id": "x-live-story", "source": "X @market_account",
+            "title": "Bitcoin crashes 20% after major liquidation",
+            "summary": "A live market-moving post", "link": "https://x.com/market_account/status/1",
+            "published": now, "detected": now, "level": "HIGH", "score": 75,
+            "assets": ["CRYPTO"], "reason": "crypto drawdown",
+            "transport": "rss", "platform": "x", "event_type": "news",
+        }
+        await publish_source_event(item, store, EventHub())
+        pending = store.pending_telegram_alerts()
+        assert len(pending) == 1
+        assert pending[0]["alert_id"] == "x-live-story"
+        assert "Bitcoin crashes 20%" in pending[0]["message"]
+        store.close()
+
+    asyncio.run(scenario())
