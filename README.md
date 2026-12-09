@@ -18,10 +18,13 @@ Source health indicates whether an adapter is responding; it does not guarantee 
 
 ## Project structure
 
-- `market_radar/` — Python backend, collectors and API.
-- `app/`, `components/`, `lib/` — Next.js terminal interface.
+- `app/` — Next.js App Router pages, terminal UI, data hooks and timezone utilities.
+- `market_radar/` — Python API, RSS/X/GDELT collectors, calendar, market streams and storage.
+- `market_radar/tests/` — backend adapter and integration tests.
+- `tests/` — backend unit, storage and API regression tests.
+- `.github/workflows/` — Python, PostgreSQL and frontend CI checks.
 - `requirements.txt` — Python dependencies.
-- `package.json` — frontend scripts and dependencies.
+- `package.json` and `package-lock.json` — frontend scripts and locked dependencies.
 - `.env.example` — backend configuration template.
 
 ## Requirements

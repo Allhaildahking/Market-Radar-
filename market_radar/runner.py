@@ -6,7 +6,7 @@ from .collector import Collector
 from .sources import FEEDS
 from .storage import Store
 from .postgres_storage import PostgresStore
-from .telegram import Telegram
+from .telegram import Telegram, telegram_outbox_worker
 from .stream import EventHub
 from .x_intel import XIntel
 from .calendar import economic_calendar, is_valid_calendar_event
@@ -63,6 +63,7 @@ async def run():
 
         tasks = [
             asyncio.create_task(collector.run_forever(), name="rss-collector"),
+            asyncio.create_task(telegram_outbox_worker(store, telegram), name="telegram-outbox"),
             asyncio.create_task(xintel.run(), name="x-watchlist"),
             asyncio.create_task(gdelt.run(), name="gdelt-discovery"),
             asyncio.create_task(scraper.run(), name="official-public-scraper"),

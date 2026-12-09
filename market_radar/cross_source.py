@@ -1,8 +1,9 @@
 """Fast local cross-source matching with publication-time safeguards."""
 import re
+import os
 from .storage import write_store
 from .latency import metrics
-from .classifier import classify, apply_event_evolution_score
+from .classifier import classify, apply_event_evolution_score, LEVELS
 from .story_analysis import analyze_story
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -91,11 +92,50 @@ async def publish_source_event(item, store, hub):
     item["source_lag_ms"] = round(timing["source_lag_ms"], 3) if timing["source_lag_ms"] is not None else None
     classification = classify(item.get("title", ""), item.get("summary", ""))
     item.update(analyze_story(item))
+    item.setdefault("title", "Untitled market event")
+    item.setdefault("source", "Unknown source")
+    item.setdefault("level", classification.level)
+    item.setdefault("score", classification.score)
+    item.setdefault("reason", classification.reason)
     item.setdefault("impact", item.get("level") or classification.impact)
     item.setdefault("bias", classification.bias)
     item.setdefault("assets", classification.assets)
     item.setdefault("event_type", "news")
-    inserted = await write_store(store, "save_item", item)
+    # Queue all qualifying live-source alerts in the same database transaction as
+    # the story insert. This covers RSS, X bridge, GDELT and authenticated webhooks.
+    # A failed outbox write therefore rolls back the story insert too; a duplicate
+    # delivery cannot strand a story without its notification.
+    published = item.get("published")
+    is_fresh = False
+    if published and not item.get("bootstrap_snapshot") and not item.get("historical_seed") and not item.get("stale_archive"):
+        try:
+            stamp = datetime.fromisoformat(str(published).replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+            age = (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds()
+            max_age = max(1, int(os.getenv("NEWS_MAX_AGE_HOURS", "1"))) * 3600
+            is_fresh = -300 <= age <= max_age
+        except (TypeError, ValueError):
+            is_fresh = False
+    minimum = LEVELS.get(os.getenv("MIN_ALERT_LEVEL", "MEDIUM").upper(), LEVELS["MEDIUM"])
+    level = LEVELS.get(str(item.get("level") or classification.level).upper(), 0)
+    should_alert = (
+        is_fresh and level >= minimum
+        and item.get("event_type") != "macro_release_snapshot"
+        and not item.get("bootstrap_snapshot")
+    )
+    atomic_alert_writer = getattr(store, "save_item_and_enqueue_telegram_alert", None)
+    if should_alert and callable(atomic_alert_writer):
+        from .telegram import format_alert
+        item.setdefault("link", item.get("source_url") or "")
+        item.setdefault("detected", datetime.now(timezone.utc).isoformat())
+        inserted = await write_store(
+            store, "save_item_and_enqueue_telegram_alert", item, format_alert(item)
+        )
+    else:
+        # Lightweight adapters used by isolated tests do not implement the
+        # production outbox contract; keep their persistence behavior unchanged.
+        inserted = await write_store(store, "save_item", item)
     if inserted is False:
         return None
     await hub.publish("news", item)

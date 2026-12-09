@@ -12,9 +12,7 @@ from urllib.parse import urlsplit
 import websockets
 from websockets.exceptions import WebSocketException
 
-from .classifier import classify, LEVELS
-from .collector import published_is_fresh
-from .telegram import format_alert
+from .classifier import classify
 from .events import MarketEvent, market_event
 from .intelligence import source_event
 from .cross_source import publish_source_event
@@ -135,15 +133,7 @@ async def market_event_worker(queue: asyncio.Queue[MarketEvent], store, hub, tel
         try:
             default_source_type = "publisher" if event.transport == "rss" else "websocket_publisher"
             item = source_event(event.to_item(), event.payload.get("source_type") or default_source_type)
-            published = await publish_source_event(item, store, hub)
-            if (published is not None and event.transport == "rss" and telegram is not None
-                    and not published.get("bootstrap_snapshot")
-                    and published_is_fresh(published.get("published"))
-                    and LEVELS.get(published.get("level", "LOW"), 0) >= LEVELS.get(min_level, 2)):
-                try:
-                    await telegram.send(format_alert(published))
-                except Exception:
-                    log.exception("Telegram delivery failed for queued RSS event %s", published.get("id"))
+            await publish_source_event(item, store, hub)
         except asyncio.CancelledError:
             raise
         except Exception:
