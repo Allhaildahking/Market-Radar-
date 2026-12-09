@@ -602,6 +602,55 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 
 
+/* Hard guard: mobile grid tracks must never shrink to their content's min-content width. */
+@media (max-width: 800px) {
+  .app, .workspace, .terminal-grid, .news-column, .calendar-column,
+  .page-heading, .page-heading > div, .search-wrap, .feed-tabs,
+  .category-row, .controls-row, .feed-status-strip, .stream-head,
+  .story-list, .empty-feed {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .terminal-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .news-column, .calendar-column {
+    grid-column: 1 / -1;
+  }
+  .page-heading {
+    display: block;
+  }
+  .page-heading > div {
+    flex: 1 1 auto;
+  }
+  .page-heading p {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .controls-row {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .importance {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .feed-tabs, .category-row {
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  .stream-head {
+    gap: 8px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .empty-feed {
+    overflow-wrap: anywhere;
+  }
+}
 
 /* Market Radar editorial system — warm paper, ink and instrument typography. */
 :root {
@@ -737,8 +786,6 @@ button, input, textarea, select { color-scheme: light; }
   .workspace { margin-left:0 !important; width:100% !important; }
   .page-heading h1 { font-size:27px !important; }
 }
-
-
 
 /* Editorial palette for all data modules and release dialogs. */
 .section-app, .section-app.light {
