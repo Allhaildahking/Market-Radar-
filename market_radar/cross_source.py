@@ -124,7 +124,8 @@ async def publish_source_event(item, store, hub):
         and item.get("event_type") != "macro_release_snapshot"
         and not item.get("bootstrap_snapshot")
     )
-    if should_alert:
+    atomic_alert_writer = getattr(store, "save_item_and_enqueue_telegram_alert", None)
+    if should_alert and callable(atomic_alert_writer):
         from .telegram import format_alert
         item.setdefault("link", item.get("source_url") or "")
         item.setdefault("detected", datetime.now(timezone.utc).isoformat())
@@ -132,6 +133,8 @@ async def publish_source_event(item, store, hub):
             store, "save_item_and_enqueue_telegram_alert", item, format_alert(item)
         )
     else:
+        # Lightweight adapters used by isolated tests do not implement the
+        # production outbox contract; keep their persistence behavior unchanged.
         inserted = await write_store(store, "save_item", item)
     if inserted is False:
         return None
