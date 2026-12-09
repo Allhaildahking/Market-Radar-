@@ -114,3 +114,14 @@ DROP TRIGGER IF EXISTS trg_dossier_revisions_immutable ON market_radar.dossier_r
 CREATE TRIGGER trg_dossier_revisions_immutable
 BEFORE UPDATE OR DELETE ON market_radar.dossier_revisions
 FOR EACH ROW EXECUTE FUNCTION market_radar.reject_dossier_revision_mutation();
+
+CREATE OR REPLACE FUNCTION market_radar.reject_source_snapshot_mutation()
+RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  RAISE EXCEPTION 'dossier_source_snapshots is append-only';
+END;
+$$;
+DROP TRIGGER IF EXISTS trg_dossier_source_snapshots_immutable ON market_radar.dossier_source_snapshots;
+CREATE TRIGGER trg_dossier_source_snapshots_immutable
+BEFORE UPDATE OR DELETE ON market_radar.dossier_source_snapshots
+FOR EACH ROW EXECUTE FUNCTION market_radar.reject_source_snapshot_mutation();
