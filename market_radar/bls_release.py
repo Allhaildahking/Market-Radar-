@@ -102,6 +102,19 @@ def build_employment_metrics(reference_month, payrolls, unemployment, earnings):
     }
 
 
+async def _fetch_series_batch(session, series_ids):
+    """Fetch related BLS series in one documented v1 POST request."""
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/json", "Content-Type": "application/json"}
+    timeout = aiohttp.ClientTimeout(total=18)
+    async with session.post(BLS_API_URL, headers=headers, json={"seriesid": list(series_ids)}, timeout=timeout) as response:
+        response.raise_for_status()
+        payload = await response.json(content_type=None)
+    if not isinstance(payload, dict) or payload.get("status") != "REQUEST_SUCCEEDED":
+        messages = payload.get("message", []) if isinstance(payload, dict) else []
+        raise RuntimeError("BLS API request failed for " + ",".join(series_ids) + ": " + "; ".join(str(message) for message in messages)[:300])
+    return {series_id: extract_series_observations(payload, series_id) for series_id in series_ids}
+
+
 async def _fetch_series(session, series_id):
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     timeout = aiohttp.ClientTimeout(total=12)
@@ -136,12 +149,13 @@ async def bls_employment_release_worker(session, hub, store=None, interval_secon
                 if not reference_month:
                     continue
                 log.info("Checking official BLS API series for %s", reference_month)
-                payrolls, unemployment, earnings = await asyncio.gather(
-                    _fetch_series(session, SERIES["payrolls"]),
-                    _fetch_series(session, SERIES["unemployment"]),
-                    _fetch_series(session, SERIES["earnings"]),
+                series_data = await _fetch_series_batch(session, SERIES.values())
+                metrics = build_employment_metrics(
+                    reference_month,
+                    series_data[SERIES["payrolls"]],
+                    series_data[SERIES["unemployment"]],
+                    series_data[SERIES["earnings"]],
                 )
-                metrics = build_employment_metrics(reference_month, payrolls, unemployment, earnings)
                 if not metrics:
                     log.warning("BLS API series are incomplete for %s; no actuals attached", reference_month)
                     continue
