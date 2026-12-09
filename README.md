@@ -28,7 +28,7 @@ The terminal uses a light-only editorial system: warm paper surfaces, restrained
 - `migrations/` — explicit PostgreSQL and SQLite migration scripts.
 - `.github/workflows/` — CI checks.
 - `requirements.txt` — Python dependencies.
-- `package.json` and `package-lock.json` — frontend dependencies and scripts.
+- `package.json` — frontend dependencies and scripts.
 - `.env.example` — backend configuration template.
 
 ## Requirements
@@ -54,7 +54,7 @@ The backend defaults to `http://127.0.0.1:8080`. Check `/health` for service hea
 ### Frontend
 
 ```bash
-npm ci
+npm install
 NEXT_PUBLIC_MARKET_RADAR_API_URL=http://127.0.0.1:8080 npm run dev
 ```
 
@@ -81,7 +81,7 @@ Render free services may sleep and use ephemeral filesystems. Local SQLite data 
 
 ```bash
 python -m pytest -q
-npm ci
+npm install
 npm audit --audit-level=moderate
 npx tsc --noEmit
 npm run build
