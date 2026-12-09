@@ -9,6 +9,7 @@
 - BLS employment actuals are requested in one documented Public Data API v1 multi-series POST rather than three separate single-series GET requests. API failure messages are surfaced.
 - Added official BLS latest-number feeds for CPI, employment and PPI. The Federal Reserve monetary-policy RSS feed is a fallback for the all-press-release feed.
 - Publisher RSS fallback handling now covers upstream 403, 404, 429 and common 5xx responses, labels fallback transport generically, and no longer mislabels non-BLS publisher material as BLS.
+- The secondary FRED mirror now uses bounded exponential retry backoff and resets its retry window after the primary BLS feed recovers.
 - Telegram outbox insertion is skipped unless both delivery credentials are configured. When delivery is enabled, pending alerts older than six hours are expired before delivery to prevent stale-alert bursts.
 - Added tests for Telegram backlog expiry, disabled-delivery enqueue prevention and BLS batch extraction.
 - Rebased the application palette around warm paper, ink, muted neutrals, catalyst red and measured green; normalized source-health, market-ticker, liquidation and shortcut surfaces to the editorial system.
