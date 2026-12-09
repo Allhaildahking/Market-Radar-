@@ -17,7 +17,6 @@ from .classifier import classify, LEVELS
 from .intelligence import source_event
 from .cross_source import publish_source_event
 from .latency import metrics
-from .telegram import format_alert
 from .release_data import parse_bls_release_metrics, parse_employment_situation
 from .events import market_event, market_event_from_item
 from .storage import write_store
@@ -275,12 +274,6 @@ class Collector:
                         event["source_fallback"] = item.get("source_fallback", transport)
                         event["verification_status"] = "OFFICIAL_BLS_PRIMARY_SOURCE"
                         published_event = await self._publish_or_enqueue(event)
-                        if published_event and published_is_fresh(item.get("published")) and LEVELS[event["level"]] >= self.min_level:
-                            await write_store(
-                                self.store, "enqueue_telegram_alert",
-                                event.get("id") or event.get("dedupe_key"),
-                                format_alert(event),
-                            )
                     self._set_source_health(name, "ok", transport=transport, rss_http_status=403,
                         last_success=datetime.now(timezone.utc).isoformat(),
                         last_ms=round((time.perf_counter()-started)*1000, 2),
@@ -360,8 +353,6 @@ class Collector:
                     item["feed_category"] = feed.get("category", "publisher")
                     event = source_event(item, feed.get("category", "publisher"))
                     published_event = await self._publish_or_enqueue(event)
-                    if published_event and LEVELS[event["level"]] >= self.min_level:
-                        await self.telegram.send(format_alert(event))
             elapsed = (time.perf_counter() - started) * 1000
             metrics.record("rss_fetch_parse_publish", elapsed)
             self._set_source_health(name, "ok", last_success=datetime.now(timezone.utc).isoformat(),
