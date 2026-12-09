@@ -737,3 +737,69 @@ button, input, textarea, select { color-scheme: light; }
   .workspace { margin-left:0 !important; width:100% !important; }
   .page-heading h1 { font-size:27px !important; }
 }
+
+
+
+/* Editorial palette for all data modules and release dialogs. */
+.section-app, .section-app.light {
+  --s-bg:#F6F4EF; --s-panel:#EDEAE2; --s-panel2:#FBFAF7;
+  --s-line:#D8D3C8; --s-text:#1A1917; --s-muted:#5C5850;
+  background:#F6F4EF !important; color:#1A1917 !important;
+}
+.section-app .section-sidebar { background:#F6F4EF !important; border-color:#D8D3C8 !important; }
+.section-app .section-brand { color:#1A1917 !important; }
+.section-app .section-brand>span { background:#E4E0D7 !important; color:#1E6F50 !important; border-radius:2px !important; }
+.section-app .section-brand b>span { color:#1E6F50 !important; }
+.section-app .section-brand small, .section-app .section-sidebar nav section>small { color:#777168 !important; }
+.section-app .section-sidebar nav a { color:#5C5850 !important; border-radius:2px !important; }
+.section-app .section-sidebar nav a:hover, .section-app .section-sidebar nav a.active { background:#EDEAE2 !important; color:#1A1917 !important; box-shadow:none !important; }
+.section-app .section-sidebar nav a.active { border-left:3px solid #1E6F50 !important; }
+.section-app .section-sidebar nav a i { background:#1E6F50 !important; }
+.section-app .section-sidebar-bottom { border-color:#D8D3C8 !important; }
+.section-app .section-mode-label, .section-app .section-mobile-theme { display:flex; align-items:center; gap:9px; color:#5C5850 !important; background:transparent !important; border:0 !important; border-radius:2px !important; font-size:11px; padding:11px 9px; }
+.section-app .section-mode-label span { margin-left:auto; color:#1E6F50 !important; }
+.section-app .section-sidebar-bottom>small { color:#777168 !important; }
+.section-app .section-topbar { background:#F6F4EF !important; border-color:#D8D3C8 !important; color:#1A1917 !important; }
+.section-app .section-topbar a, .section-app .section-back { color:#5C5850 !important; }
+.section-app .section-topbar>span, .section-app .section-live-state { color:#1E6F50 !important; background:#DDE9E1 !important; border-color:#C7D9CC !important; border-radius:2px !important; }
+.section-app .section-heading>div>small, .section-app .data-panel-head small { color:#777168 !important; }
+.section-app .section-heading h1 { font-family:var(--serif) !important; color:#1A1917 !important; font-size:32px !important; }
+.section-app .section-heading p { color:#5C5850 !important; }
+.section-app .data-panel { background:#FBFAF7 !important; border:1px solid #D8D3C8 !important; border-radius:2px !important; box-shadow:none !important; }
+.section-app .data-panel-head { border-color:#D8D3C8 !important; }
+.section-app .data-panel-head h2 { color:#1A1917 !important; font-family:var(--serif) !important; }
+.section-app .data-panel-head>span, .section-app .data-row-time, .section-app .data-row small, .section-app .data-row p { color:#5C5850 !important; }
+.section-app .data-row { border-color:#D8D3C8 !important; }
+.section-app .data-row b, .section-app .data-row>strong { color:#1A1917 !important; }
+.section-app .data-row em { background:#E4E0D7 !important; color:#6E6A61 !important; border-radius:1px !important; }
+.section-app .data-row .impact-high { background:#B8332A !important; color:#fff !important; }
+.section-app .data-row .impact-medium { background:#F3E5CE !important; color:#8A5210 !important; }
+.section-app .data-row .impact-low { background:#E4E0D7 !important; color:#6E6A61 !important; }
+.section-app .data-row a, .section-app .data-source-link { color:#1E6F50 !important; }
+.section-app .data-metric, .section-app .data-price-grid>div { background:#EDEAE2 !important; border:1px solid #D8D3C8 !important; border-radius:2px !important; }
+.section-app .data-metric small, .section-app .data-price-grid small { color:#777168 !important; }
+.section-app .data-metric b, .section-app .data-price-grid b { color:#1A1917 !important; }
+.section-app .data-price-grid em, .section-app .halving-progress>div b { color:#1E6F50 !important; }
+.section-app .halving-progress>div { color:#5C5850 !important; }
+.section-app .halving-progress>i { background:#D8D3C8 !important; border-radius:0 !important; }
+.section-app .halving-progress>i>span { background:#1E6F50 !important; border-radius:0 !important; }
+.section-app .data-footnote, .section-app .data-empty { color:#777168 !important; border-color:#D8D3C8 !important; }
+.section-app .section-mobile-backdrop { background:rgba(26,25,23,.32) !important; }
+.section-app .section-mobile-backdrop>aside { background:#F6F4EF !important; border-color:#D8D3C8 !important; }
+.section-app .section-mobile-head, .section-app .section-mobile-head button { color:#1A1917 !important; }
+.section-app .section-mobile-backdrop section>small { color:#777168 !important; }
+.section-app .section-mobile-backdrop section a { color:#5C5850 !important; }
+.section-app .section-mobile-theme { border-color:#D8D3C8 !important; }
+.release-modal-backdrop { background:rgba(26,25,23,.32) !important; -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
+.release-modal { background:#F6F4EF !important; border:1px solid #D8D3C8 !important; border-radius:2px !important; color:#1A1917 !important; box-shadow:none !important; }
+.release-modal-head { border-color:#D8D3C8 !important; }
+.release-modal-head small, .release-result-grid small, .release-analysis>small, .release-sources>small { color:#777168 !important; }
+.release-modal-head h2 { color:#1A1917 !important; font-family:var(--serif) !important; }
+.release-modal-head p { color:#5C5850 !important; }
+.release-result-grid, .release-analysis, .release-sources, .release-pending { color:#1A1917 !important; }
+.release-result-grid>div, .release-analysis>div, .release-sources>div { background:#EDEAE2 !important; border-color:#D8D3C8 !important; }
+.release-modal-footer { border-color:#D8D3C8 !important; }
+@media(max-width:850px) {
+  .section-app .section-workspace { margin-left:0 !important; width:100% !important; }
+  .section-app .section-heading h1 { font-size:27px !important; }
+}

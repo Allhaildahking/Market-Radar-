@@ -30,7 +30,7 @@ export default function DataSection({ section: rawSection }: { section: string }
   const section = rawSection as Section;
   const valid = Object.prototype.hasOwnProperty.call(titles, section);
   const [menu, setMenu] = useState(false);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+
   const [timeZoneChoice, setTimeZoneChoice] = useState<string>("local");
   const [releaseReports, setReleaseReports] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
@@ -54,19 +54,12 @@ export default function DataSection({ section: rawSection }: { section: string }
   }, []);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem("market-radar-theme");
-    if (saved === "light" || saved === "dark") setTheme(saved);
     const zone = window.localStorage.getItem(TIME_ZONE_STORAGE_KEY);
     if (zone && zone !== "Africa/Lagos" && TIME_ZONE_OPTIONS.some(option => option.value === zone)) setTimeZoneChoice(zone as any);
     else if (zone === "Africa/Lagos") window.localStorage.removeItem(TIME_ZONE_STORAGE_KEY);
   }, []);
   const displayTimeZone = resolveTimeZone(timeZoneChoice);
   const date = (value: string) => formatInTimeZone(value, displayTimeZone, { dateStyle: "medium", timeStyle: "short" });
-  const changeTheme = () => setTheme(current => {
-    const next = current === "dark" ? "light" : "dark";
-    window.localStorage.setItem("market-radar-theme", next);
-    return next;
-  });
 
   useEffect(() => {
     if (section !== "economic-calendar" || events.length === 0) return;
@@ -204,7 +197,7 @@ export default function DataSection({ section: rawSection }: { section: string }
   const nextHeight = height === null ? null : (Math.floor(height / halving) + 1) * halving;
   const remaining = height === null || nextHeight === null ? null : Math.max(0, nextHeight - height);
   const estimatedDays = remaining === null ? null : Math.round(remaining * 10 / 60 / 24);
-  const isLight = theme === "light";
+
   const releaseForEvent = (event: any) => releaseReports.find(item => {
     const title = String(event?.title || "").toLowerCase();
     const indicator = String(item.release_metrics?.indicator || "NFP").toUpperCase();
@@ -219,15 +212,15 @@ export default function DataSection({ section: rawSection }: { section: string }
   const selectedRelease = selectedEvent ? releaseForEvent(selectedEvent) : null;
   const selectedMetrics = selectedEvent?.release_metrics || selectedRelease?.release_metrics;
 
-  if (!valid) return <main className={"section-app" + (isLight ? " light" : "")}><div className="section-empty"><h1>Page not found</h1><Link href="/">Return to Market News</Link></div></main>;
+  if (!valid) return <main className="section-app light"><div className="section-empty"><h1>Page not found</h1><Link href="/">Return to Market News</Link></div></main>;
 
   return <main className={"section-app" + (isLight ? " light" : "")}>
     <aside className="section-sidebar">
       <Link href="/" className="section-brand"><span><Activity size={18}/></span><b>MARKET<span>RADAR</span><small>FINANCIAL INTELLIGENCE</small></b></Link>
       <nav>{nav.map(group => <section key={group.group}><small>{group.group}</small>{group.items.map(([label, href]) => <Link key={href} href={href} className={href === "/" + section ? "active" : ""}>{label}{href === "/" + section && <i/>}</Link>)}</section>)}</nav>
-      <div className="section-sidebar-bottom"><button onClick={changeTheme}><Settings size={15}/> Appearance <span>{theme === "dark" ? "Dark" : "Light"}</span><ChevronRight size={14}/></button><small>Public sources · Source-attributed data</small></div>
+      <div className="section-sidebar-bottom"><div className="section-mode-label"><Settings size={15}/> Editorial mode <span>Light</span></div><small>Public sources · Source-attributed data</small></div>
     </aside>
-    {menu && <div className="section-mobile-backdrop" onClick={() => setMenu(false)}><aside onClick={e => e.stopPropagation()}><div className="section-mobile-head"><b>MARKET RADAR</b><button onClick={() => setMenu(false)}><X size={18}/></button></div>{nav.map(group => <section key={group.group}><small>{group.group}</small>{group.items.map(([label, href]) => <Link key={href} href={href} onClick={() => setMenu(false)}>{label}</Link>)}</section>)}<button className="section-mobile-theme" onClick={changeTheme}><Settings size={15}/> Appearance · {theme}</button></aside></div>}
+    {menu && <div className="section-mobile-backdrop" onClick={() => setMenu(false)}><aside onClick={e => e.stopPropagation()}><div className="section-mobile-head"><b>MARKET RADAR</b><button onClick={() => setMenu(false)}><X size={18}/></button></div>{nav.map(group => <section key={group.group}><small>{group.group}</small>{group.items.map(([label, href]) => <Link key={href} href={href} onClick={() => setMenu(false)}>{label}</Link>)}</section>)}<div className="section-mobile-theme"><Settings size={15}/> Editorial mode · Light</div></aside></div>}
     <section className="section-workspace">
       <header className="section-topbar"><button className="section-menu-btn" onClick={() => setMenu(true)}><Menu size={18}/></button><div><Link href="/">TERMINAL</Link><span> / </span>{titles[section]}</div><span className={"section-connection "+(connection==="CONNECTED"?"is-live":connection==="RECONNECTING"?"is-reconnecting":"is-waiting")}>{connection==="CONNECTED"?"STREAM LIVE":connection==="RECONNECTING"?"STREAM RECONNECTING":connection==="API NOT CONFIGURED"?"API NOT CONFIGURED":"CONNECTING"}</span></header>
       <div className="section-content"><Link href="/" className="section-back"><ArrowLeft size={14}/> Back to Market News</Link>
