@@ -72,3 +72,8 @@ CREATE TABLE IF NOT EXISTS thesis_notes (
   payload_json TEXT NOT NULL CHECK (json_valid(payload_json) AND json_type(payload_json) = 'object')
 );
 CREATE INDEX IF NOT EXISTS idx_thesis_user_dossier ON thesis_notes(user_id, dossier_id, created_at DESC);
+
+CREATE TRIGGER IF NOT EXISTS trg_dossier_source_snapshots_no_update
+BEFORE UPDATE ON dossier_source_snapshots BEGIN SELECT RAISE(ABORT, 'dossier_source_snapshots is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS trg_dossier_source_snapshots_no_delete
+BEFORE DELETE ON dossier_source_snapshots BEGIN SELECT RAISE(ABORT, 'dossier_source_snapshots is append-only'); END;
