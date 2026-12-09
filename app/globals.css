@@ -781,3 +781,62 @@ html, body {
   -webkit-backdrop-filter: blur(16px) saturate(135%);
   backdrop-filter: blur(16px) saturate(135%);
 }
+
+
+/* Glass surfaces v2: apply translucency to the actual terminal panels and cards. */
+:root {
+  --glass-bg: rgba(18, 30, 42, .76);
+  --glass-border: rgba(174, 207, 226, .20);
+  --glass-shadow: 0 14px 36px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.09);
+}
+body {
+  background:
+    radial-gradient(ellipse at 15% 0%, rgba(35,145,102,.22), transparent 34rem),
+    radial-gradient(ellipse at 88% 18%, rgba(59,115,171,.18), transparent 38rem),
+    #080e16 !important;
+  background-attachment: fixed;
+}
+.topbar, .sidebar, .mobile-tabs, .mobile-nav-drawer {
+  background: rgba(11, 20, 30, .68) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(165%) !important;
+  backdrop-filter: blur(26px) saturate(165%) !important;
+  border-color: var(--glass-border) !important;
+}
+.news-column, .calendar-column {
+  background: rgba(16, 27, 39, .48) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(145%);
+  backdrop-filter: blur(22px) saturate(145%);
+}
+.source-health-panel, .market-ticker-panel, .liquidation-summary,
+.next-event, .search-wrap, .feed-tabs, .category-row, .controls-row,
+.feed-status-strip, .stream-head, .source-health-row, .calendar-event-link,
+.event-row, .story {
+  background: linear-gradient(145deg, rgba(38, 57, 72, .62), rgba(15, 26, 38, .72)) !important;
+  border: 1px solid rgba(172, 205, 225, .19) !important;
+  border-radius: 12px !important;
+  -webkit-backdrop-filter: blur(18px) saturate(150%) !important;
+  backdrop-filter: blur(18px) saturate(150%) !important;
+  box-shadow: var(--glass-shadow) !important;
+}
+.story {
+  margin: 8px 0 !important;
+  padding: 14px !important;
+}
+.story:hover, .event-row:hover, .calendar-event-link:hover {
+  background: linear-gradient(145deg, rgba(46, 79, 91, .72), rgba(19, 38, 48, .82)) !important;
+  border-color: rgba(112, 220, 168, .35) !important;
+}
+.feed-tab, .category-chip, .scope-btn, .sort-switch, .subtle-btn {
+  background: rgba(32, 48, 62, .68) !important;
+  border: 1px solid rgba(172, 205, 225, .18) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  backdrop-filter: blur(14px) !important;
+}
+.feed-tab.active-tab, .category-chip.chosen {
+  background: rgba(49, 142, 99, .32) !important;
+  border-color: rgba(113, 226, 169, .42) !important;
+}
+@media (max-width: 800px) {
+  .news-column, .calendar-column { background: rgba(16,27,39,.48) !important; }
+  .story { margin: 7px 0 !important; padding: 12px !important; }
+}
