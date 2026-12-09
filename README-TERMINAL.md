@@ -7,7 +7,7 @@ shows its unconfigured/demo state rather than claiming to receive live data.
 ## Run the interface
 
 - Node.js 20+
-- `npm ci`
+- `npm install`
 - `npm run dev`
 - Open `http://localhost:3000`
 
