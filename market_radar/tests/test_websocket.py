@@ -131,7 +131,9 @@ def test_shared_market_event_queue_publishes_cross_transport_story_once(tmp_path
         await asyncio.gather(worker, return_exceptions=True)
         assert len(store.latest_items(10)) == 1
         assert len([packet for packet in hub.recent if packet["event"] == "news"]) == 1
-        assert len(telegram.sent) == 1
+        pending_alerts = store.pending_telegram_alerts()
+        assert len(pending_alerts) == 1
+        assert pending_alerts[0]["message"].startswith("🔴 <b>MARKET RADAR")
         await store.stop_writer()
         store.close()
 

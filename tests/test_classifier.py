@@ -62,3 +62,34 @@ def test_linked_withdrawal_reduces_original_event_score():
     adjusted = apply_event_evolution_score(item)
     assert adjusted["importance_breakdown"]["event_evolution_adjustment"] == -15
     assert adjusted["score"] < classify(item["title"]).score
+
+def test_major_central_bank_rate_actions_are_high_impact():
+    examples = [
+        "Fed cuts rates by 50 basis points",
+        "Bank of Japan raises interest rates",
+    ]
+    for headline in examples:
+        result = classify(headline)
+        assert result.level in {"HIGH", "CRITICAL"}, (headline, result.score, result.level)
+        assert result.score >= 65, (headline, result.score)
+    assert "USD / DXY" in classify(examples[0]).assets
+    assert "FOREX" in classify(examples[1]).assets
+
+
+def test_large_bitcoin_drawdown_is_high_impact():
+    result = classify("Bitcoin crashes 20%")
+    assert result.level in {"HIGH", "CRITICAL"}
+    assert result.score >= 65
+    assert "CRYPTO" in result.assets
+
+
+def test_past_tense_central_bank_actions_are_critical_and_tagged():
+    fed = classify("Fed raised interest rates")
+    boj = classify("Bank of Japan raised interest rates")
+    fed_increase = classify("Fed increases rates")
+    assert fed.level == "CRITICAL" and fed.score >= 85
+    assert boj.level == "CRITICAL" and boj.score >= 85
+    assert fed_increase.level == "CRITICAL" and fed_increase.score >= 85
+    assert "USD / DXY" in fed.assets
+    assert "USD / DXY" in fed_increase.assets
+    assert "FOREX" in boj.assets
