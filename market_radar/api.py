@@ -69,7 +69,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     async def health(_):
         calendar_sources = getattr(hub, "calendar_sources", {})
         calendar_healthy = any(item.get("status") == "ok" and item.get("events", 0) > 0 for item in calendar_sources.values())
-        calendar_degraded = bool(calendar_sources) and not calendar_healthy
+        calendar_degraded = not calendar_healthy
         critical_sources = {"US BLS Employment Situation", "US BLS Principal Economic Indicators"}
         degraded_sources = [name for name in critical_sources if collector.source_health.get(name, {}).get("status") != "ok"]
         gdelt_state = gdelt.status() if gdelt else {"enabled": False}
@@ -79,8 +79,12 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             degraded_components.append("economic_calendar")
         if degraded_sources:
             degraded_components.append("bls_primary_release")
-        if gdelt_state.get("rate_limited"):
-            degraded_components.append("gdelt_rate_limited")
+        if gdelt_state.get("enabled") and (
+            gdelt_state.get("rate_limited")
+            or gdelt_state.get("last_error")
+            or int(gdelt_state.get("consecutive_failures") or 0) > 0
+        ):
+            degraded_components.append("gdelt_discovery")
         if x_state.get("enabled") and x_state.get("state") == "error":
             degraded_components.append("x_bridge_error")
         degraded = bool(degraded_components)
