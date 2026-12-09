@@ -1,3 +1,4 @@
+CREATE SCHEMA IF NOT EXISTS market_radar;
 -- Market Radar intelligence foundation v1.1 (PostgreSQL)
 -- Applied inside the private market_radar schema; never expose via Supabase Data API.
 CREATE TABLE IF NOT EXISTS market_radar.dossiers (
