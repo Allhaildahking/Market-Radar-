@@ -436,6 +436,18 @@ class Store:
             self.db.commit()
             return cursor.rowcount == 1
 
+    def expire_stale_telegram_alerts(self, max_age_hours=6):
+        cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - max(1, int(max_age_hours)) * 3600, timezone.utc).isoformat()
+        with self._lock:
+            cursor = self.db.execute(
+                """UPDATE telegram_outbox SET status='expired',
+                   last_error='Expired before delivery; review fresh alerts only'
+                   WHERE status='pending' AND created_at < ?""",
+                (cutoff,),
+            )
+            self.db.commit()
+            return cursor.rowcount
+
     def pending_telegram_alerts(self, limit=25):
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
