@@ -241,6 +241,44 @@ class Store:
             self.db.commit()
             return cursor.rowcount == 1
 
+    def save_item_and_enqueue_telegram_alert(self, item, message):
+        """Atomically persist a new story and its notification, so neither can be orphaned."""
+        from .events import build_dedupe_key, as_utc
+        detected = as_utc(item.get("detected")) or datetime.now(timezone.utc)
+        item = dict(item)
+        dedupe_key = item.get("dedupe_key") or build_dedupe_key(
+            item.get("title", ""), item.get("source_url") or item.get("link"), detected
+        )
+        item["dedupe_key"] = dedupe_key
+        item.setdefault("detected", detected.isoformat())
+        item.setdefault("id", dedupe_key)
+        payload = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock:
+            try:
+                self.db.execute("BEGIN IMMEDIATE")
+                cursor = self.db.execute(
+                    """INSERT OR IGNORE INTO seen
+                       (item_id, source, title, link, published, detected, alert_level, payload, dedupe_key)
+                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (item["id"], item["source"], item["title"], item.get("link") or "",
+                     item.get("published"), item["detected"], item.get("level", "LOW"),
+                     payload, dedupe_key),
+                )
+                inserted = cursor.rowcount == 1
+                if inserted:
+                    self.db.execute(
+                        """INSERT OR IGNORE INTO telegram_outbox
+                           (alert_id, message, status, attempts, next_attempt_at, created_at)
+                           VALUES (?, ?, 'pending', 0, ?, ?)""",
+                        (str(item["id"]), str(message), now, now),
+                    )
+                self.db.commit()
+                return inserted
+            except Exception:
+                self.db.rollback()
+                raise
+
     async def start_writer(self, max_queue_size=5000):
         """Start the process-wide single-writer queue for all SQLite mutations."""
         if getattr(self, "_write_task", None) and not self._write_task.done():
@@ -251,7 +289,7 @@ class Store:
 
     async def write(self, operation, *args, **kwargs):
         """Queue a supported database mutation and await its committed result."""
-        allowed = {"save_item", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent"}
+        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent"}
         if operation not in allowed:
             raise ValueError(f"Unsupported queued SQLite operation: {operation}")
         queue = getattr(self, "_write_queue", None)
