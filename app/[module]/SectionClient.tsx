@@ -214,7 +214,7 @@ export default function DataSection({ section: rawSection }: { section: string }
 
   if (!valid) return <main className="section-app light"><div className="section-empty"><h1>Page not found</h1><Link href="/">Return to Market News</Link></div></main>;
 
-  return <main className={"section-app" + (isLight ? " light" : "")}>
+  return <main className="section-app light">
     <aside className="section-sidebar">
       <Link href="/" className="section-brand"><span><Activity size={18}/></span><b>MARKET<span>RADAR</span><small>FINANCIAL INTELLIGENCE</small></b></Link>
       <nav>{nav.map(group => <section key={group.group}><small>{group.group}</small>{group.items.map(([label, href]) => <Link key={href} href={href} className={href === "/" + section ? "active" : ""}>{label}{href === "/" + section && <i/>}</Link>)}</section>)}</nav>
