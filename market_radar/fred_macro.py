@@ -156,6 +156,8 @@ reader-facing news headline or masquerade as a newly published report.
     while True:
         next_sleep = interval
         bls_health = collector.source_health.get("US BLS Employment Situation", {})
+        if bls_health.get("status") == "ok":
+            retry_delay = interval
         if bls_health.get("status") != "ok":
             started = time.perf_counter()
             try:
@@ -187,6 +189,7 @@ reader-facing news headline or masquerade as a newly published report.
                 collector._set_source_health(
                     "FRED Macro Mirror", "error",
                     last_error=(str(exc).strip() or type(exc).__name__)[:180],
+                    next_retry_in_seconds=retry_delay,
                     last_ms=round((time.perf_counter() - started) * 1000, 2),
                 )
         await asyncio.sleep(next_sleep)
