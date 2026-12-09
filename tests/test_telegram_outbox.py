@@ -138,3 +138,33 @@ def test_live_x_and_discovery_sources_use_the_same_durable_outbox(tmp_path, monk
         store.close()
 
     asyncio.run(scenario())
+
+
+def test_postgres_story_and_alert_are_committed_together():
+    import os
+    import uuid
+    import pytest
+
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        pytest.skip("PostgreSQL integration service is not configured")
+    from market_radar.postgres_storage import PostgresStore
+
+    store = PostgresStore(database_url)
+    story_id = "atomic-pg-" + uuid.uuid4().hex
+    item = {
+        "id": story_id, "source": "Test RSS", "title": "Fed raises interest rates",
+        "link": "https://example.com/fed", "published": "2026-12-09T10:00:00+00:00",
+        "detected": "2026-12-09T10:00:01+00:00", "level": "HIGH",
+    }
+    try:
+        assert store.save_item_and_enqueue_telegram_alert(item, "atomic postgres alert") is True
+        assert store.save_item_and_enqueue_telegram_alert(item, "duplicate") is False
+        pending = store.pending_telegram_alerts(100)
+        matching = [row for row in pending if row["alert_id"] == story_id]
+        assert len(matching) == 1
+        assert matching[0]["message"] == "atomic postgres alert"
+    finally:
+        store._execute("DELETE FROM telegram_outbox WHERE alert_id=%s", (story_id,))
+        store._execute("DELETE FROM seen WHERE item_id=%s", (story_id,))
+        store.close()
