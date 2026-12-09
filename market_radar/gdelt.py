@@ -140,12 +140,15 @@ class GDELTDiscovery:
                 self.wakeup.clear()
                 try:
                     task = self.pending.get_nowait()
-                    await self._search(task["query"], targeted=True)
-                    self.pending.task_done()
+                except asyncio.QueueEmpty:
+                    task = None
+                if task is not None:
+                    try:
+                        await self._search(task["query"], targeted=True)
+                    finally:
+                        self.pending.task_done()
                     await asyncio.sleep(self.targeted_interval)
                     continue
-                except asyncio.QueueEmpty:
-                    pass
                 if self.initial_scan_pending and self.queries:
                     self.initial_scan_pending = False
                     query = self.queries[static_index % len(self.queries)]
