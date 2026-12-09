@@ -95,7 +95,7 @@ def test_adapter_reconnects_after_socket_failure_and_keeps_rss_independent(monke
     asyncio.run(scenario())
 
 
-def test_shared_market_event_queue_publishes_cross_transport_story_once(tmp_path):
+def test_shared_market_event_queue_publishes_cross_transport_story_once(tmp_path, monkeypatch):
     import asyncio
     from datetime import datetime, timezone
     from market_radar.events import market_event
@@ -108,6 +108,9 @@ def test_shared_market_event_queue_publishes_cross_transport_story_once(tmp_path
             self.sent = []
         async def send(self, message):
             self.sent.append(message)
+
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "test-chat")
 
     async def scenario():
         store = Store(str(tmp_path / "shared-queue.sqlite3"))
