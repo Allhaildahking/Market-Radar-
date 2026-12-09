@@ -58,7 +58,7 @@ MARKET_EVENT_PATTERNS = [
 _COMPILED_EVENT_PATTERNS = [re.compile(p, re.IGNORECASE) for p in MARKET_EVENT_PATTERNS]
 _MAJOR_POLICY_ACTION = re.compile(
     r"\b(fed|federal reserve|ecb|european central bank|boj|bank of japan|boe|bank of england|central bank)\b"
-    r".{0,100}\b(cut|cuts|hike|hikes|raise|raises|lower|lowers|increase|increases|decrease|decreases)\b"
+    r".{0,100}\b(cut|cuts|cutting|hike|hikes|hiked|hiking|raise|raises|raised|raising|lower|lowers|lowered|lowering|increase|increases|increased|increasing|decrease|decreases|decreased|decreasing)\b"
     r".{0,40}\b(rates?|interest rates?)\b",
     re.IGNORECASE,
 )
@@ -160,7 +160,7 @@ def classify(title: str, summary: str = "") -> Classification:
 
     assets = [asset for asset, terms in ASSET_TERMS.items()
               if any(_contains(lower, term) for term in terms)]
-    if re.search(r"\b(fed|federal reserve|fomc)\b", lower) and re.search(r"\b(cut|cuts|hike|hikes|raise|raises|lower|lowers)\b.{0,30}\b(rates?|interest rates?)\b", lower):
+    if re.search(r"\b(fed|federal reserve|fomc)\b", lower) and re.search(r"\b(cut|cuts|cutting|hike|hikes|hiked|hiking|raise|raises|raised|raising|lower|lowers|lowered|lowering|increase|increases|increased|increasing|decrease|decreases|decreased|decreasing)\b.{0,30}\b(rates?|interest rates?)\b", lower):
         if "USD / DXY" not in assets:
             assets.append("USD / DXY")
     if re.search(r"\b(boj|bank of japan|japan|japanese)\b", lower) and re.search(r"\b(rate|rates|interest|monetary policy|central bank)\b", lower):
