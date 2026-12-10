@@ -1,6 +1,6 @@
 # Market Radar
 
-Market Radar is an evolving market-intelligence and review workspace for financial news, macroeconomic events and selected market data.
+Market Radar is a financial-market monitoring workspace for news, macroeconomic events, selected market data, source health, and optional Telegram alerts.
 
 It is an **institutional-style monitoring interface**, not an institutional-grade newswire, broker terminal or substitute for licensed market-data services. Coverage and delivery depend on upstream publishers, public endpoints, rate limits and hosting availability. RSS polling cannot guarantee sub-second delivery.
 
