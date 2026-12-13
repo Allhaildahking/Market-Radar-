@@ -146,7 +146,7 @@ def test_sources_api_exposes_bluesky_and_fred_health_without_mislabeling_provide
             "FRED Employment CSV": {
                 "status": "standby", "standby_reason": "BLS API is primary fallback",
             },
-            "BLS Employment API": {
+            "BLS Employment Time Series": {
                 "status": "ok", "last_success": "2026-12-13T21:00:00+00:00",
                 "data_period": "2026-11", "attached_events": 1,
             }
