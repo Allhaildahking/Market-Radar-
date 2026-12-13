@@ -61,7 +61,7 @@ async def run():
         app = build_app(hub, store, collector, social_intel, gdelt, scraper)
         web_runner = web.AppRunner(app)
         await web_runner.setup()
-        site = web.TCPSite(app_runner=web_runner, host=config.HOST, port=config.PORT)
+        site = web.TCPSite(web_runner, config.HOST, config.PORT)
         await site.start()
         log.info("Market Radar API/SSE listening on %s:%s", config.HOST, config.PORT)
 
