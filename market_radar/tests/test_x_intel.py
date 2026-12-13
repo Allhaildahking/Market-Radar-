@@ -22,3 +22,17 @@ def test_x_bridge_reports_connected_only_when_current_cycle_has_no_errors():
     bridge.last_success = "2026-12-04T18:00:00+00:00"
     bridge.last_error = None
     assert bridge.status()["state"] == "connected"
+
+
+from market_radar.x_intel import _bridge_retry_delay
+
+
+def test_x_bridge_429_uses_long_bounded_retry_after():
+    assert _bridge_retry_delay(429) == 900
+    assert _bridge_retry_delay(429, "3600") == 3600
+    assert _bridge_retry_delay(429, "999999") == 21600
+
+
+def test_x_bridge_blocked_endpoint_uses_six_hour_cooldown():
+    assert _bridge_retry_delay(403) == 21600
+    assert _bridge_retry_delay(404) == 21600
