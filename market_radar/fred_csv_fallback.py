@@ -66,7 +66,7 @@ def parse_fred_employment_csv(body, now=None, max_age_days=75):
 
 async def run_fred_csv_fallback(session, store, hub, collector):
     interval = max(300, int(os.getenv("FRED_FALLBACK_INTERVAL_SECONDS", "900")))
-    timeout = aiohttp.ClientTimeout(total=18, connect=5)
+    timeout = aiohttp.ClientTimeout(total=45, connect=12, sock_read=35)
     retry_delay = interval
     await asyncio.sleep(25)
     while True:
@@ -74,11 +74,20 @@ async def run_fred_csv_fallback(session, store, hub, collector):
         bls_health = collector.source_health.get("US BLS Employment Situation", {})
         if bls_health.get("status") != "ok":
             started = time.perf_counter()
+            attempted_at = datetime.now(timezone.utc).isoformat()
+            prior = collector.source_health.get("FRED Employment CSV", {})
+            collector.source_health["FRED Employment CSV"] = {
+                **prior, "status": "checking", "last_attempt": attempted_at,
+                "transport": "direct FRED public CSV export",
+            }
+            log.info("FRED employment CSV refresh started")
             try:
                 headers = {"User-Agent": "MarketRadar/1.0 (public FRED CSV data)", "Accept": "text/csv"}
                 async with session.get(FRED_CSV_URL, headers=headers, timeout=timeout) as response:
                     response.raise_for_status()
                     body = await response.text()
+                    http_status = response.status
+                log.info("FRED employment CSV fetched: HTTP %s, %d bytes", http_status, len(body.encode("utf-8")))
                 metrics = parse_fred_employment_csv(body)
                 if not metrics:
                     raise ValueError("FRED CSV did not contain two adjacent monthly PAYEMS/UNRATE observations")
@@ -116,6 +125,15 @@ async def run_fred_csv_fallback(session, store, hub, collector):
                     unemployment_rate=metrics["unemployment_rate_percent"],
                     last_error=None,
                     transport="direct FRED public CSV export",
+                    last_attempt=attempted_at,
+                    http_status=http_status,
+                    response_bytes=len(body.encode("utf-8")),
+                    attached_events=attached,
+                )
+                log.info(
+                    "FRED employment actuals attached: period=%s payroll_change=%s unemployment=%.1f%% events=%d",
+                    metrics["data_period"], metrics["nonfarm_payroll_change"],
+                    metrics["unemployment_rate_percent"], attached,
                 )
                 retry_delay = interval
             except asyncio.CancelledError:
@@ -126,7 +144,11 @@ async def run_fred_csv_fallback(session, store, hub, collector):
                 collector._set_source_health(
                     "FRED Employment CSV", "error",
                     last_error=(str(exc).strip() or type(exc).__name__)[:180],
+                    last_attempt=attempted_at,
                     next_retry_in_seconds=retry_delay,
                     last_ms=round((time.perf_counter() - started) * 1000, 2),
+                    transport="direct FRED public CSV export",
                 )
+                log.warning("FRED employment CSV refresh failed: %s: %s; retry_in=%ss",
+                            type(exc).__name__, str(exc)[:180], retry_delay)
         await asyncio.sleep(next_sleep)
