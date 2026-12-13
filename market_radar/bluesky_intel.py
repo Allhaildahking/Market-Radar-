@@ -114,7 +114,7 @@ class BlueskyIntel:
                     payload = await response.json(content_type=None)
                 if not isinstance(payload, dict) or not isinstance(payload.get("posts"), list):
                     raise ValueError("Bluesky search returned an unexpected response")
-                return payload["posts"]
+                return payload["posts"], endpoint
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
@@ -124,17 +124,24 @@ class BlueskyIntel:
     async def run(self):
         while True:
             cycle_errors = []
+            cycle_published = 0
             started = time.perf_counter()
             self._seen_cycle.clear()
             for query in self.queries:
+                query_counts = {"normalized": 0, "published": 0, "duplicates": 0}
                 try:
-                    posts = await self._search(query)
-                    self.source_health[query] = {"status": "ok", "last_success": datetime.now(timezone.utc).isoformat(), "posts_returned": len(posts), "published_total": self.published}
+                    posts, api_host = await self._search(query)
+                    self.source_health[query] = {
+                        "status": "ok", "last_success": datetime.now(timezone.utc).isoformat(),
+                        "api_host": api_host, "posts_returned": len(posts),
+                        "published_total": self.published,
+                    }
                     for post in reversed(posts):
                         item = normalize_bluesky_post(post)
                         if not item:
                             self.rejected_undated += 1
                             continue
+                        query_counts["normalized"] += 1
                         published = datetime.fromisoformat(item["published"])
                         age_hours = (datetime.now(timezone.utc) - published).total_seconds() / 3600
                         if age_hours < -1 or age_hours > self.max_age_hours:
@@ -144,6 +151,7 @@ class BlueskyIntel:
                             self.rejected_irrelevant += 1
                             continue
                         if item["id"] in self._seen_cycle or self.store.has_seen(item["id"]):
+                            query_counts["duplicates"] += 1
                             continue
                         self._seen_cycle.add(item["id"])
                         event = source_event(item, "bluesky_market_commentary")
@@ -158,10 +166,18 @@ class BlueskyIntel:
                         if self.discovery:
                             self.discovery.enqueue(event)
                         self.published += 1
-                        self.source_health[query] = {
-                            "status": "ok", "last_success": datetime.now(timezone.utc).isoformat(),
-                            "posts_returned": len(posts), "published_total": self.published,
-                        }
+                        cycle_published += 1
+                        query_counts["published"] += 1
+                    self.source_health[query] = {
+                        "status": "ok", "last_success": datetime.now(timezone.utc).isoformat(),
+                        "api_host": api_host, "posts_returned": len(posts),
+                        **query_counts, "published_total": self.published,
+                    }
+                    log.info(
+                        "Bluesky query complete: query=%r host=%s returned=%d normalized=%d published=%d duplicates=%d",
+                        query, api_host, len(posts), query_counts["normalized"],
+                        query_counts["published"], query_counts["duplicates"],
+                    )
                 except asyncio.CancelledError:
                     raise
                 except Exception as exc:
@@ -169,9 +185,15 @@ class BlueskyIntel:
                     cycle_errors.append(f"{query}: {error[:180]}")
                     self.source_health[query] = {"status": "error", "last_error": error[:180]}
                     log.warning("Bluesky search %r failed: %s", query, error)
+            elapsed_ms = round((time.perf_counter() - started) * 1000, 2)
             self.last_success = datetime.now(timezone.utc).isoformat() if not cycle_errors else self.last_success
             self.last_error = "; ".join(cycle_errors)[:300] if cycle_errors else None
-            metrics.record("bluesky_search_cycle", (time.perf_counter() - started) * 1000)
+            log.info(
+                "Bluesky search cycle complete: queries=%d published_total=%d published_this_cycle=%d errors=%d duration_ms=%.2f",
+                len(self.queries), self.published, cycle_published,
+                len(cycle_errors), elapsed_ms,
+            )
+            metrics.record("bluesky_search_cycle", elapsed_ms)
             await asyncio.sleep(self.interval)
 
     def status(self):
