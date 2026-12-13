@@ -64,9 +64,45 @@ def parse_fred_employment_csv(body, now=None, max_age_days=75):
     }
 
 
+async def publish_fred_employment_update(item, hub, store):
+    """Attach FRED values to a matching calendar event or publish a dated-as-detected data update."""
+    from .calendar import attach_release_metrics_to_calendar
+    from .storage import write_store
+
+    attached = await attach_release_metrics_to_calendar(hub, item, store)
+    if attached:
+        return {"attached_events": attached, "standalone_published": False}
+
+    # A missing or differently named calendar row must not discard valid data.
+    # Keep detection time explicit: FRED's latest series are not the original
+    # BLS release timestamp and must never be presented as one.
+    item = dict(item)
+    item.update({
+        "event_type": "macro_release_update",
+        "category": "Macro",
+        "summary": (
+            "Latest available monthly employment indicators from FRED's public series. "
+            "These are current revised series values, not a preserved first-release BLS vintage. "
+            "The timestamp is when Market Radar detected the data."
+        ),
+        "timestamp_type": "server_detection_time",
+        "bootstrap_snapshot": True,
+        "detected": datetime.now(timezone.utc).isoformat(),
+    })
+    if store.has_seen(item["id"]):
+        await write_store(store, "update_item", item)
+        await hub.publish("story_update", item)
+    else:
+        from .cross_source import publish_source_event
+        published = await publish_source_event(item, store, hub)
+        if published is None and not store.has_seen(item["id"]):
+            raise RuntimeError("FRED data could not be persisted as a standalone update")
+    return {"attached_events": 0, "standalone_published": True}
+
+
 async def run_fred_csv_fallback(session, store, hub, collector):
     interval = max(300, int(os.getenv("FRED_FALLBACK_INTERVAL_SECONDS", "900")))
-    timeout = aiohttp.ClientTimeout(total=18, connect=5)
+    timeout = aiohttp.ClientTimeout(total=45, connect=12, sock_read=35)
     retry_delay = interval
     await asyncio.sleep(25)
     while True:
@@ -74,15 +110,23 @@ async def run_fred_csv_fallback(session, store, hub, collector):
         bls_health = collector.source_health.get("US BLS Employment Situation", {})
         if bls_health.get("status") != "ok":
             started = time.perf_counter()
+            attempted_at = datetime.now(timezone.utc).isoformat()
+            prior = collector.source_health.get("FRED Employment CSV", {})
+            collector.source_health["FRED Employment CSV"] = {
+                **prior, "status": "checking", "last_attempt": attempted_at,
+                "transport": "direct FRED public CSV export",
+            }
+            log.info("FRED employment CSV refresh started")
             try:
                 headers = {"User-Agent": "MarketRadar/1.0 (public FRED CSV data)", "Accept": "text/csv"}
                 async with session.get(FRED_CSV_URL, headers=headers, timeout=timeout) as response:
                     response.raise_for_status()
                     body = await response.text()
+                    http_status = response.status
+                log.info("FRED employment CSV fetched: HTTP %s, %d bytes", http_status, len(body.encode("utf-8")))
                 metrics = parse_fred_employment_csv(body)
                 if not metrics:
                     raise ValueError("FRED CSV did not contain two adjacent monthly PAYEMS/UNRATE observations")
-                from .calendar import attach_release_metrics_to_calendar
                 item = {
                     "id": "fred-employment-" + metrics["data_period"],
                     "title": "U.S. employment indicators - " + metrics["reference_month"],
@@ -90,6 +134,7 @@ async def run_fred_csv_fallback(session, store, hub, collector):
                     "source_url": metrics["source_url"],
                     "published": datetime.now(timezone.utc).isoformat(),
                     "timestamp_type": metrics["timestamp_type"],
+                    "link": metrics["source_url"],
                     "release_metrics": {
                         "indicator": "NFP",
                         "source": metrics["source"],
@@ -104,9 +149,8 @@ async def run_fred_csv_fallback(session, store, hub, collector):
                         "forecast_status": "not_available_from_fred_series",
                     },
                 }
-                attached = await attach_release_metrics_to_calendar(hub, item, store)
-                if not attached:
-                    raise ValueError("FRED data is valid, but no matching scheduled employment event exists to enrich")
+                publication = await publish_fred_employment_update(item, hub, store)
+                attached = publication["attached_events"]
                 collector._set_source_health(
                     "FRED Employment CSV", "ok",
                     last_success=datetime.now(timezone.utc).isoformat(),
@@ -116,6 +160,17 @@ async def run_fred_csv_fallback(session, store, hub, collector):
                     unemployment_rate=metrics["unemployment_rate_percent"],
                     last_error=None,
                     transport="direct FRED public CSV export",
+                    last_attempt=attempted_at,
+                    http_status=http_status,
+                    response_bytes=len(body.encode("utf-8")),
+                    attached_events=attached,
+                    standalone_published=publication["standalone_published"],
+                )
+                log.info(
+                    "FRED employment data published: period=%s payroll_change=%s unemployment=%.1f%% attached_events=%d standalone=%s",
+                    metrics["data_period"], metrics["nonfarm_payroll_change"],
+                    metrics["unemployment_rate_percent"], attached,
+                    publication["standalone_published"],
                 )
                 retry_delay = interval
             except asyncio.CancelledError:
@@ -126,7 +181,11 @@ async def run_fred_csv_fallback(session, store, hub, collector):
                 collector._set_source_health(
                     "FRED Employment CSV", "error",
                     last_error=(str(exc).strip() or type(exc).__name__)[:180],
+                    last_attempt=attempted_at,
                     next_retry_in_seconds=retry_delay,
                     last_ms=round((time.perf_counter() - started) * 1000, 2),
+                    transport="direct FRED public CSV export",
                 )
+                log.warning("FRED employment CSV refresh failed: %s: %s; retry_in=%ss",
+                            type(exc).__name__, str(exc)[:180], retry_delay)
         await asyncio.sleep(next_sleep)
