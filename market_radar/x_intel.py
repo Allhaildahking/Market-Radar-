@@ -184,7 +184,7 @@ class XIntel:
 
     def status(self):
         state = (
-            "error" if self.enabled and any(v.get("status") in {"error", "blocked", "degraded"} for v in self.source_health.values()) else
+            "error" if self.enabled and (self.last_error or any(v.get("status") in {"error", "blocked", "degraded"} for v in self.source_health.values())) else
             "rate_limited" if self.enabled and any(v.get("status") in {"rate_limited", "cooldown"} for v in self.source_health.values()) else
             "connected" if self.enabled and self.last_success else
             "connecting" if self.enabled else
