@@ -27,8 +27,8 @@ class PostgresStore:
             min_size=1,
             max_size=max(2, min(4, int(os.getenv("DATABASE_POOL_SIZE", "4")))),
             timeout=15,
-            kwargs={"autocommit": True, "row_factory": tuple_row,
-                    "options": "-c search_path=market_radar,public"},
+            kwargs={"autocommit": True, "row_factory": tuple_row},
+            configure=lambda conn: conn.execute("SET search_path TO market_radar, public"),
             open=True,
         )
         self._execute("CREATE SCHEMA IF NOT EXISTS market_radar")
