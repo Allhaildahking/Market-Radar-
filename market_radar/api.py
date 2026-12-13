@@ -74,7 +74,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         degraded_sources = [name for name in critical_sources if collector.source_health.get(name, {}).get("status") != "ok"]
         gdelt_state = gdelt.status() if gdelt else {"enabled": False}
         bluesky_state = xintel.status()
-        bls_employment_state = collector.source_health.get("BLS Employment API", {"status": "not_started"})
+        bls_employment_state = collector.source_health.get("BLS Employment Time Series", {"status": "not_started"})
         fred_state = collector.source_health.get("FRED Employment CSV", {"status": "not_started"})
         employment_fallback_ok = bls_employment_state.get("status") == "ok" or fred_state.get("status") in {"ok", "standby"}
         degraded_components = []
@@ -176,7 +176,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         return web.json_response({
             "rss": collector.source_health,
             "bluesky": bluesky_state,
-            "bls_employment": collector.source_health.get("BLS Employment API", {"status": "not_started"}),
+            "bls_employment": collector.source_health.get("BLS Employment Time Series", {"status": "not_started"}),
             "fred_employment": collector.source_health.get("FRED Employment CSV", {"status": "not_started"}),
             # Keep the old key during the frontend transition; it is not an X feed.
             "x": bluesky_state,

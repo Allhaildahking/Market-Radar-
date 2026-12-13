@@ -94,7 +94,7 @@ def test_bls_public_api_update_is_labeled_as_latest_series_not_first_release(tmp
     item = {
         "id": "bls-employment-2026-11",
         "title": "The Employment Situation - November 2026",
-        "source": "U.S. Bureau of Labor Statistics (Public Data API v1 · latest)",
+        "source": "U.S. Bureau of Labor Statistics (public time-series data · latest)",
         "source_url": "https://www.bls.gov/developers/",
         "link": "https://www.bls.gov/news.release/empsit.nr0.htm",
         "published": "2026-12-13T21:00:00+00:00",
@@ -113,6 +113,29 @@ def test_bls_public_api_update_is_labeled_as_latest_series_not_first_release(tmp
 
     assert result == {"attached_events": 0, "standalone_published": True}
     saved = store.latest_items(10)[0]
-    assert "BLS Public Data API v1" in saved["summary"]
+    assert "BLS public time-series pages" in saved["summary"]
     assert "not a preserved first-release vintage" in saved["summary"]
     store.close()
+
+
+def test_parse_bls_timeseries_html_extracts_months_and_preliminary_flags():
+    from market_radar.fred_csv_fallback import parse_bls_timeseries_html
+
+    page = """
+    <table>
+      <tr><th scope="row">2025</th>
+        <td>158408</td><td>158449</td><td>158432</td><td>158500</td>
+        <td>158510</td><td>158520</td><td>158530</td><td>158540</td>
+        <td>158550</td><td>158560</td><td>158570</td><td>158580</td>
+      </tr>
+      <tr><th scope="row">2026</th>
+        <td>158592</td><td>158436</td><td>158650</td><td>158798</td>
+        <td>158861</td><td>158892</td><td>158882</td><td>159068</td>
+        <td>159071</td><td>159215(P)</td><td>159209(P)</td><td>&nbsp;</td>
+      </tr>
+    </table>
+    """
+    result = parse_bls_timeseries_html(page)
+    assert result[("2026", "M10")] == {"value": 159215.0, "preliminary": True}
+    assert result[("2026", "M11")] == {"value": 159209.0, "preliminary": True}
+    assert ("2026", "M12") not in result
