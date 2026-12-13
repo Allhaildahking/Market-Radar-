@@ -8,10 +8,10 @@ from .storage import Store
 from .postgres_storage import PostgresStore
 from .telegram import Telegram, telegram_outbox_worker
 from .stream import EventHub
-from .x_intel import XIntel
+from .bluesky_intel import BlueskyIntel
 from .calendar import economic_calendar, is_valid_calendar_event
 from .bls_release import bls_employment_release_worker
-from .fred_macro import run_fred_macro_fallback
+from .fred_csv_fallback import run_fred_csv_fallback
 from .liquidations import LiquidationTracker, liquidation_stream, bybit_liquidation_stream
 from .market_data import market_ticker_stream
 from .gdelt import GDELTDiscovery
@@ -32,7 +32,6 @@ async def run():
         log.info("Applied PostgreSQL intelligence migrations")
     await store.start_writer()
     hub = EventHub(store=store)
-    # Restore the durable calendar independently from the high-churn SSE replay buffer.
     hub.calendar_events = {
         event["id"]: event for event in store.latest_calendar_events(20000)
         if is_valid_calendar_event(event)
@@ -52,29 +51,29 @@ async def run():
                               config.BOOTSTRAP_SILENT, hub, market_event_queue,
                               user_agent=config.USER_AGENT)
         gdelt = GDELTDiscovery(session, store, hub)
-        xintel = XIntel(session, store, hub, gdelt)
+        social_intel = BlueskyIntel(session, store, hub, gdelt)
         scraper = PublicAnnouncementScraper(session, store, hub)
         liquidation_tracker = LiquidationTracker()
         restored_liquidations = liquidation_tracker.restore(
             store.latest_stream_events_by_type(["liquidation"], 5000)
         )
         log.info("Restored %d liquidation events from the current rolling window", restored_liquidations)
-        app = build_app(hub, store, collector, xintel, gdelt, scraper)
+        app = build_app(hub, store, collector, social_intel, gdelt, scraper)
         web_runner = web.AppRunner(app)
         await web_runner.setup()
-        site = web.TCPSite(web_runner, config.HOST, config.PORT)
+        site = web.TCPSite(app_runner=web_runner, host=config.HOST, port=config.PORT)
         await site.start()
         log.info("Market Radar API/SSE listening on %s:%s", config.HOST, config.PORT)
 
         tasks = [
             asyncio.create_task(collector.run_forever(), name="rss-collector"),
             asyncio.create_task(telegram_outbox_worker(store, telegram), name="telegram-outbox"),
-            asyncio.create_task(xintel.run(), name="x-watchlist"),
+            asyncio.create_task(social_intel.run(), name="bluesky-market-intelligence"),
             asyncio.create_task(gdelt.run(), name="gdelt-discovery"),
             asyncio.create_task(scraper.run(), name="official-public-scraper"),
             asyncio.create_task(economic_calendar(session, hub, store), name="economic-calendar"),
             asyncio.create_task(bls_employment_release_worker(session, hub, store), name="bls-employment-release"),
-            asyncio.create_task(run_fred_macro_fallback(session, store, hub, collector), name="fred-macro-fallback"),
+            asyncio.create_task(run_fred_csv_fallback(session, store, hub, collector), name="fred-employment-csv-fallback"),
             asyncio.create_task(liquidation_stream(session, hub, liquidation_tracker), name="binance-liquidations"),
             asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),
             asyncio.create_task(liquidation_tracker.run(hub), name="liquidation-health-snapshot"),
