@@ -138,3 +138,30 @@ def test_api_root_identifies_the_service():
         "status": "ok",
         "health": "/health",
     }
+
+
+def test_sources_api_exposes_bluesky_and_fred_health_without_mislabeling_provider():
+    class Collector:
+        source_health = {
+            "FRED Employment CSV": {
+                "status": "ok", "last_success": "2026-12-13T21:00:00+00:00",
+                "data_period": "2026-11", "attached_events": 1,
+            }
+        }
+
+    class Bluesky:
+        def status(self):
+            return {
+                "enabled": True, "state": "connected", "platform": "bluesky",
+                "published": 12, "source_health": {"bitcoin": {"status": "ok"}},
+            }
+
+    app = build_app(EventHub(), FakeStore([]), Collector(), Bluesky())
+    data = asyncio.run(_request(app, "/api/sources"))
+
+    assert data["bluesky"]["platform"] == "bluesky"
+    assert data["bluesky"]["published"] == 12
+    assert data["fred_employment"]["status"] == "ok"
+    assert data["fred_employment"]["data_period"] == "2026-11"
+    # Backward compatibility must not imply that this provider is X.
+    assert data["x"]["platform"] == "bluesky"
