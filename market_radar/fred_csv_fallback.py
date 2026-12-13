@@ -1,8 +1,8 @@
-"""Direct, keyless FRED CSV fallback for monthly US employment indicators.
+"""Keyless official BLS Public Data API fallback with a FRED CSV backup.
 
-This uses FRED's public graph CSV export rather than a third-party RSS mirror.
-It is secondary statistical data, not a BLS release headline or first-release
-vintage. Values are attached only to an existing scheduled calendar event.
+The BLS v1 API is preferred because the production runtime can reach it reliably.
+FRED's public graph CSV export remains a secondary source if BLS is unavailable.
+Neither source is treated as a preserved first-release BLS vintage.
 """
 import asyncio
 import csv
@@ -10,7 +10,7 @@ import io
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import aiohttp
 
@@ -64,7 +64,50 @@ def parse_fred_employment_csv(body, now=None, max_age_days=75):
     }
 
 
-async def publish_fred_employment_update(item, hub, store):
+def latest_bls_reference_month(series_data):
+    """Find the newest month with payroll, unemployment, earnings and prior payroll data."""
+    from .bls_release import SERIES
+
+    payrolls = series_data.get(SERIES["payrolls"], {})
+    unemployment = series_data.get(SERIES["unemployment"], {})
+    earnings = series_data.get(SERIES["earnings"], {})
+    candidates = []
+    for year, period in payrolls:
+        if not (period.startswith("M") and period[1:].isdigit() and 1 <= int(period[1:]) <= 12):
+            continue
+        key = (year, period)
+        if key not in unemployment or key not in earnings:
+            continue
+        current = datetime(int(year), int(period[1:]), 1)
+        previous = current - timedelta(days=1)
+        previous_key = (str(previous.year), f"M{previous.month:02d}")
+        if previous_key in payrolls:
+            candidates.append(current)
+    if not candidates:
+        return None
+    return max(candidates).strftime("%B %Y")
+
+
+async def fetch_latest_bls_employment_metrics(session):
+    """Fetch the three official BLS series in one keyless Public Data API v1 call."""
+    from .bls_release import SERIES, _fetch_series_batch, build_employment_metrics
+
+    series_data = await _fetch_series_batch(session, SERIES.values())
+    reference_month = latest_bls_reference_month(series_data)
+    if not reference_month:
+        raise ValueError("BLS Public Data API returned no complete monthly employment observations")
+    result = build_employment_metrics(
+        reference_month,
+        series_data[SERIES["payrolls"]],
+        series_data[SERIES["unemployment"]],
+        series_data[SERIES["earnings"]],
+    )
+    if not result:
+        raise ValueError(f"BLS employment series are incomplete for {reference_month}")
+    return result
+
+
+async def publish_employment_update(item, hub, store):
     """Attach FRED values to a matching calendar event or publish a dated-as-detected data update."""
     from .calendar import attach_release_metrics_to_calendar
     from .storage import write_store
@@ -77,14 +120,23 @@ async def publish_fred_employment_update(item, hub, store):
     # Keep detection time explicit: FRED's latest series are not the original
     # BLS release timestamp and must never be presented as one.
     item = dict(item)
-    item.update({
-        "event_type": "macro_release_update",
-        "category": "Macro",
-        "summary": (
+    source_name = str(item.get("source") or "employment data")
+    if "Bureau of Labor Statistics" in source_name:
+        summary = (
+            "Latest available monthly employment indicators from the official BLS Public Data API v1. "
+            "These are latest series values and may include revisions, not a preserved first-release vintage. "
+            "The timestamp is when Market Radar detected the data."
+        )
+    else:
+        summary = (
             "Latest available monthly employment indicators from FRED's public series. "
             "These are current revised series values, not a preserved first-release BLS vintage. "
             "The timestamp is when Market Radar detected the data."
-        ),
+        )
+    item.update({
+        "event_type": "macro_release_update",
+        "category": "Macro",
+        "summary": summary,
         "timestamp_type": "server_detection_time",
         "bootstrap_snapshot": True,
         "detected": datetime.now(timezone.utc).isoformat(),
@@ -101,14 +153,79 @@ async def publish_fred_employment_update(item, hub, store):
 
 
 async def run_fred_csv_fallback(session, store, hub, collector):
-    interval = max(300, int(os.getenv("FRED_FALLBACK_INTERVAL_SECONDS", "900")))
+    # The unauthenticated BLS v1 API is limited to 25 requests/day. A four-hour
+    # cadence stays well below that limit; FRED CSV is only queried if BLS fails.
+    interval = max(14400, int(os.getenv("BLS_API_FALLBACK_INTERVAL_SECONDS", "14400")))
     timeout = aiohttp.ClientTimeout(total=45, connect=12, sock_read=35)
     retry_delay = interval
     await asyncio.sleep(25)
     while True:
         next_sleep = interval
         bls_health = collector.source_health.get("US BLS Employment Situation", {})
-        if bls_health.get("status") != "ok":
+        bls_api_health = collector.source_health.get("BLS Employment API", {})
+        if bls_health.get("status") != "ok" and bls_api_health.get("status") != "ok":
+            started = time.perf_counter()
+            attempted_at = datetime.now(timezone.utc).isoformat()
+            try:
+                bls_started = time.perf_counter()
+                log.info("BLS Public Data API employment fallback started")
+                bls_metrics = await fetch_latest_bls_employment_metrics(session)
+                bls_period = datetime.strptime(bls_metrics["reference_month"], "%B %Y").strftime("%Y-%m")
+                bls_item = {
+                    "id": "bls-employment-" + bls_period,
+                    "title": "The Employment Situation - " + bls_metrics["reference_month"],
+                    "source": bls_metrics["source"],
+                    "source_url": bls_metrics["source_url"],
+                    "link": "https://www.bls.gov/news.release/empsit.nr0.htm",
+                    "published": datetime.now(timezone.utc).isoformat(),
+                    "timestamp_type": "server_detection_time",
+                    "release_metrics": bls_metrics,
+                }
+                publication = await publish_employment_update(bls_item, hub, store)
+                collector._set_source_health(
+                    "BLS Employment API", "ok",
+                    last_success=datetime.now(timezone.utc).isoformat(),
+                    last_attempt=attempted_at,
+                    last_ms=round((time.perf_counter() - bls_started) * 1000, 2),
+                    data_period=bls_period,
+                    reference_month=bls_metrics["reference_month"],
+                    payroll_change=bls_metrics["nonfarm_payroll_change"],
+                    unemployment_rate=bls_metrics["unemployment_rate_percent"],
+                    average_hourly_earnings=bls_metrics["average_hourly_earnings_usd"],
+                    transport="official BLS Public Data API v1",
+                    attached_events=publication["attached_events"],
+                    standalone_published=publication["standalone_published"],
+                    data_vintage=bls_metrics.get("data_vintage"),
+                    last_error=None,
+                )
+                collector.source_health["FRED Employment CSV"] = {
+                    "status": "standby",
+                    "standby_reason": "Official BLS Public Data API v1 supplied current employment series",
+                    "transport": "direct FRED public CSV export",
+                    "last_checked": datetime.now(timezone.utc).isoformat(),
+                }
+                log.info(
+                    "BLS employment data published: period=%s payroll_change=%s unemployment=%.1f%% earnings=$%.2f attached_events=%d standalone=%s",
+                    bls_period, bls_metrics["nonfarm_payroll_change"],
+                    bls_metrics["unemployment_rate_percent"],
+                    bls_metrics["average_hourly_earnings_usd"],
+                    publication["attached_events"], publication["standalone_published"],
+                )
+                await asyncio.sleep(interval)
+                continue
+            except asyncio.CancelledError:
+                raise
+            except Exception as bls_exc:
+                collector._set_source_health(
+                    "BLS Employment API", "error",
+                    last_attempt=attempted_at,
+                    last_error=(str(bls_exc).strip() or type(bls_exc).__name__)[:180],
+                    last_ms=round((time.perf_counter() - started) * 1000, 2),
+                    transport="official BLS Public Data API v1",
+                )
+                log.warning("BLS Public Data API employment fallback failed: %s: %s",
+                            type(bls_exc).__name__, str(bls_exc)[:180])
+
             started = time.perf_counter()
             attempted_at = datetime.now(timezone.utc).isoformat()
             prior = collector.source_health.get("FRED Employment CSV", {})
@@ -149,7 +266,7 @@ async def run_fred_csv_fallback(session, store, hub, collector):
                         "forecast_status": "not_available_from_fred_series",
                     },
                 }
-                publication = await publish_fred_employment_update(item, hub, store)
+                publication = await publish_employment_update(item, hub, store)
                 attached = publication["attached_events"]
                 collector._set_source_health(
                     "FRED Employment CSV", "ok",
