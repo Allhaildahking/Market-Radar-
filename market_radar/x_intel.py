@@ -11,7 +11,7 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit
 import feedparser
-from .collector import normalize, published_is_fresh
+from .collector import normalize, published_is_fresh, retry_after_seconds
 from .intelligence import source_event
 from .cross_source import publish_source_event
 from .latency import metrics
@@ -55,6 +55,15 @@ def _original_x_url(value):
     return value
 
 
+def _bridge_retry_delay(status, retry_after=None):
+    """Back off aggressively when a public RSS bridge blocks or throttles us."""
+    if status == 429:
+        return retry_after_seconds(retry_after, fallback=900, minimum=900, maximum=21600)
+    if status in {403, 404}:
+        return 21600
+    return retry_after_seconds(retry_after, fallback=300, minimum=60, maximum=3600)
+
+
 class XIntel:
     def __init__(self, session, store, hub, discovery=None):
         self.session, self.store, self.hub = session, store, hub
@@ -76,6 +85,7 @@ class XIntel:
         self.rejected_irrelevant = 0
         self.last_post_at = None
         self.source_health = {}
+        self.retry_until = {}
 
     async def run(self):
         if not self.enabled:
@@ -84,12 +94,34 @@ class XIntel:
         while True:
             cycle_errors = []
             for handle in self.handles:
+                remaining = self.retry_until.get(handle, 0) - time.monotonic()
+                if remaining > 0:
+                    prior = self.source_health.get(handle, {})
+                    self.source_health[handle] = {
+                        **prior, "status": "cooldown",
+                        "cooldown_seconds": round(remaining),
+                    }
+                    continue
                 started = time.perf_counter()
                 try:
                     url = self.template.format(handle=handle)
                     async with self.session.get(url, headers={"User-Agent": "MarketRadar/1.0 (permitted RSS reader)"}) as response:
+                        if response.status in {403, 404, 429, 500, 502, 503, 504}:
+                            delay = _bridge_retry_delay(response.status, response.headers.get("Retry-After"))
+                            self.retry_until[handle] = time.monotonic() + delay
+                            status = "rate_limited" if response.status == 429 else "blocked" if response.status in {403, 404} else "degraded"
+                            error = f"HTTP {response.status}; retrying after {delay}s"
+                            self.source_health[handle] = {
+                                **self.source_health.get(handle, {}),
+                                "status": status, "last_error": error,
+                                "http_status": response.status, "cooldown_seconds": delay,
+                            }
+                            cycle_errors.append(f"{handle}: {error}")
+                            log.warning("X bridge %s returned HTTP %s; backing off for %ss", handle, response.status, delay)
+                            continue
                         response.raise_for_status()
                         parsed = feedparser.parse(await response.read())
+                    self.retry_until.pop(handle, None)
                     for entry in reversed(parsed.entries):
                         item = normalize("X @" + handle, entry)
                         if not item:
@@ -152,15 +184,18 @@ class XIntel:
 
     def status(self):
         state = (
-            "error" if self.enabled and self.last_error else
+            "error" if self.enabled and any(v.get("status") in {"error", "blocked", "degraded"} for v in self.source_health.values()) else
+            "rate_limited" if self.enabled and any(v.get("status") in {"rate_limited", "cooldown"} for v in self.source_health.values()) else
             "connected" if self.enabled and self.last_success else
             "connecting" if self.enabled else
             "not_configured" if not self.template else
             "watchlist_missing" if not self.handles else "disabled"
         )
         message = (
-            "One or more X watchlist polls failed; inspect per-handle source health and the last error."
-            if self.enabled and self.last_error else
+            "One or more X watchlist feeds are blocked or degraded; inspect per-handle source health and cooldowns."
+            if self.enabled and any(v.get("status") in {"error", "blocked", "degraded"} for v in self.source_health.values()) else
+            "The RSS bridge is rate-limited; polling is paused for affected accounts to avoid hammering it."
+            if self.enabled and any(v.get("status") in {"rate_limited", "cooldown"} for v in self.source_health.values()) else
             "RSS bridge reachable; only timestamped original posts inside the live window are admitted."
             if self.enabled and self.last_success else
             "Bridge configured; waiting for first successful poll."
