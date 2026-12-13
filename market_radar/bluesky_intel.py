@@ -21,7 +21,7 @@ from .latency import metrics
 from .x_intel import rewrite_x_headline
 
 log = logging.getLogger("market_radar.bluesky")
-API = "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts"
+API_HOSTS = ("https://api.bsky.app/xrpc/app.bsky.feed.searchPosts", "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts")
 DEFAULT_QUERIES = ("bitcoin", "Federal Reserve inflation", "gold XAUUSD", "crypto markets")
 
 
@@ -103,12 +103,23 @@ class BlueskyIntel:
         timeout = aiohttp.ClientTimeout(total=15, connect=5)
         headers = {"User-Agent": "MarketRadar/1.0 (public Bluesky market intelligence)",
                    "Accept": "application/json"}
-        async with self.session.get(API, params=params, headers=headers, timeout=timeout) as response:
-            response.raise_for_status()
-            payload = await response.json(content_type=None)
-        if not isinstance(payload, dict) or not isinstance(payload.get("posts"), list):
-            raise ValueError("Bluesky search returned an unexpected response")
-        return payload["posts"]
+        errors = []
+        for endpoint in API_HOSTS:
+            try:
+                async with self.session.get(endpoint, params=params, headers=headers, timeout=timeout) as response:
+                    if response.status in {403, 404, 502, 503, 504}:
+                        errors.append(f"{endpoint}: HTTP {response.status}")
+                        continue
+                    response.raise_for_status()
+                    payload = await response.json(content_type=None)
+                if not isinstance(payload, dict) or not isinstance(payload.get("posts"), list):
+                    raise ValueError("Bluesky search returned an unexpected response")
+                return payload["posts"]
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                errors.append(f"{endpoint}: {str(exc).strip() or type(exc).__name__}")
+        raise RuntimeError("All Bluesky public API hosts failed: " + " | ".join(errors)[:400])
 
     async def run(self):
         while True:
