@@ -74,12 +74,19 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         degraded_sources = [name for name in critical_sources if collector.source_health.get(name, {}).get("status") != "ok"]
         gdelt_state = gdelt.status() if gdelt else {"enabled": False}
         bluesky_state = xintel.status()
+        bls_employment_state = collector.source_health.get("BLS Employment API", {"status": "not_started"})
         fred_state = collector.source_health.get("FRED Employment CSV", {"status": "not_started"})
+        employment_fallback_ok = bls_employment_state.get("status") == "ok" or fred_state.get("status") in {"ok", "standby"}
         degraded_components = []
         if calendar_degraded:
             degraded_components.append("economic_calendar")
         if degraded_sources:
-            degraded_components.append("bls_primary_release")
+            unresolved_bls_sources = [
+                name for name in degraded_sources
+                if not (name == "US BLS Employment Situation" and employment_fallback_ok)
+            ]
+            if unresolved_bls_sources:
+                degraded_components.append("bls_primary_release")
         if gdelt_state.get("enabled") and (
             gdelt_state.get("rate_limited")
             or gdelt_state.get("last_error")
@@ -88,8 +95,10 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             degraded_components.append("gdelt_discovery")
         if bluesky_state.get("enabled") and bluesky_state.get("state") == "error":
             degraded_components.append("bluesky_ingestion")
-        if fred_state.get("status") == "error":
-            degraded_components.append("fred_employment_fallback")
+        if not employment_fallback_ok and (
+            bls_employment_state.get("status") == "error" or fred_state.get("status") == "error"
+        ):
+            degraded_components.append("employment_data_fallback")
         degraded = bool(degraded_components)
         return web.json_response({
             "status": "degraded" if degraded else "ok", "service": "market-radar",
@@ -104,6 +113,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "source_freshness": {name: {key: state.get(key) for key in ("status","last_success","last_checked","last_error","consecutive_failures","lag_ms","last_ms") if key in state}
                                  for name,state in collector.source_health.items()},
             "bluesky": bluesky_state,
+            "bls_employment": bls_employment_state,
             "fred_employment": fred_state,
             # Compatibility alias for older clients; provider metadata identifies Bluesky.
             "x_intel": bluesky_state,
@@ -166,6 +176,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         return web.json_response({
             "rss": collector.source_health,
             "bluesky": bluesky_state,
+            "bls_employment": collector.source_health.get("BLS Employment API", {"status": "not_started"}),
             "fred_employment": collector.source_health.get("FRED Employment CSV", {"status": "not_started"}),
             # Keep the old key during the frontend transition; it is not an X feed.
             "x": bluesky_state,

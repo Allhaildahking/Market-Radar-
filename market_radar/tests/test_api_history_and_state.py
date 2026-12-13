@@ -144,6 +144,9 @@ def test_sources_api_exposes_bluesky_and_fred_health_without_mislabeling_provide
     class Collector:
         source_health = {
             "FRED Employment CSV": {
+                "status": "standby", "standby_reason": "BLS API is primary fallback",
+            },
+            "BLS Employment API": {
                 "status": "ok", "last_success": "2026-12-13T21:00:00+00:00",
                 "data_period": "2026-11", "attached_events": 1,
             }
@@ -161,7 +164,8 @@ def test_sources_api_exposes_bluesky_and_fred_health_without_mislabeling_provide
 
     assert data["bluesky"]["platform"] == "bluesky"
     assert data["bluesky"]["published"] == 12
-    assert data["fred_employment"]["status"] == "ok"
-    assert data["fred_employment"]["data_period"] == "2026-11"
+    assert data["bls_employment"]["status"] == "ok"
+    assert data["bls_employment"]["data_period"] == "2026-11"
+    assert data["fred_employment"]["status"] == "standby"
     # Backward compatibility must not imply that this provider is X.
     assert data["x"]["platform"] == "bluesky"
