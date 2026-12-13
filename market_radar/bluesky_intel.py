@@ -118,6 +118,7 @@ class BlueskyIntel:
             for query in self.queries:
                 try:
                     posts = await self._search(query)
+                    self.source_health[query] = {"status": "ok", "last_success": datetime.now(timezone.utc).isoformat(), "posts_returned": len(posts), "published_total": self.published}
                     for post in reversed(posts):
                         item = normalize_bluesky_post(post)
                         if not item:
