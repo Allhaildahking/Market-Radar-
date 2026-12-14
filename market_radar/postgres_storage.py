@@ -485,7 +485,6 @@ class PostgresStore:
         if operation == "mark_telegram_alert_sent":
             item = self._telegram_cache.get(str(args[0]))
             if item: item["status"] = "sent"
-            self._telegram_sent_times.append(datetime.now(timezone.utc))
             return None
         if operation == "mark_telegram_alert_unknown":
             item = self._telegram_cache.get(str(args[0]))
@@ -501,6 +500,7 @@ class PostgresStore:
             if item:
                 item["attempts"] = int(item.get("attempts", 0)) + 1
                 item["last_error"] = str(args[1])[:500]
+                item["status"] = "pending"
                 item["next_attempt_at"] = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp()+max(1,int(args[2])), timezone.utc).isoformat()
             return None
         if operation == "expire_stale_telegram_alerts":
