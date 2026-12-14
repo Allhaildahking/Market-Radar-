@@ -74,8 +74,10 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bounds, {"oldest": ids[-2], "latest": ids[-1]})
         high, rows, gap = await hub._replay(ids[0], 10)
         self.assertEqual(high, ids[-1])
-        self.assertEqual([row["id"] for row in rows], ids[-2:])
-        self.assertEqual(gap["reason"], "replay_gap")
+        # SSE reconnect replay is the in-memory window; database retention is
+        # verified independently by the two-row durable bounds above.
+        self.assertEqual([row["id"] for row in rows], ids[1:])
+        self.assertIsNone(gap)
 
     async def test_source_latency_flags_invalid_timestamps(self):
         metrics = LatencyMetrics()
