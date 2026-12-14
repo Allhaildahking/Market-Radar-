@@ -51,6 +51,11 @@ async def _persist_store_write(store, operation, *args):
         getattr(store, operation)(*args)
 
 
+def _calendar_semantic_payload(event):
+    """Ignore fetch timestamps so unchanged schedules aren't rewritten every poll."""
+    return {key: value for key, value in event.items() if key not in {"fetched_at"}}
+
+
 def _impact(title):
     low = title.lower()
     return "HIGH" if any(k in low for k in IMPACT_HIGH) else "MEDIUM" if any(k in low for k in IMPACT_MED) else "LOW"
@@ -498,7 +503,7 @@ async def _publish_events(hub, events, store=None):
                         updated[key] = value
                 if sources:
                     updated["also_reported_by"] = sources
-                if updated != duplicate:
+                if _calendar_semantic_payload(updated) != _calendar_semantic_payload(duplicate):
                     hub.calendar_events[updated["id"]] = updated
                     await _persist_store_write(store, "save_calendar_event", updated)
                     await hub.publish("calendar", updated)
@@ -529,13 +534,14 @@ async def _publish_events(hub, events, store=None):
                 await _persist_store_write(store, "save_calendar_event", updated)
                 await hub.publish("calendar", updated)
             else:
-                duplicate["also_reported_by"] = sources
-                await _persist_store_write(store, "save_calendar_event", duplicate)
+                if duplicate.get("also_reported_by") != sources:
+                    duplicate["also_reported_by"] = sources
+                    await _persist_store_write(store, "save_calendar_event", duplicate)
             continue
         previous = hub.calendar_events.get(event["id"])
-        hub.calendar_events[event["id"]] = event
-        await _persist_store_write(store, "save_calendar_event", event)
-        if previous != event:
+        if previous is None or _calendar_semantic_payload(previous) != _calendar_semantic_payload(event):
+            hub.calendar_events[event["id"]] = event
+            await _persist_store_write(store, "save_calendar_event", event)
             await hub.publish("calendar", event)
 
     await attach_existing_release_metrics(hub, store)
