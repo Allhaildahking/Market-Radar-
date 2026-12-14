@@ -326,9 +326,13 @@ class PostgresStore:
         return self._execute("""UPDATE telegram_outbox SET status='filtered',last_error=%s
             WHERE alert_id=%s AND status='pending'""", (str(reason)[:500], str(alert_id)))
 
-    def recover_inflight_telegram_alerts(self):
+    def recover_inflight_telegram_alerts(self, boot_at=None):
+        if boot_at:
+            return self._execute("""UPDATE telegram_outbox SET status='unknown',
+                last_error='Pre-restart Telegram alert quarantined to prevent duplicate delivery'
+                WHERE status='sending' OR (status='pending' AND created_at < %s)""", (boot_at,))
         return self._execute("""UPDATE telegram_outbox SET status='unknown',
-            last_error='Process restarted during send; quarantined to prevent duplicate delivery'
+            last_error='Interrupted Telegram send quarantined to prevent duplicate delivery'
             WHERE status='sending'""")
 
     def recent_telegram_sent_count(self):
@@ -494,7 +498,13 @@ class PostgresStore:
             item = self._telegram_cache.get(str(args[0]))
             if item: item["status"] = "filtered"; item["last_error"] = str(args[1])[:500]
             return None
-        if operation == "recover_inflight_telegram_alerts": return 0
+        if operation == "recover_inflight_telegram_alerts":
+            boot_at = args[0] if args else None
+            for item in self._telegram_cache.values():
+                if item.get("status") == "sending" or (boot_at and item.get("status") == "pending" and item.get("created_at", "") < boot_at):
+                    item["status"] = "unknown"
+                    item["last_error"] = "Pre-restart Telegram alert quarantined to prevent duplicate delivery"
+            return 0
         if operation == "retry_telegram_alert":
             item = self._telegram_cache.get(str(args[0]))
             if item:
@@ -525,8 +535,8 @@ class PostgresStore:
         immediate = operation in {"save_item_and_enqueue_telegram_alert", "enqueue_telegram_alert", "claim_telegram_alert", "mark_telegram_alert_sent", "mark_telegram_alert_unknown", "mark_telegram_alert_filtered", "recover_inflight_telegram_alerts", "retry_telegram_alert", "expire_stale_telegram_alerts"}
         with self._lock:
             if operation == "expire_stale_telegram_alerts":
-                age = max(1, int(args[0] if args else kwargs.get("max_age_hours", 6)))
-                cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp()-age*3600, timezone.utc).isoformat()
+                age_minutes = max(1, int(args[0] if args else kwargs.get("max_age_minutes", 10)))
+                cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp()-age_minutes*60, timezone.utc).isoformat()
                 if not any(item.get("status") == "pending" and item.get("created_at", "") < cutoff for item in self._telegram_cache.values()):
                     return 0
             result = self._cache_write(operation, args, kwargs)

@@ -39,16 +39,23 @@ def test_telegram_outbox_is_durable_deduplicated_and_acknowledged(tmp_path):
 def test_restart_quarantines_inflight_alert_without_replaying(tmp_path):
     database = str(tmp_path / "telegram-restart.sqlite3")
     store = Store(database)
+    from datetime import datetime, timedelta, timezone
     store.enqueue_telegram_alert("inflight", "message")
     assert store.claim_telegram_alert("inflight") is True
+    store.enqueue_telegram_alert("legacy-pending", "previous version may have sent this")
+    old_created = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()
+    with store._lock:
+        store.db.execute("UPDATE telegram_outbox SET created_at=? WHERE alert_id=?", (old_created, "legacy-pending"))
+        store.db.commit()
     store.close()
 
     restarted = Store(database)
-    assert restarted.recover_inflight_telegram_alerts() == 1
+    boot_at = datetime.now(timezone.utc).isoformat()
+    assert restarted.recover_inflight_telegram_alerts(boot_at) == 2
     assert restarted.pending_telegram_alerts() == []
     with restarted._lock:
-        status = restarted.db.execute("SELECT status FROM telegram_outbox WHERE alert_id=?", ("inflight",)).fetchone()[0]
-    assert status == "unknown"
+        statuses = dict(restarted.db.execute("SELECT alert_id,status FROM telegram_outbox").fetchall())
+    assert statuses == {"inflight": "unknown", "legacy-pending": "unknown"}
     restarted.close()
 
 
@@ -71,7 +78,7 @@ def test_outbox_worker_retries_explicit_rejection_and_acknowledges_success(monke
             self.errors = []
             self.recovered = 0
 
-        def recover_inflight_telegram_alerts(self):
+        def recover_inflight_telegram_alerts(self, boot_at=None):
             self.recovered += 1
             return 0
 
@@ -154,7 +161,7 @@ def test_worker_quarantines_ambiguous_send_result_instead_of_replaying(monkeypat
                          "source": "Reuters", "source_url": "https://www.reuters.com/markets/",
                          "published": now, "detected": now, "level": "HIGH", "score": 92,
                          "summary": "The Federal Reserve announced an unexpected policy-rate cut."}}
-        def recover_inflight_telegram_alerts(self): return 0
+        def recover_inflight_telegram_alerts(self, boot_at=None): return 0
         def expire_stale_telegram_alerts(self, age): return 0
         def pending_telegram_alerts(self, limit=25):
             return [dict(self.alert)] if self.status == "pending" else []
@@ -293,6 +300,38 @@ def test_postgres_story_and_alert_are_committed_together():
         raise
 
 
+
+
+def test_postgres_idle_mode_expires_pending_alerts_after_ten_minutes():
+    import asyncio
+    import os
+    from datetime import datetime, timedelta, timezone
+    import pytest
+    from market_radar.postgres_storage import PostgresStore
+
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        pytest.skip("Postgres integration test requires DATABASE_URL")
+    store = PostgresStore(database_url)
+    story_id = "stale-" + datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f")
+    item = {
+        "id": story_id, "dedupe_key": story_id, "title": "Stale test story from Reuters",
+        "source": "Reuters", "source_url": "https://www.reuters.com/test/stale",
+        "published": (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat(),
+        "detected": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        store.save_item_and_enqueue_telegram_alert(item, "stale test alert")
+        old_created = (datetime.now(timezone.utc) - timedelta(minutes=20)).isoformat()
+        store._execute("UPDATE telegram_outbox SET created_at=%s WHERE alert_id=%s", (old_created, story_id))
+        asyncio.run(store.enable_idle_mode())
+        asyncio.run(store.write("expire_stale_telegram_alerts", 10))
+        status = store._execute("SELECT status FROM telegram_outbox WHERE alert_id=%s", (story_id,), "one")
+        assert status[0] == "expired"
+    finally:
+        store._execute("DELETE FROM telegram_outbox WHERE alert_id=%s", (story_id,))
+        store._execute("DELETE FROM seen WHERE item_id=%s", (story_id,))
+        store.close()
 
 def test_alert_policy_rejects_unverified_social_stale_and_keyword_only_items():
     from datetime import datetime, timedelta, timezone

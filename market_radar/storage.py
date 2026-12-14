@@ -475,11 +475,12 @@ class Store:
             self.db.commit()
             return cursor.rowcount
 
-    def recover_inflight_telegram_alerts(self):
+    def recover_inflight_telegram_alerts(self, boot_at=None):
         with self._lock:
             cursor = self.db.execute("""UPDATE telegram_outbox SET status='unknown',
-                last_error='Process restarted during send; quarantined to prevent duplicate delivery'
-                WHERE status='sending'""")
+                last_error='Pre-restart Telegram alert quarantined to prevent duplicate delivery'
+                WHERE status='sending' OR (status='pending' AND ? IS NOT NULL AND created_at < ?)""",
+                (boot_at, boot_at))
             self.db.commit()
             return cursor.rowcount
 
