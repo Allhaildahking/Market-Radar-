@@ -110,24 +110,25 @@ def test_calendar_api_hides_legacy_statistics_canada_boilerplate():
     assert [event["id"] for event in data["events"]] == ["valid"]
 
 
-def test_market_state_restores_persisted_tape_after_hub_restart():
-    class DurableStore(FakeStore):
+def test_market_state_uses_only_in_memory_data_and_never_queries_store():
+    class NoQueryStore(FakeStore):
         def latest_stream_events_by_type(self, event_types, limit=100):
-            rows = [
-                {"id": 11, "event": "liquidation", "data": {"id": "liq-persisted", "symbol": "BTCUSDT"}},
-                {"id": 12, "event": "liquidation_summary", "data": {"total_usd": 4567}},
-                {"id": 13, "event": "ticker", "data": {"symbol": "BTCUSDT", "price": 101000}},
-            ]
-            return [row for row in rows if row["event"] in event_types][-limit:]
+            raise AssertionError("dashboard refresh must not query Postgres")
+        def latest_stream_events(self, limit=500):
+            raise AssertionError("dashboard refresh must not query Postgres")
 
-    # A newly started API process has an empty in-memory EventHub, but its
-    # SQLite event history must still populate the first market-state snapshot.
-    app = build_app(EventHub(), DurableStore([]), object(), object())
-    data = asyncio.run(_request(app, "/api/market-state"))
+    async def scenario():
+        hub = EventHub()
+        await hub.publish("liquidation", {"id": "liq-live", "symbol": "BTCUSDT"})
+        await hub.publish("liquidation_summary", {"total_usd": 4567})
+        await hub.publish("ticker", {"symbol": "BTCUSDT", "price": 101000})
+        app = build_app(hub, NoQueryStore([]), object(), object())
+        data = await _request(app, "/api/market-state")
+        assert data["liquidations"][0]["id"] == "liq-live"
+        assert data["liquidation_summary"]["total_usd"] == 4567
+        assert data["tickers"]["BTCUSDT"]["price"] == 101000
 
-    assert data["liquidations"][0]["id"] == "liq-persisted"
-    assert data["liquidation_summary"]["total_usd"] == 4567
-    assert data["tickers"]["BTCUSDT"]["price"] == 101000
+    asyncio.run(scenario())
 
 
 def test_api_root_identifies_the_service():
@@ -169,3 +170,17 @@ def test_sources_api_exposes_bluesky_and_fred_health_without_mislabeling_provide
     assert data["fred_employment"]["status"] == "standby"
     # Backward compatibility must not imply that this provider is X.
     assert data["x"]["platform"] == "bluesky"
+
+
+def test_health_check_does_not_query_database():
+    class NoQueryStore(FakeStore):
+        def stream_event_bounds(self):
+            raise AssertionError("health check must not query Postgres")
+    class Collector:
+        source_health = {}
+    class Bluesky:
+        def status(self): return {"enabled": False, "state": "disabled"}
+    app = build_app(EventHub(), NoQueryStore([]), Collector(), Bluesky())
+    data = asyncio.run(_request(app, "/health"))
+    assert data["stream"]["ticker_storage"] == "memory_only"
+    assert data["stream"]["durable_replay"] is False
