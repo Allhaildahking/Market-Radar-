@@ -28,6 +28,29 @@ def test_telegram_outbox_is_durable_deduplicated_and_acknowledged(tmp_path):
     assert reopened.pending_telegram_alerts() == []
     reopened.close()
 
+    restarted = Store(database)
+    assert restarted.pending_telegram_alerts() == []
+    with restarted._lock:
+        status = restarted.db.execute("SELECT status FROM telegram_outbox WHERE alert_id=?", ("alert-1",)).fetchone()[0]
+    assert status == "sent"
+    restarted.close()
+
+
+def test_restart_quarantines_inflight_alert_without_replaying(tmp_path):
+    database = str(tmp_path / "telegram-restart.sqlite3")
+    store = Store(database)
+    store.enqueue_telegram_alert("inflight", "message")
+    assert store.claim_telegram_alert("inflight") is True
+    store.close()
+
+    restarted = Store(database)
+    assert restarted.recover_inflight_telegram_alerts() == 1
+    assert restarted.pending_telegram_alerts() == []
+    with restarted._lock:
+        status = restarted.db.execute("SELECT status FROM telegram_outbox WHERE alert_id=?", ("inflight",)).fetchone()[0]
+    assert status == "unknown"
+    restarted.close()
+
 
 def test_outbox_worker_retries_explicit_rejection_and_acknowledges_success(monkeypatch):
     import asyncio
@@ -206,7 +229,7 @@ def test_live_x_and_discovery_sources_use_the_same_durable_outbox(tmp_path, monk
         now = datetime.now(timezone.utc).isoformat()
         item = {
             "id": "x-live-story", "source": "X @federalreserve",
-            "title": "Bitcoin crashes 20% after major liquidation",
+            "title": "Bitcoin crashes 20% after major market-wide liquidation wave hits exchanges",
             "summary": "A live market-moving post", "link": "https://x.com/market_account/status/1",
             "published": now, "detected": now, "level": "HIGH", "score": 75,
             "assets": ["CRYPTO"], "reason": "crypto drawdown",
