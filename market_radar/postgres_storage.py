@@ -566,6 +566,8 @@ class PostgresStore:
         try:
             return await loop.run_in_executor(self._writer_executor, lambda: getattr(self, operation)(*args, **kwargs))
         except Exception:
+            if operation in {"save_item_and_enqueue_telegram_alert", "enqueue_telegram_alert", "claim_telegram_alert", "mark_telegram_alert_sent", "mark_telegram_alert_unknown", "mark_telegram_alert_filtered", "recover_inflight_telegram_alerts", "retry_telegram_alert", "expire_stale_telegram_alerts"}:
+                raise
             with self._lock:
                 self._pending_writes.append((operation, args, kwargs, None))
             return result
