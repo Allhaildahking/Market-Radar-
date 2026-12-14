@@ -75,7 +75,7 @@ class EventHub:
         rows=[p for p in self.recent if p["id"]>last_id and p["id"]<=high and _reader_visible_packet(p)]; gap=None
         if last_id>0 and last_id<oldest-1:
             gap={"reason":"replay_buffer_expired","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
-        elif last_id == 0 and high > limit:
+        elif last_id == 0 and len(rows) > limit:
             gap={"reason":"initial_replay_truncated","requested_after":0,"oldest_available":oldest,"latest_available":high}
             rows=rows[-limit:]
         elif len(rows)>limit:
