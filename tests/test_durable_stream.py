@@ -37,7 +37,9 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
         hub = EventHub(store=self.store)
         first = await hub.publish("ticker", {"symbol": "BTCUSDT", "price": 99000})
         second = await hub.publish("liquidation", {"symbol": "BTCUSDT", "side": "SELL"})
-        self.assertGreater(second, first)
+        self.assertIsNone(first)  # quotes are process-memory only
+        self.assertEqual(hub.latest_tickers["BTCUSDT"]["price"], 99000)
+        self.assertIsInstance(second, int)
 
         await self.store.stop_writer()
         self.store.close()
@@ -45,14 +47,14 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
         await self.store.start_writer()
         restarted = EventHub(store=self.store)
         third = await restarted.publish("news", {"title": "Fed decision"})
-        snapshot = self.store.stream_replay_snapshot(first, 10)
+        snapshot = self.store.stream_replay_snapshot(0, 10)
         self.assertEqual([row["id"] for row in snapshot["events"]], [second, third])
         self.assertEqual([row["event"] for row in snapshot["events"]], ["liquidation", "news"])
         self.assertGreater(third, second)
 
     async def test_initial_replay_returns_latest_bounded_window(self):
         hub = EventHub(store=self.store)
-        ids = [await hub.publish("ticker", {"n": n}) for n in range(8)]
+        ids = [await hub.publish("liquidation", {"n": n}) for n in range(8)]
         high, rows, gap = await hub._replay(0, 3)
         self.assertEqual(high, ids[-1])
         self.assertEqual([row["id"] for row in rows], ids[-3:])
@@ -67,7 +69,7 @@ class DurableStreamTests(unittest.IsolatedAsyncioTestCase):
     async def test_stream_log_retention_keeps_latest_cursors_and_signals_gaps(self):
         self.store.stream_event_max_rows = 2
         hub = EventHub(store=self.store)
-        ids = [await hub.publish("ticker", {"n": n}) for n in range(4)]
+        ids = [await hub.publish("liquidation", {"n": n}) for n in range(4)]
         bounds = self.store.stream_event_bounds()
         self.assertEqual(bounds, {"oldest": ids[-2], "latest": ids[-1]})
         high, rows, gap = await hub._replay(ids[0], 10)
