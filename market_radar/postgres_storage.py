@@ -377,7 +377,7 @@ class PostgresStore:
                 cur.execute("SELECT alert_id,message,attempts,next_attempt_at,created_at,status,last_error FROM telegram_outbox WHERE status='pending'")
                 self._telegram_cache = {str(row[0]): {"alert_id": str(row[0]), "message": row[1], "attempts": int(row[2]), "next_attempt_at": row[3], "created_at": row[4], "status": row[5], "last_error": row[6]} for row in cur.fetchall()}
                 cur.execute("SELECT COALESCE(MAX(event_id),0) FROM stream_events")
-                self._next_memory_event_id = int(cur.fetchone()[0])
+                self._next_memory_event_id = max(int(cur.fetchone()[0]), int(datetime.now(timezone.utc).timestamp()*1000))
         self._idle_mode = True
 
     async def start_writer(self, max_queue_size=5000):
