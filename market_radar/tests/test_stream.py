@@ -166,3 +166,15 @@ def test_postgres_sse_cursor_uses_monotonic_process_epoch_not_database_identity(
     monkeypatch.setattr("market_radar.stream.time.time", lambda: 1765700000.0)
     hub = EventHub(store=Store())
     assert hub.sequence == 1765700000000
+
+
+def test_epoch_based_sse_cursor_does_not_fake_an_initial_replay_gap():
+    hub = EventHub(replay_size=10)
+    hub.sequence = 1_797_239_366_352
+    async def seed():
+        await hub.publish("news", {"title": "one cached event"})
+    asyncio.run(seed())
+    high, rows, gap = hub.replay_plan(0, 100)
+    assert high == 1_797_239_366_353
+    assert len(rows) == 1
+    assert gap is None
