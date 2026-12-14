@@ -80,8 +80,8 @@ def telegram_alert_eligibility(item, now=None):
         return False, "publication timestamp missing or invalid", False
 
     text = (title + " " + summary).lower()
-    action = re.search(r"\b(signs?|agrees? to|reaches?|announces?|raises?|cuts?|hikes?|slashes?|halts?|suspends?|defaults?|intervenes?|approves?|imposes?|lifts?|bans?|attacks?|strikes?|closes?|shuts?|blocks?|sanctions?|seizes?|rescinds?|files? for bankruptcy|breaches?|hacks?)\b", text)
-    event = re.search(r"\b(federal reserve|central bank|interest rates?|policy rate|rate decision|inflation|consumer prices?|payrolls?|employment report|unemployment|nonfarm|gdp|trade deal|trade agreement|tariffs?|sanctions?|opec|oil supply|oil exports?|strait of hormuz|sovereign debt|default|bank failure|systemic bank|bitcoin etf|spot etf|exchange hack|market closure|capital controls?|currency intervention|government bond)\b", text)
+    action = re.search(r"\b(signs?|agrees? to|reaches?|announces?|raises?|cuts?|hikes?|crashes?|slashes?|halts?|suspends?|defaults?|intervenes?|approves?|imposes?|lifts?|bans?|attacks?|strikes?|closes?|shuts?|blocks?|sanctions?|seizes?|rescinds?|files? for bankruptcy|breaches?|hacks?)\b", text)
+    event = re.search(r"\b(federal reserve|central bank|interest rates?|policy rate|rate decision|inflation|consumer prices?|payrolls?|employment report|unemployment|nonfarm|gdp|trade deal|trade agreement|tariffs?|sanctions?|opec|oil supply|oil exports?|strait of hormuz|sovereign debt|default|bank failure|systemic bank|bitcoin etf|spot etf|exchange hack|market closure|bitcoin|crypto|capital controls?|currency intervention|government bond)\b", text)
     try:
         score = float(item.get("score") or 0)
     except (TypeError, ValueError):
