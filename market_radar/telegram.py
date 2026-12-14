@@ -214,7 +214,9 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
             count_fn = getattr(store, "recent_telegram_sent_count", None)
             sent_last_hour = count_fn() if callable(count_fn) else 0
             if sent_last_hour >= 5 and not official_release:
-                break
+                # Keep scanning: a major official release later in this batch
+                # must still bypass the ordinary-alert cap.
+                continue
             claim = getattr(store, "claim_telegram_alert", None)
             if callable(claim):
                 claimed = await write_store(store, "claim_telegram_alert", alert_id)
