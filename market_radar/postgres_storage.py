@@ -358,13 +358,20 @@ class PostgresStore:
         next_iso = datetime.fromtimestamp(next_at, timezone.utc).isoformat()
         self._execute("""UPDATE telegram_outbox SET attempts=attempts+1,
             next_attempt_at=%s,last_error=%s
-            WHERE alert_id=%s AND status='pending'""",
+            WHERE alert_id=%s AND status IN ('pending','sending')""",
             (next_iso, str(error)[:500], str(alert_id)))
 
     def mark_telegram_alert_sent(self, alert_id):
         now = datetime.now(timezone.utc).isoformat()
         self._execute("""UPDATE telegram_outbox SET status='sent',sent_at=%s,last_error=NULL
-            WHERE alert_id=%s AND status='pending'""", (now, str(alert_id)))
+            WHERE alert_id=%s AND status='sending'""", (now, str(alert_id)))
+        if self._idle_mode:
+            with self._lock:
+                self._telegram_sent_times.append(datetime.fromisoformat(now))
+                cached = self._telegram_cache.get(str(alert_id))
+                if cached:
+                    cached["status"] = "sent"
+                    cached["sent_at"] = now
 
     def source_headers(self, source):
         if self._idle_mode:
