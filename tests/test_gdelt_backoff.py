@@ -1,6 +1,6 @@
 import unittest
 
-from market_radar.gdelt import GDELTDiscovery, GOOGLE_TIMEOUT, REQUEST_TIMEOUT, parse_retry_after
+from market_radar.gdelt import GDELTDiscovery, GOOGLE_TIMEOUT, PUBLISHER_TIMEOUT, REQUEST_TIMEOUT, YAHOO_TIMEOUT, parse_retry_after
 
 
 class GDELTBackoffTests(unittest.TestCase):
@@ -29,6 +29,8 @@ class GDELTBackoffTests(unittest.TestCase):
         self.assertEqual(GOOGLE_TIMEOUT.total, 20)
         self.assertEqual(GOOGLE_TIMEOUT.connect, 6)
         self.assertEqual(GOOGLE_TIMEOUT.sock_read, 15)
+        self.assertEqual(YAHOO_TIMEOUT.total, 15)
+        self.assertEqual(PUBLISHER_TIMEOUT.total, 12)
 
     def test_success_resets_failure_state(self):
         discovery = GDELTDiscovery(None, None, None, interval=900, queries=["gold"])
