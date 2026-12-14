@@ -120,6 +120,8 @@ class Telegram:
         }
         async with self.session.post(url, json=payload) as response:
             body = await response.text()
+            if response.status >= 500:
+                raise RuntimeError(f"Telegram HTTP {response.status}; delivery outcome may be ambiguous")
             if response.status >= 300:
                 raise TelegramRejected(f"Telegram HTTP {response.status}: {body[:300]}")
             try:
