@@ -304,14 +304,40 @@ class PostgresStore:
             VALUES (%s,%s,'pending',0,%s,%s) ON CONFLICT(alert_id) DO NOTHING""",
             (str(alert_id), str(message), now, now)) == 1
 
-    def expire_stale_telegram_alerts(self, max_age_hours=6):
-        cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - max(1, int(max_age_hours)) * 3600, timezone.utc).isoformat()
+    def expire_stale_telegram_alerts(self, max_age_minutes=10):
+        cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - max(1, int(max_age_minutes)) * 60, timezone.utc).isoformat()
         return self._execute(
             """UPDATE telegram_outbox SET status='expired',
-               last_error='Expired before delivery; review fresh alerts only'
+               last_error='Expired before delivery; older than the 10-minute alert window'
                WHERE status='pending' AND created_at < %s""",
             (cutoff,),
         )
+
+    def claim_telegram_alert(self, alert_id):
+        return self._execute("""UPDATE telegram_outbox SET status='sending'
+            WHERE alert_id=%s AND status='pending'""", (str(alert_id),)) == 1
+
+    def mark_telegram_alert_unknown(self, alert_id, reason):
+        return self._execute("""UPDATE telegram_outbox SET status='unknown',last_error=%s
+            WHERE alert_id=%s AND status='sending'""", (str(reason)[:500], str(alert_id)))
+
+    def mark_telegram_alert_filtered(self, alert_id, reason):
+        return self._execute("""UPDATE telegram_outbox SET status='filtered',last_error=%s
+            WHERE alert_id=%s AND status='pending'""", (str(reason)[:500], str(alert_id)))
+
+    def recover_inflight_telegram_alerts(self):
+        return self._execute("""UPDATE telegram_outbox SET status='unknown',
+            last_error='Process restarted during send; quarantined to prevent duplicate delivery'
+            WHERE status='sending'""")
+
+    def recent_telegram_sent_count(self):
+        if self._idle_mode:
+            cutoff = datetime.now(timezone.utc).timestamp() - 3600
+            self._telegram_sent_times = [value for value in self._telegram_sent_times if value.timestamp() >= cutoff]
+            return len(self._telegram_sent_times)
+        cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - 3600, timezone.utc).isoformat()
+        row = self._execute("SELECT COUNT(*) FROM telegram_outbox WHERE status='sent' AND sent_at >= %s", (cutoff,), "one")
+        return int(row[0] or 0)
 
     def pending_telegram_alerts(self, limit=25):
         if self._idle_mode:
@@ -319,11 +345,13 @@ class PostgresStore:
             rows = [dict(item) for item in self._telegram_cache.values() if item.get("status") == "pending" and item.get("next_attempt_at", "") <= now]
             return sorted(rows, key=lambda x: x.get("created_at", ""))[:max(1, min(int(limit), 100))]
         now = datetime.now(timezone.utc).isoformat()
-        rows = self._execute("""SELECT alert_id,message,attempts FROM telegram_outbox
-            WHERE status='pending' AND next_attempt_at <= %s
-            ORDER BY created_at ASC LIMIT %s""",
+        rows = self._execute("""SELECT o.alert_id,o.message,o.attempts,s.payload::text FROM telegram_outbox o
+            LEFT JOIN seen s ON s.item_id=o.alert_id
+            WHERE o.status='pending' AND o.next_attempt_at <= %s
+            ORDER BY o.created_at ASC LIMIT %s""",
             (now, max(1, min(int(limit), 100))), "all")
-        return [{"alert_id": row[0], "message": row[1], "attempts": int(row[2])} for row in rows]
+        return [{"alert_id": row[0], "message": row[1], "attempts": int(row[2]),
+                 "item": json.loads(row[3]) if row[3] else None} for row in rows]
 
     def retry_telegram_alert(self, alert_id, error, delay_seconds):
         next_at = (datetime.now(timezone.utc).timestamp() + max(1, int(delay_seconds)))
