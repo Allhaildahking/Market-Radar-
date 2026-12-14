@@ -327,10 +327,13 @@ class PostgresStore:
             WHERE alert_id=%s AND status='pending'""", (str(reason)[:500], str(alert_id)))
 
     def recover_inflight_telegram_alerts(self, boot_at=None):
+        if boot_at:
+            return self._execute("""UPDATE telegram_outbox SET status='unknown',
+                last_error='Pre-restart Telegram alert quarantined to prevent duplicate delivery'
+                WHERE status='sending' OR (status='pending' AND created_at < %s)""", (boot_at,))
         return self._execute("""UPDATE telegram_outbox SET status='unknown',
-            last_error='Pre-restart Telegram alert quarantined to prevent duplicate delivery'
-            WHERE status='sending' OR (status='pending' AND %s IS NOT NULL AND created_at < %s)""",
-            (boot_at, boot_at))
+            last_error='Interrupted Telegram send quarantined to prevent duplicate delivery'
+            WHERE status='sending'""")
 
     def recent_telegram_sent_count(self):
         if self._idle_mode:
