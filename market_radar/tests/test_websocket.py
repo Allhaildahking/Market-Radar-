@@ -120,14 +120,14 @@ def test_shared_market_event_queue_publishes_cross_transport_story_once(tmp_path
         worker = asyncio.create_task(market_event_worker(queue, store, hub, telegram, "MEDIUM"))
         now = datetime.now(timezone.utc)
         await queue.put(market_event(
-            "RSS publisher", "rss", "Fed announces emergency rate decision",
-            "https://example.com/fed?utm_source=rss", published_at=now, detected_at=now,
-            payload={"level": "HIGH", "assets": ["RATES"], "reason": "policy keyword", "delay": "0.1s", "source_type": "central_bank"},
+            "Reuters", "rss", "Federal Reserve cuts policy rate unexpectedly after emergency meeting",
+            "https://www.reuters.com/markets/fed-policy-rate?utm_source=rss", published_at=now, detected_at=now,
+            payload={"level": "HIGH", "score": 92, "assets": ["RATES"], "reason": "confirmed policy decision", "delay": "0.1s", "source_type": "central_bank"},
         ))
         await queue.put(market_event(
-            "WebSocket wire", "ws", "Fed announces emergency rate decision",
-            "http://example.com/fed/", published_at=now, detected_at=now,
-            payload={"level": "HIGH", "assets": ["RATES"], "reason": "policy keyword", "delay": "0.1s", "source_type": "websocket_publisher"},
+            "Reuters wire", "ws", "Federal Reserve cuts policy rate unexpectedly after emergency meeting",
+            "http://www.reuters.com/markets/fed-policy-rate/", published_at=now, detected_at=now,
+            payload={"level": "HIGH", "score": 92, "assets": ["RATES"], "reason": "confirmed policy decision", "delay": "0.1s", "source_type": "websocket_publisher"},
         ))
         await asyncio.wait_for(queue.join(), timeout=2)
         worker.cancel()

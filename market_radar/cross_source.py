@@ -5,6 +5,7 @@ from .storage import write_store
 from .latency import metrics
 from .classifier import classify, apply_event_evolution_score, LEVELS
 from .story_analysis import analyze_story
+from .telegram import telegram_alert_eligibility
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
@@ -105,6 +106,10 @@ async def publish_source_event(item, store, hub):
     # the story insert. This covers RSS, X bridge, GDELT and authenticated webhooks.
     # A failed outbox write therefore rolls back the story insert too; a duplicate
     # delivery cannot strand a story without its notification.
+    related = find_related(item, store)
+    cross_source_duplicate = any(float(row.get("similarity") or 0) >= 0.65 for row in related)
+    alert_allowed, alert_reason, official_release = telegram_alert_eligibility(item)
+    item["telegram_alert_policy"] = {"eligible": alert_allowed, "reason": alert_reason, "official_release": official_release}
     published = item.get("published")
     is_fresh = False
     if published and not item.get("bootstrap_snapshot") and not item.get("historical_seed") and not item.get("stale_archive"):
@@ -123,6 +128,7 @@ async def publish_source_event(item, store, hub):
         is_fresh and level >= minimum
         and item.get("event_type") != "macro_release_snapshot"
         and not item.get("bootstrap_snapshot")
+        and alert_allowed and not cross_source_duplicate
     )
     atomic_alert_writer = getattr(store, "save_item_and_enqueue_telegram_alert", None)
     telegram_configured = bool(os.getenv("TELEGRAM_BOT_TOKEN", "").strip() and os.getenv("TELEGRAM_CHAT_ID", "").strip())
@@ -143,7 +149,6 @@ async def publish_source_event(item, store, hub):
     if item.get("release_metrics"):
         from .calendar import attach_release_metrics_to_calendar
         await attach_release_metrics_to_calendar(hub, item)
-    related = find_related(item, store)
     if not related:
         return item
     def development_type(title):
