@@ -326,10 +326,11 @@ class PostgresStore:
         return self._execute("""UPDATE telegram_outbox SET status='filtered',last_error=%s
             WHERE alert_id=%s AND status='pending'""", (str(reason)[:500], str(alert_id)))
 
-    def recover_inflight_telegram_alerts(self):
+    def recover_inflight_telegram_alerts(self, boot_at=None):
         return self._execute("""UPDATE telegram_outbox SET status='unknown',
-            last_error='Process restarted during send; quarantined to prevent duplicate delivery'
-            WHERE status='sending'""")
+            last_error='Pre-restart Telegram alert quarantined to prevent duplicate delivery'
+            WHERE status='sending' OR (status='pending' AND %s IS NOT NULL AND created_at < %s)""",
+            (boot_at, boot_at))
 
     def recent_telegram_sent_count(self):
         if self._idle_mode:
@@ -494,7 +495,13 @@ class PostgresStore:
             item = self._telegram_cache.get(str(args[0]))
             if item: item["status"] = "filtered"; item["last_error"] = str(args[1])[:500]
             return None
-        if operation == "recover_inflight_telegram_alerts": return 0
+        if operation == "recover_inflight_telegram_alerts":
+            boot_at = args[0] if args else None
+            for item in self._telegram_cache.values():
+                if item.get("status") == "sending" or (boot_at and item.get("status") == "pending" and item.get("created_at", "") < boot_at):
+                    item["status"] = "unknown"
+                    item["last_error"] = "Pre-restart Telegram alert quarantined to prevent duplicate delivery"
+            return 0
         if operation == "retry_telegram_alert":
             item = self._telegram_cache.get(str(args[0]))
             if item:
