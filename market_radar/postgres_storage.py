@@ -1,8 +1,9 @@
 """PostgreSQL-backed storage for Market Radar.
 
-Uses psycopg 3 and a small connection pool. All mutations are committed before
-being acknowledged to the ingestion/SSE pipeline. The private schema is not
-exposed through Supabase's Data API.
+Uses psycopg 3 with a small, zero-minimum connection pool. Runtime reads are
+served from process caches; writes are queued in memory and committed together
+on a 30-minute cadence. The private schema is not exposed through Supabase's
+Data API.
 """
 import asyncio
 import json
@@ -10,7 +11,7 @@ import os
 import inspect
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
-from threading import RLock
+from threading import RLock, local
 
 from psycopg.rows import tuple_row
 from psycopg_pool import ConnectionPool
@@ -21,12 +22,14 @@ class PostgresStore:
         if not database_url or not database_url.startswith(("postgres://", "postgresql://")):
             raise ValueError("DATABASE_URL must be a PostgreSQL connection string")
         self._lock = RLock()
+        self._batch_local = local()
         self.stream_event_max_rows = max(1000, int(os.getenv("STREAM_EVENT_MAX_ROWS", "100000")))
         self.pool = ConnectionPool(
             conninfo=database_url,
-            min_size=1,
+            min_size=0,
             max_size=max(2, min(4, int(os.getenv("DATABASE_POOL_SIZE", "4")))),
             timeout=15,
+            max_idle=60,
             kwargs={"autocommit": True, "row_factory": tuple_row},
             open=True,
         )
@@ -73,15 +76,29 @@ class PostgresStore:
         self._writer_executor = None
         self._write_queue = None
         self._write_task = None
+        self._idle_mode = False
+        self._pending_writes = []
+        self._seen_ids = set()
+        self._seen_dedupe_keys = set()
+        self._source_state_cache = {}
+        self._items_cache = []
+        self._calendar_cache = {}
+        self._telegram_cache = {}
+        self._next_memory_event_id = 0
 
     def _execute(self, sql, params=(), fetch=None):
+        batch_connection = getattr(self._batch_local, "connection", None)
+        if batch_connection is not None:
+            with batch_connection.cursor() as cur:
+                cur.execute(sql, params)
+                if fetch == "one": return cur.fetchone()
+                if fetch == "all": return cur.fetchall()
+                return cur.rowcount
         with self.pool.connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(sql, params)
-                if fetch == "one":
-                    return cur.fetchone()
-                if fetch == "all":
-                    return cur.fetchall()
+                if fetch == "one": return cur.fetchone()
+                if fetch == "all": return cur.fetchall()
                 return cur.rowcount
 
     def save_stream_event(self, event_type, payload):
@@ -161,6 +178,8 @@ class PostgresStore:
         return self._decode_events(rows)
 
     def has_seen(self, item_id):
+        if self._idle_mode:
+            return str(item_id) in self._seen_ids
         return self._execute("SELECT 1 FROM seen WHERE item_id=%s", (item_id,), "one") is not None
 
     def save_item(self, item):
@@ -194,27 +213,35 @@ class PostgresStore:
         item.setdefault("id", dedupe_key)
         encoded = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         now = datetime.now(timezone.utc).isoformat()
+        batch_connection = getattr(self._batch_local, "connection", None)
+        if batch_connection is not None:
+            with batch_connection.cursor() as cur:
+                cur.execute("""INSERT INTO seen
+                    (item_id,source,title,link,published,detected,alert_level,payload,dedupe_key)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s) ON CONFLICT DO NOTHING""",
+                    (item["id"], item["source"], item["title"], item.get("link") or "",
+                     item.get("published"), item["detected"], item.get("level", "LOW"), encoded, dedupe_key))
+                inserted = cur.rowcount == 1
+                if inserted:
+                    cur.execute("""INSERT INTO telegram_outbox
+                        (alert_id,message,status,attempts,next_attempt_at,created_at)
+                        VALUES (%s,%s,'pending',0,%s,%s) ON CONFLICT(alert_id) DO NOTHING""",
+                        (str(item["id"]), str(message), now, now))
+            return inserted
         with self.pool.connection() as conn:
             with conn.transaction():
                 with conn.cursor() as cur:
-                    cur.execute(
-                        """INSERT INTO seen
-                           (item_id,source,title,link,published,detected,alert_level,payload,dedupe_key)
-                           VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)
-                           ON CONFLICT DO NOTHING""",
+                    cur.execute("""INSERT INTO seen
+                        (item_id,source,title,link,published,detected,alert_level,payload,dedupe_key)
+                        VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s) ON CONFLICT DO NOTHING""",
                         (item["id"], item["source"], item["title"], item.get("link") or "",
-                         item.get("published"), item["detected"], item.get("level", "LOW"),
-                         encoded, dedupe_key),
-                    )
+                         item.get("published"), item["detected"], item.get("level", "LOW"), encoded, dedupe_key))
                     inserted = cur.rowcount == 1
                     if inserted:
-                        cur.execute(
-                            """INSERT INTO telegram_outbox
-                               (alert_id,message,status,attempts,next_attempt_at,created_at)
-                               VALUES (%s,%s,'pending',0,%s,%s)
-                               ON CONFLICT(alert_id) DO NOTHING""",
-                            (str(item["id"]), str(message), now, now),
-                        )
+                        cur.execute("""INSERT INTO telegram_outbox
+                            (alert_id,message,status,attempts,next_attempt_at,created_at)
+                            VALUES (%s,%s,'pending',0,%s,%s) ON CONFLICT(alert_id) DO NOTHING""",
+                            (str(item["id"]), str(message), now, now))
         return inserted
 
     def update_item(self, item):
@@ -222,11 +249,15 @@ class PostgresStore:
         self._execute("UPDATE seen SET payload=%s::jsonb WHERE item_id=%s", (encoded, item["id"]))
 
     def latest_items(self, limit=50):
+        if self._idle_mode:
+            return [dict(item) for item in self._items_cache[:max(0, min(int(limit), 1000))]]
         rows = self._execute("SELECT payload::text FROM seen WHERE payload IS NOT NULL ORDER BY detected DESC LIMIT %s",
                              (max(0, min(int(limit), 1000)),), "all")
         return self._decode_json_column(rows)
 
     def latest_release_items(self, limit=500):
+        if self._idle_mode:
+            return [dict(item) for item in self._items_cache if isinstance(item.get("release_metrics"), dict)][:max(0, min(int(limit), 1000))]
         rows = self._execute("""SELECT payload::text FROM seen WHERE payload IS NOT NULL
             AND payload::text LIKE %s ORDER BY detected DESC LIMIT %s""",
             ('%"release_metrics"%', max(0, min(int(limit), 1000))), "all")
@@ -260,6 +291,8 @@ class PostgresStore:
         self._execute("DELETE FROM calendar_events WHERE event_id=%s", (str(event_id),))
 
     def latest_calendar_events(self, limit=5000):
+        if self._idle_mode:
+            return [dict(item) for item in sorted(self._calendar_cache.values(), key=lambda x: x.get("starts_at", ""))[:max(0, min(int(limit), 20000))]]
         rows = self._execute("SELECT payload::text FROM calendar_events ORDER BY starts_at ASC LIMIT %s",
                              (max(0, min(int(limit), 20000)),), "all")
         return self._decode_json_column(rows)
@@ -281,6 +314,10 @@ class PostgresStore:
         )
 
     def pending_telegram_alerts(self, limit=25):
+        if self._idle_mode:
+            now = datetime.now(timezone.utc).isoformat()
+            rows = [dict(item) for item in self._telegram_cache.values() if item.get("status") == "pending" and item.get("next_attempt_at", "") <= now]
+            return sorted(rows, key=lambda x: x.get("created_at", ""))[:max(1, min(int(limit), 100))]
         now = datetime.now(timezone.utc).isoformat()
         rows = self._execute("""SELECT alert_id,message,attempts FROM telegram_outbox
             WHERE status='pending' AND next_attempt_at <= %s
@@ -302,6 +339,9 @@ class PostgresStore:
             WHERE alert_id=%s AND status='pending'""", (now, str(alert_id)))
 
     def source_headers(self, source):
+        if self._idle_mode:
+            state = self._source_state_cache.get(source, {})
+            return {key: value for key, value in (("If-None-Match", state.get("etag")), ("If-Modified-Since", state.get("modified"))) if value}
         row = self._execute("SELECT etag,modified FROM source_state WHERE source=%s", (source,), "one")
         if not row:
             return {}
@@ -318,51 +358,195 @@ class PostgresStore:
             last_error=EXCLUDED.last_error""",
             (source, etag, modified, now, now if success else None, error, bool(success)))
 
-    async def start_writer(self, max_queue_size=5000):
-        if self._write_task and not self._write_task.done():
+    async def enable_idle_mode(self):
+        """Warm the process cache once, then keep dashboard/collector reads local."""
+        if self._idle_mode:
             return
-        self._write_queue = asyncio.Queue(maxsize=max(1, int(max_queue_size)))
+        with self.pool.connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT item_id,dedupe_key FROM seen")
+                seen_rows = cur.fetchall()
+                self._seen_ids = {str(row[0]) for row in seen_rows}
+                self._seen_dedupe_keys = {str(row[1]) for row in seen_rows if row[1]}
+                cur.execute("SELECT source,etag,modified,last_checked,last_success,last_error FROM source_state")
+                self._source_state_cache = {row[0]: {"etag": row[1], "modified": row[2], "last_checked": row[3], "last_success": row[4], "last_error": row[5]} for row in cur.fetchall()}
+                cur.execute("SELECT payload::text FROM seen WHERE payload IS NOT NULL ORDER BY detected DESC LIMIT 2000")
+                self._items_cache = self._decode_json_column(cur.fetchall())
+                cur.execute("SELECT payload::text FROM calendar_events")
+                self._calendar_cache = {item.get("id"): item for item in self._decode_json_column(cur.fetchall()) if item.get("id")}
+                cur.execute("SELECT alert_id,message,attempts,next_attempt_at,created_at,status,last_error FROM telegram_outbox WHERE status='pending'")
+                self._telegram_cache = {str(row[0]): {"alert_id": str(row[0]), "message": row[1], "attempts": int(row[2]), "next_attempt_at": row[3], "created_at": row[4], "status": row[5], "last_error": row[6]} for row in cur.fetchall()}
+                cur.execute("SELECT COALESCE(MAX(event_id),0) FROM stream_events")
+                self._next_memory_event_id = max(int(cur.fetchone()[0]), int(datetime.now(timezone.utc).timestamp()*1000))
+        self._idle_mode = True
+
+    async def start_writer(self, max_queue_size=5000):
+        # Kept for compatibility with the SQLite store interface.
         self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-postgres-writer")
-        self._write_task = asyncio.create_task(self._drain_writes(), name="postgres-single-writer")
+
+    def _cache_write(self, operation, args, kwargs):
+        if operation in {"save_item", "save_item_and_enqueue_telegram_alert"}:
+            from .events import build_dedupe_key, as_utc
+            item = dict(args[0])
+            detected = as_utc(item.get("detected")) or datetime.now(timezone.utc)
+            dedupe = item.get("dedupe_key") or build_dedupe_key(item.get("title", ""), item.get("source_url") or item.get("link"), detected)
+            item["dedupe_key"] = dedupe
+            item.setdefault("detected", detected.isoformat())
+            item.setdefault("id", dedupe)
+            item_id = str(item.get("id") or "")
+            if item_id in self._seen_ids or dedupe in self._seen_dedupe_keys:
+                return False
+            self._seen_ids.add(item_id)
+            self._seen_dedupe_keys.add(dedupe)
+            self._items_cache = [item] + [x for x in self._items_cache if str(x.get("id")) != item_id]
+            self._items_cache = self._items_cache[:2000]
+            if operation == "save_item_and_enqueue_telegram_alert":
+                message = str(args[1]); now = datetime.now(timezone.utc).isoformat()
+                self._telegram_cache[item_id] = {"alert_id": item_id, "message": message, "attempts": 0, "next_attempt_at": now, "created_at": now, "status": "pending", "last_error": None}
+            return True
+        if operation == "update_item":
+            item = dict(args[0]); item_id = str(item.get("id"))
+            self._items_cache = [item if str(x.get("id")) == item_id else x for x in self._items_cache]
+            return None
+        if operation == "update_source":
+            values = list(args) + [None] * max(0, 5-len(args))
+            source = values[0]
+            etag = kwargs.get("etag", values[1])
+            modified = kwargs.get("modified", values[2])
+            error = kwargs.get("error", values[3])
+            success = kwargs.get("success", values[4])
+            prior = self._source_state_cache.setdefault(str(source), {})
+            now = datetime.now(timezone.utc).isoformat()
+            if etag is not None: prior["etag"] = etag
+            if modified is not None: prior["modified"] = modified
+            prior.update({"last_checked": now, "last_error": error})
+            if success: prior["last_success"] = now
+            return None
+        if operation == "save_calendar_event":
+            event = dict(args[0]); self._calendar_cache[str(event.get("id"))] = event; return None
+        if operation == "delete_calendar_event":
+            self._calendar_cache.pop(str(args[0]), None); return None
+        if operation == "save_stream_event":
+            self._next_memory_event_id += 1; return self._next_memory_event_id
+        if operation == "enqueue_telegram_alert":
+            alert_id, message = str(args[0]), str(args[1]); now = datetime.now(timezone.utc).isoformat()
+            if alert_id in self._telegram_cache: return False
+            self._telegram_cache[alert_id] = {"alert_id": alert_id, "message": message, "attempts": 0, "next_attempt_at": now, "created_at": now, "status": "pending", "last_error": None}; return True
+        if operation == "mark_telegram_alert_sent":
+            item = self._telegram_cache.get(str(args[0]))
+            if item: item["status"] = "sent"
+            return None
+        if operation == "retry_telegram_alert":
+            item = self._telegram_cache.get(str(args[0]))
+            if item:
+                item["attempts"] = int(item.get("attempts", 0)) + 1
+                item["last_error"] = str(args[1])[:500]
+                item["next_attempt_at"] = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp()+max(1,int(args[2])), timezone.utc).isoformat()
+            return None
+        if operation == "expire_stale_telegram_alerts":
+            cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp()-max(1,int(args[0]))*3600, timezone.utc).isoformat()
+            for item in self._telegram_cache.values():
+                if item.get("status") == "pending" and item.get("created_at", "") < cutoff: item["status"] = "expired"
+            return None
+        if operation == "cleanup_stream_events": return 0
+        return None
 
     async def write(self, operation, *args, **kwargs):
         allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "cleanup_stream_events", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent", "expire_stale_telegram_alerts"}
         if operation not in allowed:
             raise ValueError(f"Unsupported queued PostgreSQL operation: {operation}")
-        if not self._write_queue or not self._write_task or self._write_task.done():
+        if not self._idle_mode:
             if not self._writer_executor:
                 self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-postgres-writer")
             loop = asyncio.get_running_loop()
             return await loop.run_in_executor(self._writer_executor, lambda: getattr(self, operation)(*args, **kwargs))
-        future = asyncio.get_running_loop().create_future()
-        await self._write_queue.put((operation, args, kwargs, future))
-        return await future
-
-    async def _drain_writes(self):
+        immediate = operation in {
+            "save_item", "save_item_and_enqueue_telegram_alert",
+            "save_calendar_event", "delete_calendar_event", "enqueue_telegram_alert",
+        }
+        with self._lock:
+            if operation == "expire_stale_telegram_alerts":
+                age = max(1, int(args[0] if args else kwargs.get("max_age_hours", 6)))
+                cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp()-age*3600, timezone.utc).isoformat()
+                if not any(item.get("status") == "pending" and item.get("created_at", "") < cutoff for item in self._telegram_cache.values()):
+                    return 0
+            result = self._cache_write(operation, args, kwargs)
+            if result is False and operation in {"save_item", "save_item_and_enqueue_telegram_alert", "enqueue_telegram_alert"}:
+                return False
+            if not immediate:
+                # Coalesce repeated updates to the same source/story row;
+                # append-only stream events retain their full event order.
+                key = None
+                if operation == "update_source": key = (operation, str(args[0] if args else kwargs.get("source")))
+                elif operation in {"update_item", "save_calendar_event", "delete_calendar_event"}:
+                    payload = args[0] if args else {}
+                    key = (operation, str(payload.get("id") if isinstance(payload, dict) else payload))
+                if key:
+                    previous = next((entry for entry in reversed(self._pending_writes) if entry[3] == key), None)
+                    if operation == "update_source" and previous:
+                        old_args, old_kwargs = previous[1], previous[2]
+                        source = args[0] if args else kwargs.get("source")
+                        merged = {
+                            "etag": kwargs.get("etag", old_kwargs.get("etag")),
+                            "modified": kwargs.get("modified", old_kwargs.get("modified")),
+                            "error": kwargs.get("error", old_kwargs.get("error")),
+                            "success": bool(kwargs.get("success", False) or old_kwargs.get("success", False)),
+                        }
+                        if merged["etag"] is None: merged["etag"] = old_kwargs.get("etag")
+                        if merged["modified"] is None: merged["modified"] = old_kwargs.get("modified")
+                        args, kwargs = (source,), merged
+                    self._pending_writes = [entry for entry in self._pending_writes if entry[3] != key]
+                self._pending_writes.append((operation, args, kwargs, key))
+                return result
+        # News, atomic alert outbox entries and meaningful calendar changes are
+        # durable immediately. If Neon is temporarily unavailable, keep the
+        # optimistic cache result and retry them in the next batch.
+        if not self._writer_executor:
+            self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-postgres-writer")
         loop = asyncio.get_running_loop()
-        while True:
-            command = await self._write_queue.get()
-            if command is None:
-                self._write_queue.task_done()
-                break
-            operation, args, kwargs, future = command
-            try:
-                result = await loop.run_in_executor(self._writer_executor, lambda: getattr(self, operation)(*args, **kwargs))
-                if not future.cancelled():
-                    future.set_result(result)
-            except Exception as exc:
-                if not future.cancelled():
-                    future.set_exception(exc)
-            finally:
-                self._write_queue.task_done()
+        try:
+            return await loop.run_in_executor(self._writer_executor, lambda: getattr(self, operation)(*args, **kwargs))
+        except Exception:
+            with self._lock:
+                self._pending_writes.append((operation, args, kwargs, None))
+            return result
+
+    def _flush_pending_sync(self):
+        with self._lock:
+            batch, self._pending_writes = self._pending_writes, []
+        if not batch:
+            return 0
+        try:
+            # One connection and one transaction for the whole 30-minute batch.
+            with self.pool.connection() as conn:
+                with conn.transaction():
+                    self._batch_local.connection = conn
+                    try:
+                        for operation, args, kwargs, _ in batch:
+                            getattr(self, operation)(*args, **kwargs)
+                        # Retention shares this scheduled write window; it never
+                        # wakes an otherwise idle database on its own.
+                        self.cleanup_stream_events(max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7"))))
+                    finally:
+                        del self._batch_local.connection
+            return len(batch)
+        except Exception:
+            with self._lock:
+                self._pending_writes = batch + self._pending_writes
+            raise
+
+    async def flush_pending_writes(self):
+        if not self._pending_writes:
+            return 0
+        if not self._writer_executor:
+            self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-postgres-writer")
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(self._writer_executor, self._flush_pending_sync)
 
     async def stop_writer(self):
-        if self._write_task and not self._write_task.done() and self._write_queue is not None:
-            await self._write_queue.join()
-            await self._write_queue.put(None)
-            await self._write_task
-        self._write_task = None
-        self._write_queue = None
+        if self._idle_mode:
+            await self.flush_pending_writes()
+        self._idle_mode = False
 
     def close(self):
         if self._writer_executor:

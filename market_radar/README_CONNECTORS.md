@@ -13,6 +13,10 @@ The first principle is **source-first publication**: once a monitored source pub
 
 The browser receives news, calendar and liquidation event types over the same stream. The stream uses bounded per-client queues and drops the oldest queued packet on overflow rather than blocking ingestion. SSE heartbeat frames carry a server-emission timestamp; the terminal displays event-to-browser receipt time in milliseconds. This measures delivery after the backend emits an event, not the time between the original X/news post and our collector receiving it.
 
+## Neon idle-compute behavior
+
+Ticker snapshots are process-memory only; the latest quote per symbol is served from the EventHub cache and is not written to PostgreSQL. Health checks, source-health polling, dashboard snapshots, SSE heartbeats, and SSE reconnect replay use process caches and do not query Neon. News inserts (including the Telegram outbox transaction) and meaningful calendar changes remain durable immediately. Lower-priority stream history, source-fetch metadata, story enrichment updates, and Telegram delivery-state changes are coalesced in memory and flushed in one PostgreSQL transaction every 30 minutes. Seven-day stream-event cleanup runs as part of that batch, not as a separate hourly database poll. A graceful shutdown flushes pending writes; an abrupt process loss can discard up to 30 minutes of queued non-urgent updates.
+
 ## X intelligence without a paid X API
 
 X does not provide unrestricted free public timeline access. Configure `X_RSS_BRIDGE_URL` as a permitted RSS bridge URL template containing `{handle}`, and `X_WATCHLIST` as comma-separated public handles. The bridge's access, freshness, rate limits and terms determine coverage. Direct login scraping and access-control bypass are not used. The X adapter publishes source-attributed posts as soon as they arrive from the bridge.

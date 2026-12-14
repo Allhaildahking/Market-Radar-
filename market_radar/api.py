@@ -185,9 +185,8 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         return web.json_response(metrics.snapshot())
 
     async def events(_):
-        # The replay table is the durable source of truth. The in-memory deque
-        # is only a hot cache and is empty after a process restart.
-        packets = store.latest_stream_events(500) if hasattr(store, "latest_stream_events") else list(hub.recent)
+        # This diagnostic endpoint reads the bounded process cache only.
+        packets = list(hub.recent)
         visible = [packet for packet in packets
                    if (packet.get("data") or {}).get("event_type") != "macro_release_snapshot"]
         return web.json_response({"events": visible[-200:]})
@@ -205,27 +204,13 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         })
 
     async def market_state(_):
-        # Query event classes separately: high-frequency ticker updates must not
-        # evict the most recent liquidation summary from the first-page snapshot.
-        typed_reader = getattr(store, "latest_stream_events_by_type", None)
-        if callable(typed_reader):
-            liquidation_packets = typed_reader(["liquidation"], 100)
-            summary_packets = typed_reader(["liquidation_summary"], 1)
-            ticker_packets = typed_reader(["ticker"], 100)
-        else:
-            packets = store.latest_stream_events(500) if hasattr(store, "latest_stream_events") else list(hub.recent)
-            if not packets:
-                packets = list(hub.recent)
-            liquidation_packets = [p for p in packets if p.get("event") == "liquidation"][-100:]
-            summary_packets = [p for p in packets if p.get("event") == "liquidation_summary"][-1:]
-            ticker_packets = [p for p in packets if p.get("event") == "ticker"][-100:]
+        # Prices, liquidation tape and summary are hot process state. Dashboard
+        # refreshes and SSE reconnect recovery must not issue SQL queries.
+        packets = list(hub.recent)
+        liquidation_packets = [p for p in packets if p.get("event") == "liquidation"][-100:]
+        summary = hub.latest_liquidation_summary
+        tickers = dict(hub.latest_tickers)
         liquidations = [packet["data"] for packet in liquidation_packets]
-        summary = summary_packets[-1]["data"] if summary_packets else None
-        tickers = {}
-        for packet in ticker_packets:
-            item = packet["data"]
-            if item.get("symbol"):
-                tickers[item["symbol"]] = item
         return web.json_response({
             "liquidations": list(reversed(liquidations)),
             "liquidation_summary": summary,
