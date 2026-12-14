@@ -487,8 +487,18 @@ class Store:
     def recent_telegram_sent_count(self):
         cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - 3600, timezone.utc).isoformat()
         with self._lock:
-            row = self.db.execute("SELECT COUNT(*) FROM telegram_outbox WHERE status='sent' AND sent_at >= ?", (cutoff,)).fetchone()
-        return int(row[0] or 0)
+            rows = self.db.execute("""SELECT o.sent_at,s.payload FROM telegram_outbox o
+                LEFT JOIN seen s ON s.item_id=o.alert_id
+                WHERE o.status='sent' AND o.sent_at >= ?""", (cutoff,)).fetchall()
+        count = 0
+        for _sent_at, payload in rows:
+            try:
+                item = json.loads(payload) if payload else {}
+            except (TypeError, ValueError):
+                item = {}
+            if not (item.get("telegram_alert_policy") or {}).get("official_release"):
+                count += 1
+        return count
 
     def pending_telegram_alerts(self, limit=25):
         now = datetime.now(timezone.utc).isoformat()
