@@ -91,12 +91,10 @@ def test_internal_macro_release_snapshots_are_excluded_from_reader_replay():
 
 
 
-def test_persistent_ticker_updates_are_live_but_only_saved_every_30_seconds(monkeypatch):
+def test_ticker_updates_are_live_and_never_saved_to_postgres(monkeypatch):
     class Store:
-        def __init__(self):
-            self.saved = []
-        def stream_event_bounds(self):
-            return {"latest": 0}
+        def __init__(self): self.saved=[]
+        def stream_event_bounds(self): return {"latest": 0}
         async def write(self, operation, event, data):
             self.saved.append((event, data))
             return len(self.saved)
@@ -106,11 +104,25 @@ def test_persistent_ticker_updates_are_live_but_only_saved_every_30_seconds(monk
         monkeypatch.setattr("market_radar.stream.time.monotonic", lambda: 100.0)
         first = await hub.publish("ticker", {"symbol": "BTCUSDT", "price": 100})
         second = await hub.publish("ticker", {"symbol": "BTCUSDT", "price": 101})
-        assert first == 1
-        assert second is None
-        assert len(store.saved) == 1
-        assert hub.sequence == 1
+        assert first is None and second is None
+        assert store.saved == []
+        assert hub.latest_tickers["BTCUSDT"]["price"] == 101
+        assert hub.sequence == 0
     asyncio.run(scenario())
+
+
+def test_health_status_does_not_query_postgres_after_hub_startup():
+    class Store:
+        calls = 0
+        def stream_event_bounds(self):
+            self.calls += 1
+            return {"latest": 0, "oldest": 0}
+    store = Store()
+    hub = EventHub(store=store)
+    assert store.calls == 1  # one startup cursor seed only
+    hub.status()
+    hub.status()
+    assert store.calls == 1
 
 
 def test_calendar_unchanged_payload_is_not_persisted_twice():
@@ -127,4 +139,20 @@ def test_calendar_unchanged_payload_is_not_persisted_twice():
         assert await hub.publish("calendar",event)==1
         assert await hub.publish("calendar",{**event,"fetched_at":"later"}) is None
         assert len(store.saved)==1
+    asyncio.run(scenario())
+
+
+def test_sse_replay_is_memory_only_even_when_store_exists():
+    class Store:
+        def stream_event_bounds(self): return {"latest": 0}
+        async def write(self, operation, event, data): return 1
+        def stream_replay_snapshot(self, *args, **kwargs):
+            raise AssertionError("SSE reconnect must not query Postgres")
+    async def scenario():
+        hub = EventHub(store=Store())
+        await hub.publish("news", {"title": "cached"})
+        high, rows, gap = await hub._replay(0, 500)
+        assert high == 1
+        assert [row["data"]["title"] for row in rows] == ["cached"]
+        assert gap is None
     asyncio.run(scenario())
