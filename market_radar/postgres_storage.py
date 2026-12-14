@@ -525,8 +525,8 @@ class PostgresStore:
         immediate = operation in {"save_item_and_enqueue_telegram_alert", "enqueue_telegram_alert", "claim_telegram_alert", "mark_telegram_alert_sent", "mark_telegram_alert_unknown", "mark_telegram_alert_filtered", "recover_inflight_telegram_alerts", "retry_telegram_alert", "expire_stale_telegram_alerts"}
         with self._lock:
             if operation == "expire_stale_telegram_alerts":
-                age = max(1, int(args[0] if args else kwargs.get("max_age_hours", 6)))
-                cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp()-age*3600, timezone.utc).isoformat()
+                age_minutes = max(1, int(args[0] if args else kwargs.get("max_age_minutes", 10)))
+                cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp()-age_minutes*60, timezone.utc).isoformat()
                 if not any(item.get("status") == "pending" and item.get("created_at", "") < cutoff for item in self._telegram_cache.values()):
                     return 0
             result = self._cache_write(operation, args, kwargs)
