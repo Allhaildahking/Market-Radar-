@@ -65,3 +65,32 @@ def test_postgres_single_writer_serializes_concurrent_deduplication(store):
         assert sorted(results) == [False, True]
         await store.stop_writer()
     asyncio.run(scenario())
+
+
+def test_idle_mode_uses_process_cache_and_queues_writes_without_database_access():
+    from threading import RLock
+    db = PostgresStore.__new__(PostgresStore)
+    db._lock = RLock()
+    db._idle_mode = True
+    db._pending_writes = []
+    db._seen_ids = {"existing"}
+    db._seen_dedupe_keys = set()
+    db._source_state_cache = {"Feed A": {"etag": "etag-1", "modified": "modified-1"}}
+    db._items_cache = [{"id": "existing", "title": "Existing"}]
+    db._calendar_cache = {"cal-1": {"id": "cal-1", "starts_at": "2027-01-01"}}
+    db._telegram_cache = {}
+    db._next_memory_event_id = 0
+    async def scenario():
+        assert db.has_seen("existing") is True
+        assert db.latest_items(10)[0]["id"] == "existing"
+        assert db.source_headers("Feed A") == {"If-None-Match": "etag-1", "If-Modified-Since": "modified-1"}
+        await db.write("update_source", "Feed A", etag="etag-2", success=True)
+        await db.write("update_source", "Feed A", error="temporary timeout")
+        assert db.source_headers("Feed A")["If-None-Match"] == "etag-2"
+        source_batch = next(entry for entry in db._pending_writes if entry[0] == "update_source")
+        assert source_batch[2]["etag"] == "etag-2"
+        assert source_batch[2]["success"] is True
+        event_id = await db.write("save_stream_event", "liquidation", {"id": "liq-1"})
+        assert event_id == 1
+        assert len(db._pending_writes) == 2
+    asyncio.run(scenario())
