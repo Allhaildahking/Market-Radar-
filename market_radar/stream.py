@@ -1,5 +1,5 @@
 """Durable SQLite-backed SSE event fanout with bounded client queues."""
-import asyncio, json, time
+import asyncio, json, os, time, hashlib
 from collections import deque
 from aiohttp import web
 from .latency import metrics
@@ -15,14 +15,45 @@ class EventHub:
         self.clients=set(); self.recent=deque(maxlen=replay_size)
         self.client_queue_size=client_queue_size; self.sequence=0
         self.dropped_packets=0; self.client_drops={}; self.store=store
+        self.persisted_at={}
+        self.calendar_hashes={}
+        self.ticker_persist_seconds=max(5,int(os.getenv("STREAM_TICKER_PERSIST_SECONDS","30")))
+        self.summary_persist_seconds=max(5,int(os.getenv("STREAM_SUMMARY_PERSIST_SECONDS","15")))
         if store:self.sequence=store.stream_event_bounds()["latest"]
+
+    def _should_persist(self,event,data,now):
+        if not self.store:
+            return True
+        if event == "ticker":
+            key=str((data or {}).get("symbol") or "unknown")
+            if now-self.persisted_at.get(("ticker",key),0)<self.ticker_persist_seconds:
+                return False
+            self.persisted_at[("ticker",key)]=now
+        elif event == "liquidation_summary":
+            if now-self.persisted_at.get(("liquidation_summary","global"),0)<self.summary_persist_seconds:
+                return False
+            self.persisted_at[("liquidation_summary","global")]=now
+        elif event == "calendar":
+            stable={k:v for k,v in (data or {}).items() if k not in {"fetched_at"}}
+            digest=hashlib.sha256(json.dumps(stable,sort_keys=True,separators=(",",":"),default=str).encode()).hexdigest()
+            key=str((data or {}).get("id") or digest)
+            if self.calendar_hashes.get(key)==digest:
+                return False
+            self.calendar_hashes[key]=digest
+        return True
 
     async def publish(self,event,data):
         started=time.perf_counter()
-        event_id=await write_store(self.store,"save_stream_event",event,data) if self.store else self.sequence+1
-        self.sequence=max(self.sequence,int(event_id))
-        packet={"id":int(event_id),"event":event,"data":data,"emitted_at":time.time()}
-        self.recent.append(packet)
+        now=time.monotonic()
+        persist=self._should_persist(event,data,now)
+        event_id=(await write_store(self.store,"save_stream_event",event,data)
+                  if self.store and persist else self.sequence+1 if not self.store else None)
+        if event_id is not None:
+            self.sequence=max(self.sequence,int(event_id))
+        packet={"id":int(event_id) if event_id is not None else None,
+                "event":event,"data":data,"emitted_at":time.time()}
+        if event_id is not None:
+            self.recent.append(packet)
         for queue in tuple(self.clients):
             try:queue.put_nowait(packet)
             except asyncio.QueueFull:
@@ -31,7 +62,7 @@ class EventHub:
                 except (asyncio.QueueEmpty,asyncio.QueueFull):
                     self.clients.discard(queue); self.client_drops.pop(queue,None)
         metrics.record("event_hub_fanout",(time.perf_counter()-started)*1000)
-        return int(event_id)
+        return int(event_id) if event_id is not None else None
 
     def replay_plan(self,last_id,limit=100):
         high=self.sequence; oldest=self.recent[0]["id"] if self.recent else high+1
@@ -75,7 +106,7 @@ class EventHub:
                 try:packet=await asyncio.wait_for(queue.get(),timeout=15)
                 except asyncio.TimeoutError:
                     await response.write(b": ping\n\n"); continue
-                if packet["id"]<=high:continue
+                if packet.get("id") is not None and packet["id"]<=high:continue
                 if not _reader_visible_packet(packet):continue
                 dropped=self.client_drops.get(queue,0)
                 if dropped>reported:
