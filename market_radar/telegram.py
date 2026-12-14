@@ -206,7 +206,7 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
                 log.info("Telegram alert filtered: %s (%s)", alert_id, reason)
                 continue
             count_fn = getattr(store, "recent_telegram_sent_count", None)
-            sent_last_hour = await count_fn() if callable(count_fn) else 0
+            sent_last_hour = count_fn() if callable(count_fn) else 0
             if sent_last_hour >= 5 and not official_release:
                 break
             claim = getattr(store, "claim_telegram_alert", None)
