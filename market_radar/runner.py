@@ -26,19 +26,24 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("market_radar")
 
 
-async def stream_event_retention_worker(store):
-    """Enforce a seven-day cap on replay history without touching news/calendar."""
-    retention_days = max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7")))
+async def storage_maintenance_worker(store):
+    """Batch Neon writes every 30 minutes; retain hourly cleanup for SQLite."""
+    flush = getattr(store, "flush_pending_writes", None)
     while True:
+        await asyncio.sleep(1800 if callable(flush) else 3600)
         try:
-            deleted = await store.write("cleanup_stream_events", retention_days)
-            if deleted:
-                log.info("Stream retention removed %d expired events (>%d days)", deleted, retention_days)
+            if callable(flush):
+                written = await flush()
+                if written:
+                    log.info("Flushed %d queued PostgreSQL writes (30-minute batch)", written)
+            else:
+                deleted = await store.write("cleanup_stream_events", max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7"))))
+                if deleted:
+                    log.info("SQLite stream retention removed %d expired events", deleted)
         except asyncio.CancelledError:
             raise
         except Exception:
-            log.exception("Stream event retention cleanup failed")
-        await asyncio.sleep(3600)
+            log.exception("Storage maintenance failed; queued writes remain pending")
 
 
 async def run():
@@ -78,6 +83,10 @@ async def run():
             store.latest_stream_events_by_type(["liquidation"], 5000)
         )
         log.info("Restored %d liquidation events from the current rolling window", restored_liquidations)
+        idle_mode = getattr(store, "enable_idle_mode", None)
+        if callable(idle_mode):
+            await idle_mode()
+            log.info("Enabled in-memory read caches and 30-minute PostgreSQL write-behind batching")
         app = build_app(hub, store, collector, social_intel, gdelt, scraper)
         web_runner = web.AppRunner(app)
         await web_runner.setup()
@@ -86,7 +95,7 @@ async def run():
         log.info("Market Radar API/SSE listening on %s:%s", config.HOST, config.PORT)
 
         tasks = [
-            asyncio.create_task(stream_event_retention_worker(store), name="stream-event-retention"),
+            asyncio.create_task(storage_maintenance_worker(store), name="storage-maintenance"),
             asyncio.create_task(collector.run_forever(), name="rss-collector"),
             asyncio.create_task(telegram_outbox_worker(store, telegram), name="telegram-outbox"),
             asyncio.create_task(social_intel.run(), name="bluesky-market-intelligence"),
