@@ -17,7 +17,8 @@ class EventHub:
         self.dropped_packets=0; self.client_drops={}; self.store=store
         self.persisted_at={}
         self.calendar_hashes={}
-        self.ticker_persist_seconds=max(5,int(os.getenv("STREAM_TICKER_PERSIST_SECONDS","30")))
+        self.latest_tickers={}
+        self.latest_liquidation_summary=None
         self.summary_persist_seconds=max(5,int(os.getenv("STREAM_SUMMARY_PERSIST_SECONDS","15")))
         if store:self.sequence=store.stream_event_bounds()["latest"]
 
@@ -25,14 +26,8 @@ class EventHub:
         if not self.store:
             return True
         if event == "ticker":
-            key=str((data or {}).get("symbol") or "").strip()
-            # Preserve generic/test ticker events; throttle only identifiable market symbols.
-            if not key:
-                return True
-            if now-self.persisted_at.get(("ticker",key),0)<self.ticker_persist_seconds:
-                return False
-            self.persisted_at[("ticker",key)]=now
-        elif event == "liquidation_summary":
+            return False
+        if event == "liquidation_summary":
             if now-self.persisted_at.get(("liquidation_summary","global"),0)<self.summary_persist_seconds:
                 return False
             self.persisted_at[("liquidation_summary","global")]=now
@@ -48,6 +43,10 @@ class EventHub:
     async def publish(self,event,data):
         started=time.perf_counter()
         now=time.monotonic()
+        if event == "ticker" and isinstance(data, dict) and data.get("symbol"):
+            self.latest_tickers[str(data["symbol"])] = dict(data)
+        elif event == "liquidation_summary":
+            self.latest_liquidation_summary = dict(data or {})
         persist=self._should_persist(event,data,now)
         event_id=(await write_store(self.store,"save_stream_event",event,data)
                   if self.store and persist else self.sequence+1 if not self.store else None)
@@ -80,15 +79,9 @@ class EventHub:
         return high,rows,gap
 
     async def _replay(self,last_id,limit=500):
-        if not self.store:return self.replay_plan(last_id,limit)
-        loop=asyncio.get_running_loop(); executor=getattr(self.store,"_writer_executor",None)
-        snapshot=await loop.run_in_executor(executor,lambda:self.store.stream_replay_snapshot(last_id,limit))
-        high=snapshot["latest"]; oldest=snapshot["oldest"]; rows=[p for p in snapshot["events"] if _reader_visible_packet(p)]; gap=None
-        if last_id and oldest and last_id<oldest-1:
-            gap={"reason":"replay_gap","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
-        elif high-last_id>limit:
-            gap={"reason":"replay_limit_exceeded","requested_after":last_id,"oldest_available":oldest,"latest_available":high}
-        return high,rows,gap
+        # Reconnect replay is deliberately memory-only. A browser reconnect must
+        # never wake an idle Neon compute just to rebuild a transient dashboard.
+        return self.replay_plan(last_id,limit)
 
     async def sse(self,request):
         response=web.StreamResponse(headers={"Content-Type":"text/event-stream","Cache-Control":"no-cache, no-transform",
@@ -132,6 +125,8 @@ class EventHub:
 
     def status(self):
         result={"clients":len(self.clients),"replay_buffer":len(self.recent),"replay_capacity":self.recent.maxlen,
-            "dropped_packets":self.dropped_packets,"last_event_id":self.sequence,"durable_replay":bool(self.store)}
-        if self.store:result["durable_bounds"]=self.store.stream_event_bounds()
+            "dropped_packets":self.dropped_packets,"last_event_id":self.sequence,"durable_replay":False,
+            "durable_write_behind":bool(self.store)}
+        result["latest_tickers"] = len(self.latest_tickers)
+        result["ticker_storage"] = "memory_only"
         return result
