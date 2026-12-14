@@ -67,17 +67,18 @@ def telegram_alert_eligibility(item, now=None):
     if len(words) < 7 or english_hits == 0:
         return False, "fragment or language could not be validated as English", False
 
-    published = item.get("source_timestamp") or item.get("source_published_at") or item.get("published")
-    try:
-        stamp = datetime.fromisoformat(str(published).replace("Z", "+00:00"))
-        if stamp.tzinfo is None:
-            stamp = stamp.replace(tzinfo=timezone.utc)
-        now = now or datetime.now(timezone.utc)
-        age = (now - stamp.astimezone(timezone.utc)).total_seconds()
-        if age < -300 or age > 600:
-            return False, "publication timestamp missing, future-dated or older than 10 minutes", False
-    except (TypeError, ValueError):
+    from .events import as_utc
+    stamp = None
+    for published in (item.get("source_timestamp"), item.get("source_published_at"), item.get("published")):
+        stamp = as_utc(published)
+        if stamp:
+            break
+    if not stamp:
         return False, "publication timestamp missing or invalid", False
+    now = now or datetime.now(timezone.utc)
+    age = (now - stamp).total_seconds()
+    if age < -300 or age > 600:
+        return False, "publication timestamp missing, future-dated or older than 10 minutes", False
 
     text = (title + " " + summary).lower()
     action = re.search(r"\b(signs?|agrees? to|reaches?|announces?|publishes?|reports?|raises?|cuts?|hikes?|crashes?|slashes?|halts?|suspends?|defaults?|intervenes?|approves?|imposes?|lifts?|bans?|attacks?|strikes?|closes?|shuts?|blocks?|sanctions?|seizes?|rescinds?|files? for bankruptcy|breaches?|hacks?)\b", text)
@@ -87,15 +88,15 @@ def telegram_alert_eligibility(item, now=None):
     except (TypeError, ValueError):
         score = 0
     major = bool(action and event and score >= 70)
+    level = str(item.get("level") or item.get("impact") or "").upper()
     official_release = bool(
-        official and (
+        official and (level in {"HIGH", "CRITICAL"} or score >= 70) and (
             source_type == "official_economic_release"
             or item.get("release_metrics")
             or str(item.get("feed_category") or item.get("category") or "").lower() in {"central_bank", "economic_data", "macro"}
         ) and re.search(r"\b(cpi|ppi|pce|payroll|employment situation|nonfarm|gdp|rate decision|monetary policy decision|policy statement|inflation report|interest rate decision)\b", text)
     )
-    level = str(item.get("level") or item.get("impact") or "").upper()
-    if level == "HIGH" and not (trusted and (major or official_release)):
+    if level in {"HIGH", "CRITICAL"} and not (trusted and (major or official_release)):
         return False, "HIGH requires a trusted source and a specific major event with strong score", official_release
     return True, "eligible", official_release
 
