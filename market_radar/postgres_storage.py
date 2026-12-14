@@ -341,8 +341,18 @@ class PostgresStore:
             self._telegram_sent_times = [value for value in self._telegram_sent_times if value.timestamp() >= cutoff]
             return len(self._telegram_sent_times)
         cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - 3600, timezone.utc).isoformat()
-        row = self._execute("SELECT COUNT(*) FROM telegram_outbox WHERE status='sent' AND sent_at >= %s", (cutoff,), "one")
-        return int(row[0] or 0)
+        rows = self._execute("""SELECT o.sent_at,s.payload::text FROM telegram_outbox o
+            LEFT JOIN seen s ON s.item_id=o.alert_id
+            WHERE o.status='sent' AND o.sent_at >= %s""", (cutoff,), "all")
+        count = 0
+        for _sent_at, payload in rows:
+            try:
+                item = json.loads(payload) if payload else {}
+            except (TypeError, ValueError):
+                item = {}
+            if not (item.get("telegram_alert_policy") or {}).get("official_release"):
+                count += 1
+        return count
 
     def pending_telegram_alerts(self, limit=25):
         if self._idle_mode:
@@ -372,8 +382,11 @@ class PostgresStore:
             WHERE alert_id=%s AND status='sending'""", (now, str(alert_id)))
         if self._idle_mode:
             with self._lock:
-                self._telegram_sent_times.append(datetime.fromisoformat(now))
                 cached = self._telegram_cache.get(str(alert_id))
+                item = (cached or {}).get("item") or {}
+                official_release = bool((item.get("telegram_alert_policy") or {}).get("official_release"))
+                if not official_release:
+                    self._telegram_sent_times.append(datetime.fromisoformat(now))
                 if cached:
                     cached["status"] = "sent"
                     cached["sent_at"] = now
@@ -424,8 +437,17 @@ class PostgresStore:
                         item = None
                     self._telegram_cache[str(row[0])] = {"alert_id": str(row[0]), "message": row[1], "attempts": int(row[2]), "next_attempt_at": row[3], "created_at": row[4], "status": row[5], "last_error": row[6], "item": item}
                 sent_cutoff = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
-                cur.execute("SELECT sent_at FROM telegram_outbox WHERE status='sent' AND sent_at >= %s", (sent_cutoff,))
-                self._telegram_sent_times = [datetime.fromisoformat(row[0]) for row in cur.fetchall() if row[0]]
+                cur.execute("""SELECT o.sent_at,s.payload::text FROM telegram_outbox o
+                    LEFT JOIN seen s ON s.item_id=o.alert_id
+                    WHERE o.status='sent' AND o.sent_at >= %s""", (sent_cutoff,))
+                self._telegram_sent_times = []
+                for sent_at, payload in cur.fetchall():
+                    try:
+                        item = json.loads(payload) if payload else {}
+                    except (TypeError, ValueError):
+                        item = {}
+                    if not (item.get("telegram_alert_policy") or {}).get("official_release") and sent_at:
+                        self._telegram_sent_times.append(datetime.fromisoformat(sent_at))
                 cur.execute("SELECT COALESCE(MAX(event_id),0) FROM stream_events")
                 self._next_memory_event_id = max(int(cur.fetchone()[0]), int(datetime.now(timezone.utc).timestamp()*1000))
         self._idle_mode = True
