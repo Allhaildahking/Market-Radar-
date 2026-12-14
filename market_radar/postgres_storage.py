@@ -9,7 +9,7 @@ import json
 import os
 import inspect
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from threading import RLock
 
 from psycopg.rows import tuple_row
@@ -95,6 +95,12 @@ class PostgresStore:
             self._execute("DELETE FROM stream_events WHERE event_id <= %s",
                           (event_id - self.stream_event_max_rows,))
         return event_id
+
+    def cleanup_stream_events(self, retention_days=7):
+        """Delete only expired SSE history; news and calendar tables are untouched."""
+        days = max(1, int(retention_days))
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        return self._execute("DELETE FROM stream_events WHERE created_at < %s", (cutoff,))
 
     def stream_event_bounds(self):
         row = self._execute("SELECT COALESCE(MIN(event_id),0),COALESCE(MAX(event_id),0) FROM stream_events", fetch="one")
@@ -320,7 +326,7 @@ class PostgresStore:
         self._write_task = asyncio.create_task(self._drain_writes(), name="postgres-single-writer")
 
     async def write(self, operation, *args, **kwargs):
-        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent", "expire_stale_telegram_alerts"}
+        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "cleanup_stream_events", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent", "expire_stale_telegram_alerts"}
         if operation not in allowed:
             raise ValueError(f"Unsupported queued PostgreSQL operation: {operation}")
         if not self._write_queue or not self._write_task or self._write_task.done():

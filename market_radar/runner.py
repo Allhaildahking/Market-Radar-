@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import os
 from aiohttp import web, ClientSession, TCPConnector
 from . import config
 from .collector import Collector
@@ -24,6 +25,22 @@ from .intelligence_migrations import apply_postgres_intelligence_migration
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("market_radar")
 
+
+async def stream_event_retention_worker(store):
+    """Enforce a seven-day cap on replay history without touching news/calendar."""
+    retention_days = max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7")))
+    while True:
+        try:
+            deleted = await store.write("cleanup_stream_events", retention_days)
+            if deleted:
+                log.info("Stream retention removed %d expired events (>%d days)", deleted, retention_days)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Stream event retention cleanup failed")
+        await asyncio.sleep(3600)
+
+
 async def run():
     store = PostgresStore(config.DATABASE_URL) if config.DATABASE_URL else Store(config.DATABASE_PATH)
     log.info("Using %s storage backend", "PostgreSQL" if config.DATABASE_URL else "SQLite (local fallback)")
@@ -32,6 +49,8 @@ async def run():
             apply_postgres_intelligence_migration(connection)
         log.info("Applied PostgreSQL intelligence migrations")
     await store.start_writer()
+    expired = await store.write("cleanup_stream_events", max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7"))))
+    log.info("Startup stream retention cleanup removed %d expired events", expired)
     hub = EventHub(store=store)
     hub.calendar_events = {
         event["id"]: event for event in store.latest_calendar_events(20000)
@@ -67,6 +86,7 @@ async def run():
         log.info("Market Radar API/SSE listening on %s:%s", config.HOST, config.PORT)
 
         tasks = [
+            asyncio.create_task(stream_event_retention_worker(store), name="stream-event-retention"),
             asyncio.create_task(collector.run_forever(), name="rss-collector"),
             asyncio.create_task(telegram_outbox_worker(store, telegram), name="telegram-outbox"),
             asyncio.create_task(social_intel.run(), name="bluesky-market-intelligence"),

@@ -65,3 +65,20 @@ def test_calendar_events_are_persisted_without_relying_on_stream_history():
     asyncio.run(_publish_events(hub, [event], store))
     assert store.saved["persisted-event"] == event
     assert hub.recent == []
+
+
+
+def test_calendar_fetch_timestamp_only_change_does_not_rewrite_or_publish():
+    class Store:
+        def __init__(self): self.saved=[]
+        def save_calendar_event(self,event): self.saved.append(dict(event))
+    hub=Hub()
+    store=Store()
+    existing={"id":"stable","title":"US CPI","starts_at":"2027-01-13T13:30:00+00:00",
+              "source":"BLS","fetched_at":"old"}
+    hub.calendar_events["stable"]=existing
+    incoming={**existing,"fetched_at":"new"}
+    asyncio.run(_publish_events(hub,[incoming],store))
+    assert hub.calendar_events["stable"] is existing
+    assert store.saved==[]
+    assert hub.published==[]

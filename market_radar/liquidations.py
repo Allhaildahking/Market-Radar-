@@ -105,10 +105,10 @@ class LiquidationTracker:
             return
         self.window.append((stamp, side, value, exchange))
         self._prune()
-        if time.monotonic() - self.last_summary >= 2:
+        if time.monotonic() - self.last_summary >= 15:
             await self.publish_summary(hub)
 
-    async def run(self, hub, interval_seconds=2):
+    async def run(self, hub, interval_seconds=15):
         """Publish a fresh status snapshot even when no liquidation trades occur."""
         while True:
             try:

@@ -98,3 +98,31 @@ def test_corrupt_stream_payload_does_not_break_history_reads(tmp_path):
     assert [row["id"] for row in store.latest_stream_events(10)] == [valid_id]
     assert [row["id"] for row in store.stream_events_after(0, 10)] == [valid_id]
     store.close()
+
+
+
+def test_stream_retention_deletes_only_events_older_than_seven_days(tmp_path):
+    store = Store(str(tmp_path / "retention.sqlite3"))
+    store.save_stream_event("ticker", {"symbol": "OLD"})
+    with store._lock:
+        store.db.execute(
+            "UPDATE stream_events SET created_at = ? WHERE event_id = 1",
+            ("2026-12-01T00:00:00+00:00",),
+        )
+        store.db.commit()
+    store.save_stream_event("ticker", {"symbol": "FRESH"})
+    store.save_item({
+        "id": "keep-news", "source": "test", "title": "Keep this story",
+        "link": "https://example.com/news", "detected": "2026-12-01T00:00:00+00:00",
+        "level": "LOW",
+    })
+    store.save_calendar_event({
+        "id": "keep-calendar", "title": "Keep this event",
+        "starts_at": "2026-12-01T00:00:00+00:00",
+    })
+
+    assert store.cleanup_stream_events(7) == 1
+    assert [row["data"]["symbol"] for row in store.latest_stream_events(10)] == ["FRESH"]
+    assert store.has_seen("keep-news")
+    assert len(store.latest_calendar_events()) == 1
+    store.close()

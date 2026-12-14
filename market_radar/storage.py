@@ -5,7 +5,7 @@ import inspect
 import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from threading import RLock
 
@@ -118,6 +118,15 @@ class Store:
                 self.db.execute("DELETE FROM stream_events WHERE event_id <= ?", (cutoff,))
             self.db.commit()
             return event_id
+
+    def cleanup_stream_events(self, retention_days=7):
+        """Delete only expired SSE history; news and calendar tables are untouched."""
+        days = max(1, int(retention_days))
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+        with self._lock:
+            cursor = self.db.execute("DELETE FROM stream_events WHERE created_at < ?", (cutoff,))
+            self.db.commit()
+            return int(cursor.rowcount)
 
     def stream_event_bounds(self):
         with self._lock:
@@ -289,7 +298,7 @@ class Store:
 
     async def write(self, operation, *args, **kwargs):
         """Queue a supported database mutation and await its committed result."""
-        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent", "expire_stale_telegram_alerts"}
+        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "cleanup_stream_events", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent", "expire_stale_telegram_alerts"}
         if operation not in allowed:
             raise ValueError(f"Unsupported queued SQLite operation: {operation}")
         queue = getattr(self, "_write_queue", None)
