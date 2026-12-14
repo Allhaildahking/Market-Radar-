@@ -271,10 +271,26 @@ def test_postgres_story_and_alert_are_committed_together():
         matching = [row for row in pending if row["alert_id"] == story_id]
         assert len(matching) == 1
         assert matching[0]["message"] == "atomic postgres alert"
-    finally:
-        store._execute("DELETE FROM telegram_outbox WHERE alert_id=%s", (story_id,))
-        store._execute("DELETE FROM seen WHERE item_id=%s", (story_id,))
+        assert store.claim_telegram_alert(story_id) is True
+        store.mark_telegram_alert_sent(story_id)
+        assert not [row for row in store.pending_telegram_alerts(100) if row["alert_id"] == story_id]
         store.close()
+
+        restarted = PostgresStore(database_url)
+        assert not [row for row in restarted.pending_telegram_alerts(100) if row["alert_id"] == story_id]
+        status = restarted._execute("SELECT status FROM telegram_outbox WHERE alert_id=%s", (story_id,), "one")
+        assert status[0] == "sent"
+        restarted._execute("DELETE FROM telegram_outbox WHERE alert_id=%s", (story_id,))
+        restarted._execute("DELETE FROM seen WHERE item_id=%s", (story_id,))
+        restarted.close()
+    except Exception:
+        try:
+            store._execute("DELETE FROM telegram_outbox WHERE alert_id=%s", (story_id,))
+            store._execute("DELETE FROM seen WHERE item_id=%s", (story_id,))
+            store.close()
+        except Exception:
+            pass
+        raise
 
 
 def test_outbox_expires_stale_pending_alerts(tmp_path):
