@@ -460,10 +460,9 @@ class PostgresStore:
                 self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-postgres-writer")
             loop = asyncio.get_running_loop()
             return await loop.run_in_executor(self._writer_executor, lambda: getattr(self, operation)(*args, **kwargs))
-        immediate = operation in {
-            "save_item", "save_item_and_enqueue_telegram_alert",
-            "save_calendar_event", "delete_calendar_event", "enqueue_telegram_alert",
-        }
+        # Only explicit Telegram outbox actions are urgent. News and calendar
+        # rows are immediately visible from cache, then durable in the 30m batch.
+        immediate = operation in {"save_item_and_enqueue_telegram_alert", "enqueue_telegram_alert"}
         with self._lock:
             if operation == "expire_stale_telegram_alerts":
                 age = max(1, int(args[0] if args else kwargs.get("max_age_hours", 6)))
