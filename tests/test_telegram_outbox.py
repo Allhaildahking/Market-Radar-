@@ -358,6 +358,81 @@ def test_alert_policy_rejects_unverified_social_stale_and_keyword_only_items():
     assert telegram_alert_eligibility(keyword_only, now)[0] is False
 
 
+
+def test_official_releases_do_not_consume_the_five_per_hour_cap(tmp_path):
+    from datetime import datetime, timezone
+
+    store = Store(str(tmp_path / "telegram-cap.sqlite3"))
+    now = datetime.now(timezone.utc).isoformat()
+    normal = {
+        "id": "normal-alert", "dedupe_key": "normal-alert", "title": "Federal Reserve cuts policy rate unexpectedly",
+        "source": "Reuters", "source_url": "https://www.reuters.com/markets/",
+        "published": now, "telegram_alert_policy": {"official_release": False},
+    }
+    official = {
+        "id": "official-alert", "dedupe_key": "official-alert", "title": "US BLS publishes November Consumer Price Index report",
+        "source": "US BLS CPI", "source_url": "https://www.bls.gov/news.release/cpi.htm",
+        "published": now, "telegram_alert_policy": {"official_release": True},
+    }
+    for item in (normal, official):
+        assert store.save_item_and_enqueue_telegram_alert(item, item["id"])
+        assert store.claim_telegram_alert(item["id"])
+        store.mark_telegram_alert_sent(item["id"])
+    assert store.recent_telegram_sent_count() == 1
+    store.close()
+
+
+def test_official_release_bypasses_cap_even_when_ordinary_alert_is_ahead(monkeypatch):
+    import asyncio
+    from datetime import datetime, timezone
+    from market_radar.telegram import telegram_outbox_worker
+
+    now = datetime.now(timezone.utc).isoformat()
+    ordinary = {"alert_id": "ordinary", "message": "ordinary alert", "attempts": 0,
+        "item": {"title": "Federal Reserve cuts policy rate unexpectedly after emergency meeting",
+                 "source": "Reuters", "source_url": "https://www.reuters.com/markets/",
+                 "published": now, "level": "HIGH", "score": 92,
+                 "summary": "The Federal Reserve announced an unexpected policy-rate cut."}}
+    official = {"alert_id": "official", "message": "official CPI release", "attempts": 0,
+        "item": {"title": "US BLS publishes November Consumer Price Index report",
+                 "source": "US BLS CPI", "source_url": "https://www.bls.gov/news.release/cpi.htm",
+                 "published": now, "level": "HIGH", "score": 90, "feed_category": "economic_data",
+                 "summary": "Official monthly consumer price index release."}}
+
+    class StoreFake:
+        def __init__(self): self.status = {"ordinary": "pending", "official": "pending"}
+        def recover_inflight_telegram_alerts(self, boot_at=None): return 0
+        def expire_stale_telegram_alerts(self, age): return 0
+        def pending_telegram_alerts(self, limit=25):
+            return [dict(a) for a in (ordinary, official) if self.status[a["alert_id"]] == "pending"]
+        def claim_telegram_alert(self, alert_id):
+            if self.status[alert_id] != "pending": return False
+            self.status[alert_id] = "sending"; return True
+        def mark_telegram_alert_sent(self, alert_id): self.status[alert_id] = "sent"
+        def mark_telegram_alert_unknown(self, alert_id, reason): self.status[alert_id] = "unknown"
+        def mark_telegram_alert_filtered(self, alert_id, reason): self.status[alert_id] = "filtered"
+        def recent_telegram_sent_count(self): return 5
+
+    class TelegramFake:
+        enabled = True
+        def __init__(self): self.sent = []
+        async def send(self, message): self.sent.append(message)
+
+    async def scenario():
+        store, telegram = StoreFake(), TelegramFake()
+        sleeps = 0
+        async def stop(_seconds):
+            nonlocal sleeps
+            sleeps += 1
+            if sleeps >= 1: raise asyncio.CancelledError
+        monkeypatch.setattr(asyncio, "sleep", stop)
+        try: await telegram_outbox_worker(store, telegram)
+        except asyncio.CancelledError: pass
+        assert telegram.sent == ["official CPI release"]
+        assert store.status == {"ordinary": "pending", "official": "sent"}
+
+    asyncio.run(scenario())
+
 def test_major_official_economic_release_is_rate_cap_exempt():
     from datetime import datetime, timezone
     from market_radar.telegram import telegram_alert_eligibility
