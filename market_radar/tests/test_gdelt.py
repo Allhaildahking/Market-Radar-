@@ -78,3 +78,11 @@ def test_publisher_rss_fallback_filters_unrelated_headlines():
     matched = publisher_rss_entries(entries, "BBC Business", "bitcoin OR ethereum")
     assert len(matched) == 1
     assert matched[0]["source"]["title"] == "BBC Business"
+
+
+
+def test_fallback_source_uses_the_active_provider_when_rss_has_no_publisher():
+    from market_radar.gdelt import entry_source
+
+    assert entry_source({"title": "A market headline"}, "Yahoo Finance RSS") == "Yahoo Finance RSS"
+    assert entry_source({"source": {"title": "BBC Business"}}, "Publisher RSS") == "BBC Business"
