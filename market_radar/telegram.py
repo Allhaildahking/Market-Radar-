@@ -58,7 +58,7 @@ def telegram_alert_eligibility(item, now=None):
     if re.search(r"\(\s*\d+\s*/\s*\d+\s*\)|\b(thread|part\s+\d+\s+of)\b|(?:^|\s)\.\.\.$", title, re.I):
         return False, "thread fragment", False
     words = re.findall(r"[a-z']+", (title + " " + summary).lower())
-    english = {"the", "and", "for", "with", "from", "after", "before", "as", "to", "of", "in", "on", "by", "at", "is", "are", "has", "have", "will", "its", "new", "says", "said", "that", "this"}
+    english = {"the", "and", "for", "with", "from", "after", "before", "as", "to", "of", "in", "on", "by", "at", "is", "are", "has", "have", "will", "its", "new", "says", "said", "that", "this", "reports", "report", "publishes", "published", "consumer", "price", "prices", "index", "market", "markets", "rate", "rates", "economic", "growth", "announced", "announces", "cuts", "raises", "unexpectedly", "deal", "agreement", "government", "company", "shares", "oil", "inflation", "employment"}
     non_english = {"und", "nicht", "keine", "dass", "der", "die", "das", "mit", "für", "des", "ist", "sind", "ein", "eine", "los", "para", "por", "con", "una", "del", "que", "des", "est", "les", "une", "pour", "avec", "sono", "della", "che", "per", "una", "não", "uma", "dos", "das"}
     english_hits = sum(word in english for word in words)
     foreign_hits = sum(word in non_english for word in words)
@@ -80,7 +80,7 @@ def telegram_alert_eligibility(item, now=None):
         return False, "publication timestamp missing or invalid", False
 
     text = (title + " " + summary).lower()
-    action = re.search(r"\b(signs?|agrees? to|reaches?|announces?|raises?|cuts?|hikes?|crashes?|slashes?|halts?|suspends?|defaults?|intervenes?|approves?|imposes?|lifts?|bans?|attacks?|strikes?|closes?|shuts?|blocks?|sanctions?|seizes?|rescinds?|files? for bankruptcy|breaches?|hacks?)\b", text)
+    action = re.search(r"\b(signs?|agrees? to|reaches?|announces?|publishes?|reports?|raises?|cuts?|hikes?|crashes?|slashes?|halts?|suspends?|defaults?|intervenes?|approves?|imposes?|lifts?|bans?|attacks?|strikes?|closes?|shuts?|blocks?|sanctions?|seizes?|rescinds?|files? for bankruptcy|breaches?|hacks?)\b", text)
     event = re.search(r"\b(federal reserve|central bank|interest rates?|policy rate|rate decision|inflation|consumer prices?|payrolls?|employment report|unemployment|nonfarm|gdp|trade deal|trade agreement|tariffs?|sanctions?|opec|oil supply|oil exports?|strait of hormuz|sovereign debt|default|bank failure|systemic bank|bitcoin etf|spot etf|exchange hack|market closure|bitcoin|crypto|capital controls?|currency intervention|government bond)\b", text)
     try:
         score = float(item.get("score") or 0)
