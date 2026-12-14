@@ -39,16 +39,23 @@ def test_telegram_outbox_is_durable_deduplicated_and_acknowledged(tmp_path):
 def test_restart_quarantines_inflight_alert_without_replaying(tmp_path):
     database = str(tmp_path / "telegram-restart.sqlite3")
     store = Store(database)
+    from datetime import datetime, timedelta, timezone
     store.enqueue_telegram_alert("inflight", "message")
     assert store.claim_telegram_alert("inflight") is True
+    store.enqueue_telegram_alert("legacy-pending", "previous version may have sent this")
+    old_created = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()
+    with store._lock:
+        store.db.execute("UPDATE telegram_outbox SET created_at=? WHERE alert_id=?", (old_created, "legacy-pending"))
+        store.db.commit()
     store.close()
 
     restarted = Store(database)
-    assert restarted.recover_inflight_telegram_alerts() == 1
+    boot_at = datetime.now(timezone.utc).isoformat()
+    assert restarted.recover_inflight_telegram_alerts(boot_at) == 2
     assert restarted.pending_telegram_alerts() == []
     with restarted._lock:
-        status = restarted.db.execute("SELECT status FROM telegram_outbox WHERE alert_id=?", ("inflight",)).fetchone()[0]
-    assert status == "unknown"
+        statuses = dict(restarted.db.execute("SELECT alert_id,status FROM telegram_outbox").fetchall())
+    assert statuses == {"inflight": "unknown", "legacy-pending": "unknown"}
     restarted.close()
 
 
@@ -71,7 +78,7 @@ def test_outbox_worker_retries_explicit_rejection_and_acknowledges_success(monke
             self.errors = []
             self.recovered = 0
 
-        def recover_inflight_telegram_alerts(self):
+        def recover_inflight_telegram_alerts(self, boot_at=None):
             self.recovered += 1
             return 0
 
@@ -154,7 +161,7 @@ def test_worker_quarantines_ambiguous_send_result_instead_of_replaying(monkeypat
                          "source": "Reuters", "source_url": "https://www.reuters.com/markets/",
                          "published": now, "detected": now, "level": "HIGH", "score": 92,
                          "summary": "The Federal Reserve announced an unexpected policy-rate cut."}}
-        def recover_inflight_telegram_alerts(self): return 0
+        def recover_inflight_telegram_alerts(self, boot_at=None): return 0
         def expire_stale_telegram_alerts(self, age): return 0
         def pending_telegram_alerts(self, limit=25):
             return [dict(self.alert)] if self.status == "pending" else []
