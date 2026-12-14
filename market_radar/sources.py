@@ -13,7 +13,6 @@ FEEDS = [
     {"name": "US SEC", "url": "https://www.sec.gov/news/pressreleases.rss", "category": "regulator", "is_original_source": True},
     # Official BLS feeds: direct primary-source releases, not media summaries.
     {"name": "US BLS Employment Situation", "url": "https://www.bls.gov/feed/empsit.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/empsit.rss", "fallback_url": "https://www.bls.gov/news.release/empsit.nr0.htm", "category": "economic_data", "is_original_source": True},
-    {"name": "US BLS Principal Economic Indicators", "url": "https://www.bls.gov/feed/bls_latest.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/bls_latest.rss", "category": "economic_data", "is_original_source": True},
     {"name": "US BLS CPI", "url": "https://www.bls.gov/feed/cpi.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/cpi.rss", "category": "economic_data", "is_original_source": True},
     {"name": "US BLS CPI Latest Numbers", "url": "https://www.bls.gov/feed/cpi_latest.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/cpi_latest.rss", "category": "economic_data", "is_original_source": True},
     {"name": "US BLS Employment Latest Numbers", "url": "https://www.bls.gov/feed/ces_latest.rss", "fallback_feed_url": "https://blsmon1.bls.gov/feed/ces_latest.rss", "category": "economic_data", "is_original_source": True},

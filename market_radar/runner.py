@@ -11,6 +11,7 @@ from .stream import EventHub
 from .bluesky_intel import BlueskyIntel
 from .calendar import economic_calendar, is_valid_calendar_event
 from .bls_release import bls_employment_release_worker
+from .bls_indicators import run_bls_principal_indicators
 from .fred_csv_fallback import run_fred_csv_fallback
 from .liquidations import LiquidationTracker, liquidation_stream, bybit_liquidation_stream
 from .market_data import market_ticker_stream
@@ -73,6 +74,7 @@ async def run():
             asyncio.create_task(scraper.run(), name="official-public-scraper"),
             asyncio.create_task(economic_calendar(session, hub, store), name="economic-calendar"),
             asyncio.create_task(bls_employment_release_worker(session, hub, store), name="bls-employment-release"),
+            asyncio.create_task(run_bls_principal_indicators(session, store, hub, collector), name="bls-principal-indicators"),
             asyncio.create_task(run_fred_csv_fallback(session, store, hub, collector), name="fred-employment-csv-fallback"),
             asyncio.create_task(liquidation_stream(session, hub, liquidation_tracker), name="binance-liquidations"),
             asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),

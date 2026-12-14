@@ -38,3 +38,27 @@ def test_gdelt_live_gate_accepts_recent_original_publication_timestamp():
     discovery = GDELTDiscovery(Dummy(), Dummy(), Dummy())
     recent = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
     assert discovery._fresh_for_live_feed({"published": recent}) is True
+
+
+def test_google_news_fallback_url_is_a_valid_public_rss_search():
+    from market_radar.gdelt import google_news_url, google_news_entries
+    from urllib.parse import urlparse, parse_qs
+
+    parsed = urlparse(google_news_url("bitcoin OR ethereum"))
+    params = parse_qs(parsed.query)
+    assert parsed.netloc == "news.google.com"
+    assert params["q"] == ["bitcoin OR ethereum"]
+    assert params["ceid"] == ["US:en"]
+
+
+def test_gdelt_health_reports_fallback_without_claiming_primary_is_healthy():
+    discovery = GDELTDiscovery(Dummy(), Dummy(), Dummy())
+    discovery.active_provider = "Google News RSS"
+    discovery.last_success = "2026-12-14T00:00:00+00:00"
+    discovery.primary_status = "rate_limited"
+    discovery.primary_last_error = "HTTP 429"
+    status = discovery.status()
+    assert status["state"] == "fallback_active"
+    assert status["active_provider"] == "Google News RSS"
+    assert status["primary_status"] == "rate_limited"
+    assert status["primary_last_error"] == "HTTP 429"
