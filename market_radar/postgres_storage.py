@@ -452,7 +452,7 @@ class PostgresStore:
         return None
 
     async def write(self, operation, *args, **kwargs):
-        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "cleanup_stream_events", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent", "expire_stale_telegram_alerts"}
+        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "cleanup_stream_events", "enqueue_telegram_alert", "retry_telegram_alert", "claim_telegram_alert", "mark_telegram_alert_sent", "mark_telegram_alert_unknown", "mark_telegram_alert_filtered", "recover_inflight_telegram_alerts", "expire_stale_telegram_alerts"}
         if operation not in allowed:
             raise ValueError(f"Unsupported queued PostgreSQL operation: {operation}")
         if not self._idle_mode:
@@ -462,7 +462,7 @@ class PostgresStore:
             return await loop.run_in_executor(self._writer_executor, lambda: getattr(self, operation)(*args, **kwargs))
         # Only explicit Telegram outbox actions are urgent. News and calendar
         # rows are immediately visible from cache, then durable in the 30m batch.
-        immediate = operation in {"save_item_and_enqueue_telegram_alert", "enqueue_telegram_alert"}
+        immediate = operation in {"save_item_and_enqueue_telegram_alert", "enqueue_telegram_alert", "claim_telegram_alert", "mark_telegram_alert_sent", "mark_telegram_alert_unknown", "mark_telegram_alert_filtered", "recover_inflight_telegram_alerts", "retry_telegram_alert", "expire_stale_telegram_alerts"}
         with self._lock:
             if operation == "expire_stale_telegram_alerts":
                 age = max(1, int(args[0] if args else kwargs.get("max_age_hours", 6)))
