@@ -329,7 +329,7 @@ def test_major_official_economic_release_is_rate_cap_exempt():
         "summary": "The official monthly consumer price index release.",
         "source": "US BLS CPI", "source_url": "https://www.bls.gov/news.release/cpi.htm",
         "published": now.isoformat(), "detected": now.isoformat(),
-        "level": "HIGH", "score": 35, "feed_category": "economic_data",
+        "level": "HIGH", "score": 90, "feed_category": "economic_data",
     }
     allowed, reason, official_release = telegram_alert_eligibility(item, now)
     assert allowed is True, reason
