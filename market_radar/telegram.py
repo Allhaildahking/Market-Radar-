@@ -91,10 +91,11 @@ def telegram_alert_eligibility(item, now=None):
         official and (
             source_type == "official_economic_release"
             or item.get("release_metrics")
-        ) and re.search(r"\b(cpi|ppi|pce|payroll|employment situation|nonfarm|gdp|rate decision|monetary policy decision|policy statement|inflation report)\b", text)
+            or str(item.get("feed_category") or item.get("category") or "").lower() in {"central_bank", "economic_data", "macro"}
+        ) and re.search(r"\b(cpi|ppi|pce|payroll|employment situation|nonfarm|gdp|rate decision|monetary policy decision|policy statement|inflation report|interest rate decision)\b", text)
     )
     level = str(item.get("level") or item.get("impact") or "").upper()
-    if level == "HIGH" and not (trusted and major):
+    if level == "HIGH" and not (trusted and (major or official_release)):
         return False, "HIGH requires a trusted source and a specific major event with strong score", official_release
     return True, "eligible", official_release
 
