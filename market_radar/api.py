@@ -87,11 +87,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             ]
             if unresolved_bls_sources:
                 degraded_components.append("bls_primary_release")
-        if gdelt_state.get("enabled") and (
-            gdelt_state.get("rate_limited")
-            or gdelt_state.get("last_error")
-            or int(gdelt_state.get("consecutive_failures") or 0) > 0
-        ):
+        if gdelt_state.get("enabled") and gdelt_state.get("state") not in {"ok", "fallback_active"}:
             degraded_components.append("gdelt_discovery")
         if bluesky_state.get("enabled") and bluesky_state.get("state") == "error":
             degraded_components.append("bluesky_ingestion")
