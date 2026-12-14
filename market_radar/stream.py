@@ -25,7 +25,10 @@ class EventHub:
         if not self.store:
             return True
         if event == "ticker":
-            key=str((data or {}).get("symbol") or "unknown")
+            key=str((data or {}).get("symbol") or "").strip()
+            # Preserve generic/test ticker events; throttle only identifiable market symbols.
+            if not key:
+                return True
             if now-self.persisted_at.get(("ticker",key),0)<self.ticker_persist_seconds:
                 return False
             self.persisted_at[("ticker",key)]=now
