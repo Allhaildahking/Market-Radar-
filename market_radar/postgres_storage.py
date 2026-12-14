@@ -357,7 +357,7 @@ class PostgresStore:
     def retry_telegram_alert(self, alert_id, error, delay_seconds):
         next_at = (datetime.now(timezone.utc).timestamp() + max(1, int(delay_seconds)))
         next_iso = datetime.fromtimestamp(next_at, timezone.utc).isoformat()
-        self._execute("""UPDATE telegram_outbox SET attempts=attempts+1,
+        self._execute("""UPDATE telegram_outbox SET status='pending',attempts=attempts+1,
             next_attempt_at=%s,last_error=%s
             WHERE alert_id=%s AND status IN ('pending','sending')""",
             (next_iso, str(error)[:500], str(alert_id)))
