@@ -90,7 +90,13 @@ def test_idle_mode_uses_process_cache_and_queues_writes_without_database_access(
         source_batch = next(entry for entry in db._pending_writes if entry[0] == "update_source")
         assert source_batch[2]["etag"] == "etag-2"
         assert source_batch[2]["success"] is True
+        item = {"id": "queued-story", "source": "test", "title": "Queued story", "link": "https://example.com/1", "detected": "2026-12-14T00:00:00+00:00", "level": "LOW"}
+        assert await db.write("save_item", item) is True
+        assert db.has_seen("queued-story") is True
+        assert db.latest_items(10)[0]["id"] == "queued-story"
         event_id = await db.write("save_stream_event", "liquidation", {"id": "liq-1"})
         assert event_id == 1
-        assert len(db._pending_writes) == 2
+        await db.write("save_calendar_event", {"id": "cal-2", "starts_at": "2027-02-01"})
+        assert "cal-2" in db._calendar_cache
+        assert len(db._pending_writes) == 4
     asyncio.run(scenario())
