@@ -88,6 +88,13 @@ def yahoo_finance_url(query):
     })
 
 
+def entry_source(entry, provider):
+    publisher = entry.get("source")
+    if isinstance(publisher, dict):
+        publisher = publisher.get("title")
+    return str(publisher or provider).strip()
+
+
 def publisher_rss_entries(entries, source, query):
     terms = [
         word.lower()
@@ -237,10 +244,7 @@ class GDELTDiscovery:
     async def _publish_entries(self, entries, query, provider):
         published_count = 0
         for entry in reversed(entries):
-            publisher = entry.get("source")
-            if isinstance(publisher, dict):
-                publisher = publisher.get("title")
-            source = str(publisher or ("GDELT" if provider == "GDELT" else "Google News RSS")).strip()
+            source = entry_source(entry, provider)
             transport = {
                 "GDELT": "gdelt",
                 "Google News RSS": "google_news_rss",
