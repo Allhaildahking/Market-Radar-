@@ -20,7 +20,11 @@ class EventHub:
         self.latest_tickers={}
         self.latest_liquidation_summary=None
         self.summary_persist_seconds=max(5,int(os.getenv("STREAM_SUMMARY_PERSIST_SECONDS","15")))
-        if store:self.sequence=store.stream_event_bounds()["latest"]
+        if store:
+            latest=store.stream_event_bounds()["latest"]
+            # SSE cursors are process-local, not database identity values. A
+            # time-based floor prevents ID reuse after an unflushed process exit.
+            self.sequence=max(latest, int(time.time()*1000)) if hasattr(store,"enable_idle_mode") else latest
 
     def _should_persist(self,event,data,now):
         if not self.store:
