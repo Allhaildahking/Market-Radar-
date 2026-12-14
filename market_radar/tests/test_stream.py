@@ -156,3 +156,13 @@ def test_sse_replay_is_memory_only_even_when_store_exists():
         assert [row["data"]["title"] for row in rows] == ["cached"]
         assert gap is None
     asyncio.run(scenario())
+
+
+def test_postgres_sse_cursor_uses_monotonic_process_epoch_not_database_identity(monkeypatch):
+    class Store:
+        def stream_event_bounds(self): return {"latest": 12}
+        async def write(self, operation, event, data): return 13
+        def enable_idle_mode(self): pass
+    monkeypatch.setattr("market_radar.stream.time.time", lambda: 1765700000.0)
+    hub = EventHub(store=Store())
+    assert hub.sequence == 1765700000000
