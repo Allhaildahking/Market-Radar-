@@ -168,8 +168,11 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
     import logging
     from .storage import write_store
 
+    from datetime import datetime, timezone
+
     log = logging.getLogger("market_radar.telegram")
     recovered = False
+    boot_at = datetime.now(timezone.utc).isoformat()
     while True:
         if not getattr(telegram, "enabled", True):
             await asyncio.sleep(poll_interval)
@@ -178,7 +181,7 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
             if not recovered:
                 recover = getattr(store, "recover_inflight_telegram_alerts", None)
                 if callable(recover):
-                    count = await write_store(store, "recover_inflight_telegram_alerts")
+                    count = await write_store(store, "recover_inflight_telegram_alerts", boot_at)
                     if count:
                         log.warning("Quarantined %d interrupted Telegram sends as unknown; they will not be replayed", count)
                 recovered = True
