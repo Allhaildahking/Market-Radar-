@@ -23,39 +23,73 @@ def test_telegram_outbox_is_durable_deduplicated_and_acknowledged(tmp_path):
         reopened.db.commit()
     retried = reopened.pending_telegram_alerts()
     assert retried[0]["attempts"] == 1
+    assert reopened.claim_telegram_alert("alert-1") is True
     reopened.mark_telegram_alert_sent("alert-1")
     assert reopened.pending_telegram_alerts() == []
     reopened.close()
 
 
-def test_outbox_worker_retries_failed_delivery_and_marks_success(monkeypatch):
+def test_outbox_worker_retries_explicit_rejection_and_acknowledges_success(monkeypatch):
     import asyncio
-    from market_radar.telegram import telegram_outbox_worker
+    from datetime import datetime, timezone
+    from market_radar.telegram import telegram_outbox_worker, TelegramRejected
 
     class FakeStore:
         def __init__(self):
-            self.alert = {"alert_id": "retry-me", "message": "important alert", "attempts": 0}
+            now = datetime.now(timezone.utc).isoformat()
+            self.alert = {
+                "alert_id": "retry-me", "message": "important alert", "attempts": 0,
+                "item": {"title": "Federal Reserve cuts policy rate unexpectedly",
+                         "source": "Reuters", "source_url": "https://www.reuters.com/markets/",
+                         "published": now, "detected": now, "level": "HIGH", "score": 92,
+                         "summary": "The Federal Reserve announced an unexpected policy-rate cut."}
+            }
             self.status = "pending"
             self.errors = []
+            self.recovered = 0
+
+        def recover_inflight_telegram_alerts(self):
+            self.recovered += 1
+            return 0
+
+        def expire_stale_telegram_alerts(self, age):
+            return 0
 
         def pending_telegram_alerts(self, limit=25):
             return [dict(self.alert)] if self.status == "pending" else []
 
+        def claim_telegram_alert(self, alert_id):
+            if self.status != "pending":
+                return False
+            self.status = "sending"
+            return True
+
         def retry_telegram_alert(self, alert_id, error, delay_seconds):
             self.alert["attempts"] += 1
             self.errors.append((error, delay_seconds))
+            self.status = "pending"
 
         def mark_telegram_alert_sent(self, alert_id):
             self.status = "sent"
 
+        def mark_telegram_alert_unknown(self, alert_id, reason):
+            self.status = "unknown"
+
+        def mark_telegram_alert_filtered(self, alert_id, reason):
+            self.status = "filtered"
+
+        def recent_telegram_sent_count(self):
+            return 0
+
     class FlakyTelegram:
+        enabled = True
         def __init__(self):
             self.calls = 0
 
         async def send(self, message):
             self.calls += 1
             if self.calls == 1:
-                raise OSError("temporary network failure")
+                raise TelegramRejected("Telegram returned ok=false")
 
     async def scenario():
         store = FakeStore()
@@ -77,10 +111,56 @@ def test_outbox_worker_retries_failed_delivery_and_marks_success(monkeypatch):
         assert telegram.calls == 2
         assert store.alert["attempts"] == 1
         assert store.status == "sent"
+        assert store.recovered == 1
         assert store.errors and store.errors[0][1] == 15
 
     asyncio.run(scenario())
 
+
+def test_worker_quarantines_ambiguous_send_result_instead_of_replaying(monkeypatch):
+    import asyncio
+    from datetime import datetime, timezone
+    from market_radar.telegram import telegram_outbox_worker
+
+    class Store:
+        def __init__(self):
+            now = datetime.now(timezone.utc).isoformat()
+            self.status = "pending"
+            self.alert = {"alert_id": "ambiguous", "message": "alert", "attempts": 0,
+                "item": {"title": "Federal Reserve cuts policy rate unexpectedly",
+                         "source": "Reuters", "source_url": "https://www.reuters.com/markets/",
+                         "published": now, "detected": now, "level": "HIGH", "score": 92,
+                         "summary": "The Federal Reserve announced an unexpected policy-rate cut."}}
+        def recover_inflight_telegram_alerts(self): return 0
+        def expire_stale_telegram_alerts(self, age): return 0
+        def pending_telegram_alerts(self, limit=25):
+            return [dict(self.alert)] if self.status == "pending" else []
+        def claim_telegram_alert(self, alert_id): self.status = "sending"; return True
+        def mark_telegram_alert_unknown(self, alert_id, reason): self.status = "unknown"
+        def mark_telegram_alert_filtered(self, alert_id, reason): self.status = "filtered"
+        def recent_telegram_sent_count(self): return 0
+
+    class LostResponse:
+        enabled = True
+        def __init__(self): self.calls = 0
+        async def send(self, message):
+            self.calls += 1
+            raise OSError("connection dropped after request")
+
+    async def scenario():
+        store, telegram = Store(), LostResponse()
+        sleeps = 0
+        async def stop(_seconds):
+            nonlocal sleeps
+            sleeps += 1
+            if sleeps >= 2: raise asyncio.CancelledError
+        monkeypatch.setattr(asyncio, "sleep", stop)
+        try: await telegram_outbox_worker(store, telegram)
+        except asyncio.CancelledError: pass
+        assert telegram.calls == 1
+        assert store.status == "unknown"
+
+    asyncio.run(scenario())
 
 def test_story_and_telegram_outbox_insert_are_atomic(tmp_path):
     import sqlite3
@@ -125,12 +205,14 @@ def test_live_x_and_discovery_sources_use_the_same_durable_outbox(tmp_path, monk
         store = Store(str(tmp_path / "all-source-outbox.sqlite3"))
         now = datetime.now(timezone.utc).isoformat()
         item = {
-            "id": "x-live-story", "source": "X @market_account",
+            "id": "x-live-story", "source": "X @federalreserve",
             "title": "Bitcoin crashes 20% after major liquidation",
             "summary": "A live market-moving post", "link": "https://x.com/market_account/status/1",
             "published": now, "detected": now, "level": "HIGH", "score": 75,
             "assets": ["CRYPTO"], "reason": "crypto drawdown",
             "transport": "rss", "platform": "x", "event_type": "news",
+            "source_type": "configured_official_x_account", "is_original_source": True,
+            "verification_status": "VERIFIED_OFFICIAL_ACCOUNT",
         }
         await publish_source_event(item, store, EventHub())
         pending = store.pending_telegram_alerts()
