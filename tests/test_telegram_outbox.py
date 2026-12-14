@@ -293,6 +293,48 @@ def test_postgres_story_and_alert_are_committed_together():
         raise
 
 
+
+def test_alert_policy_rejects_unverified_social_stale_and_keyword_only_items():
+    from datetime import datetime, timedelta, timezone
+    from market_radar.telegram import telegram_alert_eligibility
+
+    now = datetime.now(timezone.utc)
+    base = {
+        "title": "Federal Reserve cuts policy rate unexpectedly after emergency meeting",
+        "summary": "A major policy decision with direct market implications.",
+        "source": "Reuters", "source_url": "https://www.reuters.com/markets/",
+        "published": now.isoformat(), "detected": now.isoformat(),
+        "level": "HIGH", "score": 92,
+    }
+    assert telegram_alert_eligibility(base, now)[0] is True
+
+    social = dict(base, source="Bluesky @random.bsky.social",
+                  source_url="https://bsky.social/profile/random", platform="bluesky")
+    assert telegram_alert_eligibility(social, now)[0] is False
+
+    stale = dict(base, published=(now - timedelta(minutes=11)).isoformat())
+    assert telegram_alert_eligibility(stale, now)[0] is False
+
+    keyword_only = dict(base, title="Federal Reserve discusses rates and inflation during routine policy remarks")
+    assert telegram_alert_eligibility(keyword_only, now)[0] is False
+
+
+def test_major_official_economic_release_is_rate_cap_exempt():
+    from datetime import datetime, timezone
+    from market_radar.telegram import telegram_alert_eligibility
+
+    now = datetime.now(timezone.utc)
+    item = {
+        "title": "US BLS publishes November Consumer Price Index report",
+        "summary": "The official monthly consumer price index release.",
+        "source": "US BLS CPI", "source_url": "https://www.bls.gov/news.release/cpi.htm",
+        "published": now.isoformat(), "detected": now.isoformat(),
+        "level": "HIGH", "score": 35, "feed_category": "economic_data",
+    }
+    allowed, reason, official_release = telegram_alert_eligibility(item, now)
+    assert allowed is True, reason
+    assert official_release is True
+
 def test_outbox_expires_stale_pending_alerts(tmp_path):
     from datetime import datetime, timedelta, timezone
 
