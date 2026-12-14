@@ -88,3 +88,43 @@ def test_internal_macro_release_snapshots_are_excluded_from_reader_replay():
     asyncio.run(seed())
     _, replay, _ = hub.replay_plan(0)
     assert [packet["data"]["title"] for packet in replay] == ["Real publisher headline"]
+
+
+
+def test_persistent_ticker_updates_are_live_but_only_saved_every_30_seconds(monkeypatch):
+    class Store:
+        def __init__(self):
+            self.saved = []
+        def stream_event_bounds(self):
+            return {"latest": 0}
+        async def write(self, operation, event, data):
+            self.saved.append((event, data))
+            return len(self.saved)
+    async def scenario():
+        store = Store()
+        hub = EventHub(store=store)
+        monkeypatch.setattr("market_radar.stream.time.monotonic", lambda: 100.0)
+        first = await hub.publish("ticker", {"symbol": "BTCUSDT", "price": 100})
+        second = await hub.publish("ticker", {"symbol": "BTCUSDT", "price": 101})
+        assert first == 1
+        assert second is None
+        assert len(store.saved) == 1
+        assert hub.sequence == 1
+    asyncio.run(scenario())
+
+
+def test_calendar_unchanged_payload_is_not_persisted_twice():
+    class Store:
+        def __init__(self): self.saved=[]
+        def stream_event_bounds(self): return {"latest":0}
+        async def write(self, operation, event, data):
+            self.saved.append(data)
+            return len(self.saved)
+    async def scenario():
+        store=Store()
+        hub=EventHub(store=store)
+        event={"id":"cal-1","title":"CPI","fetched_at":"first"}
+        assert await hub.publish("calendar",event)==1
+        assert await hub.publish("calendar",{**event,"fetched_at":"later"}) is None
+        assert len(store.saved)==1
+    asyncio.run(scenario())
