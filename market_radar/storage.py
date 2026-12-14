@@ -445,28 +445,62 @@ class Store:
             self.db.commit()
             return cursor.rowcount == 1
 
-    def expire_stale_telegram_alerts(self, max_age_hours=6):
-        cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - max(1, int(max_age_hours)) * 3600, timezone.utc).isoformat()
+    def expire_stale_telegram_alerts(self, max_age_minutes=10):
+        cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - max(1, int(max_age_minutes)) * 60, timezone.utc).isoformat()
         with self._lock:
             cursor = self.db.execute(
                 """UPDATE telegram_outbox SET status='expired',
-                   last_error='Expired before delivery; review fresh alerts only'
+                   last_error='Expired before delivery; older than the 10-minute alert window'
                    WHERE status='pending' AND created_at < ?""",
                 (cutoff,),
             )
             self.db.commit()
             return cursor.rowcount
 
+    def claim_telegram_alert(self, alert_id):
+        with self._lock:
+            cursor = self.db.execute("UPDATE telegram_outbox SET status='sending' WHERE alert_id=? AND status='pending'", (str(alert_id),))
+            self.db.commit()
+            return cursor.rowcount == 1
+
+    def mark_telegram_alert_unknown(self, alert_id, reason):
+        with self._lock:
+            cursor = self.db.execute("UPDATE telegram_outbox SET status='unknown',last_error=? WHERE alert_id=? AND status='sending'", (str(reason)[:500], str(alert_id)))
+            self.db.commit()
+            return cursor.rowcount
+
+    def mark_telegram_alert_filtered(self, alert_id, reason):
+        with self._lock:
+            cursor = self.db.execute("UPDATE telegram_outbox SET status='filtered',last_error=? WHERE alert_id=? AND status='pending'", (str(reason)[:500], str(alert_id)))
+            self.db.commit()
+            return cursor.rowcount
+
+    def recover_inflight_telegram_alerts(self):
+        with self._lock:
+            cursor = self.db.execute("""UPDATE telegram_outbox SET status='unknown',
+                last_error='Process restarted during send; quarantined to prevent duplicate delivery'
+                WHERE status='sending'""")
+            self.db.commit()
+            return cursor.rowcount
+
+    def recent_telegram_sent_count(self):
+        cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - 3600, timezone.utc).isoformat()
+        with self._lock:
+            row = self.db.execute("SELECT COUNT(*) FROM telegram_outbox WHERE status='sent' AND sent_at >= ?", (cutoff,)).fetchone()
+        return int(row[0] or 0)
+
     def pending_telegram_alerts(self, limit=25):
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
             rows = self.db.execute(
-                """SELECT alert_id, message, attempts FROM telegram_outbox
-                   WHERE status = 'pending' AND next_attempt_at <= ?
-                   ORDER BY created_at ASC LIMIT ?""",
+                """SELECT o.alert_id,o.message,o.attempts,s.payload FROM telegram_outbox o
+                   LEFT JOIN seen s ON s.item_id=o.alert_id
+                   WHERE o.status='pending' AND o.next_attempt_at <= ?
+                   ORDER BY o.created_at ASC LIMIT ?""",
                 (now, max(1, min(int(limit), 100))),
             ).fetchall()
-        return [{"alert_id": row[0], "message": row[1], "attempts": int(row[2])} for row in rows]
+        return [{"alert_id": row[0], "message": row[1], "attempts": int(row[2]),
+                 "item": json.loads(row[3]) if row[3] else None} for row in rows]
 
     def retry_telegram_alert(self, alert_id, error, delay_seconds):
         now = datetime.now(timezone.utc)
@@ -474,9 +508,9 @@ class Store:
         next_at = datetime.fromtimestamp(next_attempt, timezone.utc).isoformat()
         with self._lock:
             self.db.execute(
-                """UPDATE telegram_outbox SET attempts = attempts + 1,
+                """UPDATE telegram_outbox SET status='pending',attempts = attempts + 1,
                    next_attempt_at = ?, last_error = ?
-                   WHERE alert_id = ? AND status = 'pending'""",
+                   WHERE alert_id = ? AND status IN ('pending','sending')""",
                 (next_at, str(error)[:500], str(alert_id)),
             )
             self.db.commit()
@@ -486,7 +520,7 @@ class Store:
         with self._lock:
             self.db.execute(
                 """UPDATE telegram_outbox SET status = 'sent', sent_at = ?, last_error = NULL
-                   WHERE alert_id = ? AND status = 'pending'""",
+                   WHERE alert_id = ? AND status = 'sending'""",
                 (now, str(alert_id)),
             )
             self.db.commit()
