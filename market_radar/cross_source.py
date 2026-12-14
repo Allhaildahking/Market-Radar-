@@ -107,7 +107,7 @@ async def publish_source_event(item, store, hub):
     # A failed outbox write therefore rolls back the story insert too; a duplicate
     # delivery cannot strand a story without its notification.
     related = find_related(item, store)
-    cross_source_duplicate = bool(related)
+    cross_source_duplicate = any(float(row.get("similarity") or 0) >= 0.65 for row in related)
     alert_allowed, alert_reason, official_release = telegram_alert_eligibility(item)
     item["telegram_alert_policy"] = {"eligible": alert_allowed, "reason": alert_reason, "official_release": official_release}
     published = item.get("published")
