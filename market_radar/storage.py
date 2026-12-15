@@ -534,6 +534,15 @@ class Store:
                    WHERE alert_id = ? AND status = 'sending'""",
                 (now, str(alert_id)),
             )
+            row = self.db.execute("SELECT payload FROM seen WHERE item_id = ?", (str(alert_id),)).fetchone()
+            if row and row[0]:
+                try:
+                    item = json.loads(row[0])
+                    item.setdefault("timestamps", {})["delivered"] = now
+                    self.db.execute("UPDATE seen SET payload = ? WHERE item_id = ?",
+                                    (json.dumps(item, separators=(",", ":"), ensure_ascii=False), str(alert_id)))
+                except (TypeError, json.JSONDecodeError):
+                    pass
             self.db.commit()
 
     def source_headers(self, source):
