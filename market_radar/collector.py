@@ -321,7 +321,7 @@ class Collector:
                 visible = 0
                 archived = 0
                 for entry in reversed(entries):
-                    item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")) )
+                    item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")), fetched_at=fetched_at)
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
@@ -346,7 +346,7 @@ class Collector:
             else:
                 self.bootstrapped.add(name)
                 for entry in reversed(entries):
-                    item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")) )
+                    item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")), fetched_at=fetched_at)
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
