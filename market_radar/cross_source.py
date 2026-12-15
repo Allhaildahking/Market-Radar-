@@ -96,7 +96,7 @@ async def publish_source_event(item, store, hub):
     stage_times.setdefault("published", item.get("source_published_at") or item.get("published"))
     stage_times.setdefault("first_seen", item.get("detected") or datetime.now(timezone.utc).isoformat())
     stage_times.setdefault("fetched", item.get("detected") or stage_times.get("first_seen"))
-    stage_times["classified"] = datetime.now(timezone.utc).isoformat()
+    stage_times.setdefault("classified", datetime.now(timezone.utc).isoformat())
     item["timestamps"] = stage_times
     item.update(analyze_story(item))
     item.setdefault("title", "Untitled market event")
@@ -104,9 +104,10 @@ async def publish_source_event(item, store, hub):
     item.setdefault("level", classification.level)
     item.setdefault("score", classification.score)
     item.setdefault("reason", classification.reason)
-    if str(item.get("reason") or "").strip().lower() == "general market headline" and str(item.get("level") or classification.level).upper() in {"HIGH", "CRITICAL"}:
-        item["level"] = "MEDIUM"
-        item["impact"] = "MEDIUM"
+    if str(item.get("reason") or "").strip().lower() == "general market headline":
+        if str(item.get("level") or classification.level).upper() in {"HIGH", "CRITICAL"}:
+            item["level"] = "MEDIUM"
+            item["impact"] = "MEDIUM"
         item["score"] = min(64, int(item.get("score") or classification.score))
         item["reason"] = "General market headline; insufficient specificity for HIGH impact"
     item.setdefault("impact", item.get("level") or classification.impact)
