@@ -88,7 +88,7 @@ def retry_after_seconds(value, fallback=300, minimum=30, maximum=21600):
         delay = fallback
     return max(minimum, min(maximum, int(delay)))
 
-def normalize(source: str, entry: dict, transport="rss", is_original_source=False) -> dict | None:
+def normalize(source: str, entry: dict, transport="rss", is_original_source=False, fetched_at=None) -> dict | None:
     title = clean_text(entry.get("title", ""), 350)
     link = (entry.get("link") or entry.get("url") or "").strip()
     try:
@@ -103,12 +103,15 @@ def normalize(source: str, entry: dict, transport="rss", is_original_source=Fals
     published_dt = iso_from_entry(entry)
     updated_dt = updated_from_entry(entry)
     now = datetime.now(timezone.utc)
+    fetched_stamp = fetched_at or now.isoformat()
     delay = max(0, (now - published_dt).total_seconds()) if published_dt else None
     result = classify(title, summary)
     event = market_event(
         source=source, transport=transport, title=title, url=link or None,
         published_at=published_dt, detected_at=now,
         payload={"summary": summary, "delay": f"{delay:.1f}s" if delay is not None else None,
+                 "timestamps": {"published": published_dt.isoformat() if published_dt else None,
+                                "first_seen": now.isoformat(), "fetched": fetched_stamp},
                  "updated_at": updated_dt.isoformat() if updated_dt else None,
                  "is_original_source": bool(is_original_source),
                  "level": result.level, "score": result.score, "assets": result.assets, "reason": result.reason,
@@ -229,6 +232,7 @@ class Collector:
         headers["User-Agent"] = self.user_agent
         headers["Accept"] = "application/rss+xml, application/atom+xml, application/xml, text/xml, */*"
         started = time.perf_counter()
+        fetched_at = datetime.now(timezone.utc).isoformat()
         feed_timeout = feed_timeout_for(feed, self.timeout.total or 8)
         try:
             async with self.session.get(url, headers=headers, timeout=feed_timeout) as response:
@@ -239,9 +243,11 @@ class Collector:
                         try:
                             async with self.session.get(mirror_url, headers=headers, timeout=feed_timeout) as mirror:
                                 mirror.raise_for_status()
-                                parsed_mirror = feedparser.parse(await mirror.read())
+                                mirror_body = await mirror.read()
+                                fetched_at = datetime.now(timezone.utc).isoformat()
+                                parsed_mirror = feedparser.parse(mirror_body)
                             for entry in reversed(parsed_mirror.entries):
-                                candidate = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")) )
+                                candidate = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")), fetched_at=fetched_at)
                                 if candidate and published_is_fresh(candidate.get("published"), max_age_hours=72):
                                     candidate["release_metrics"] = parse_bls_release_metrics(candidate["title"], clean_text(entry.get("summary", ""), 5000))
                                     candidate["source_fallback"] = "publisher_rss_fallback"
@@ -302,6 +308,7 @@ class Collector:
                     return
                 response.raise_for_status()
                 body = await response.read()
+                fetched_at = datetime.now(timezone.utc).isoformat()
                 parsed = feedparser.parse(body)
                 if parsed.bozo and not parsed.entries:
                     raise ValueError("Feed returned invalid XML with no usable entries")
