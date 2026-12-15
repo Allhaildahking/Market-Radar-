@@ -93,3 +93,13 @@ def test_past_tense_central_bank_actions_are_critical_and_tagged():
     assert "USD / DXY" in fed.assets
     assert "USD / DXY" in fed_increase.assets
     assert "FOREX" in boj.assets
+
+
+
+def test_generic_market_headline_cannot_be_high_even_if_score_would_be_high(monkeypatch):
+    import market_radar.classifier as classifier
+
+    monkeypatch.setattr(classifier, "_score_event", lambda *args, **kwargs: (96, {"event": 5}))
+    result = classifier.classify("A broad update reaches global markets")
+    assert result.reason == "General market headline"
+    assert result.level == "MEDIUM"
