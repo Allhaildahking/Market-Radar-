@@ -1,8 +1,11 @@
 import asyncio
+import hashlib
 import json
 import os
 import secrets
 import time
+from collections import OrderedDict
+from threading import RLock
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 from aiohttp import web
@@ -22,6 +25,9 @@ _ALLOWED = [v.strip().rstrip("/") for v in os.getenv(
 _PROCESS_STARTED_AT = datetime.now(timezone.utc)
 _PROCESS_STARTED_MONOTONIC = time.monotonic()
 _NEWS_CACHE_TASK = web.AppKey("news_cache_task", asyncio.Task)
+_NEWS_ENRICHMENT_CACHE = OrderedDict()
+_NEWS_ENRICHMENT_CACHE_LOCK = RLock()
+_NEWS_ENRICHMENT_CACHE_MAX = 2500
 
 def _origin_allowed(origin):
     return not origin or origin.rstrip("/") in _ALLOWED
@@ -148,6 +154,23 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
                 item["summary"] = ""
             if str(item.get("source") or "").casefold() == "u.s. cftc":
                 item["category"] = "Business"
+            item_id = str(item.get("id") or item.get("link") or item.get("title") or "unknown")
+            fingerprint_payload = {
+                "title": item.get("title"), "summary": item.get("summary"),
+                "source": item.get("source"), "is_original_source": item.get("is_original_source"),
+                "related_coverage": item.get("related_coverage") or [],
+                "event_evolution": item.get("event_evolution") or [],
+                "historical": bool(item.get("historical_seed") or item.get("stale_archive")),
+            }
+            fingerprint = hashlib.sha256(json.dumps(
+                fingerprint_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
+            ).encode("utf-8")).hexdigest()
+            with _NEWS_ENRICHMENT_CACHE_LOCK:
+                cached = _NEWS_ENRICHMENT_CACHE.get(item_id)
+                if cached and cached[0] == fingerprint:
+                    _NEWS_ENRICHMENT_CACHE.move_to_end(item_id)
+                    item.update(cached[1])
+                    continue
             current_classification = classify(str(item.get("title") or ""), str(item.get("summary") or ""))
             item["level"] = current_classification.level
             item["score"] = current_classification.score
@@ -156,9 +179,22 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             item["bias"] = current_classification.bias
             item["importance_breakdown"] = current_classification.importance_breakdown
             item["scoring_model"] = "weighted_v2"
-            item["is_historical"] = bool(item.get("historical_seed") or item.get("stale_archive"))
+            item["is_historical"] = fingerprint_payload["historical"]
             item.update(analyze_story(item))
             item.update(apply_event_evolution_score(item))
+            enriched_fields = {key: value for key, value in item.items() if key not in {
+                "id", "source", "title", "summary", "link", "published", "detected", "source_timestamp",
+                "source_url", "author", "source_author", "category", "feed_category", "platform",
+                "transport", "verification_status", "publication_status", "first_seen_at", "timestamps",
+                "updated_at", "source_fallback", "is_original_source", "related_coverage", "coverage_count",
+                "historical_seed", "stale_archive", "bootstrap_snapshot", "release_metrics", "event_type",
+                "event_key", "dedupe_key", "priority_source", "priority_reason", "source_type",
+            }}
+            with _NEWS_ENRICHMENT_CACHE_LOCK:
+                _NEWS_ENRICHMENT_CACHE[item_id] = (fingerprint, enriched_fields)
+                _NEWS_ENRICHMENT_CACHE.move_to_end(item_id)
+                while len(_NEWS_ENRICHMENT_CACHE) > _NEWS_ENRICHMENT_CACHE_MAX:
+                    _NEWS_ENRICHMENT_CACHE.popitem(last=False)
         payload = {"items": capped, "count": len(capped),
                    "available": len(items), "limit": min(200, max(1, limit))}
         body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -174,7 +210,10 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
 
     async def news_cache_worker():
         while True:
-            await asyncio.sleep(5)
+            # SSE delivers new stories immediately. This REST snapshot is only
+            # the reconnect/replay-gap fallback, so 15 seconds is fresh enough
+            # and avoids repeatedly burning CPU on an unchanged 200-story set.
+            await asyncio.sleep(15)
             try:
                 await refresh_news_cache()
             except asyncio.CancelledError:
