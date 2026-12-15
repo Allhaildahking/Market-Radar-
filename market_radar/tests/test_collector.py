@@ -124,3 +124,22 @@ def test_bls_html_fallback_extracts_actuals_when_page_has_an_unrelated_pre_block
     assert item["release_metrics"]["unemployment_rate_percent"] == 4.0
     assert item["release_metrics"]["average_hourly_earnings_usd"] == 38.1
     assert item["release_metrics"]["revisions"][0]["revised"] == 3000
+
+
+
+def test_normalize_records_publication_fetch_and_first_seen_timestamps():
+    from datetime import datetime, timezone
+    from market_radar.collector import normalize
+
+    fetched = "2026-12-14T20:55:00+00:00"
+    item = normalize("Reuters", {
+        "title": "Federal Reserve cuts policy rates unexpectedly after emergency meeting",
+        "link": "https://www.reuters.com/markets/example",
+        "published": "Mon, 14 Dec 2026 20:54:00 GMT",
+        "published_parsed": datetime(2026, 12, 14, 20, 54, tzinfo=timezone.utc).timetuple(),
+    }, fetched_at=fetched)
+    assert item is not None
+    stamps = item["timestamps"]
+    assert stamps["published"] == "2026-12-14T20:54:00+00:00"
+    assert stamps["fetched"] == fetched
+    assert stamps["first_seen"]
