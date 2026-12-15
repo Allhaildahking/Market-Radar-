@@ -103,3 +103,4 @@ def test_generic_market_headline_cannot_be_high_even_if_score_would_be_high(monk
     result = classifier.classify("A broad update reaches global markets")
     assert result.reason == "General market headline"
     assert result.level == "MEDIUM"
+    assert result.score <= 64
