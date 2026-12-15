@@ -13,7 +13,7 @@ def test_treasury_yield_index_is_scaled_to_percent_and_attributed():
     quote = parse_chart_quote(_payload(), "US10Y", SYMBOLS["US10Y"], datetime.fromtimestamp(1797364800, timezone.utc))
     assert quote["price"] == 4.25
     assert quote["unit"] == "percent"
-    assert quote["source"] == "Yahoo Finance public chart"
+    assert quote["source"] == "Yahoo Finance public chart (query2)"
     assert quote["status"] == "live"
 
 def test_cross_asset_quote_marks_closed_market_and_preserves_source_time():

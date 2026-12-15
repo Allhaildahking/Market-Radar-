@@ -83,6 +83,9 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         fred_state = collector.source_health.get("FRED Employment CSV", {"status": "not_started"})
         employment_fallback_ok = bls_employment_state.get("status") == "ok" or fred_state.get("status") in {"ok", "standby"}
         degraded_components = []
+        market_context_health = getattr(hub, "market_context_health", {}) or {}
+        if market_context_health.get("state") in {"degraded", "error"}:
+            degraded_components.append("market_context")
         if calendar_degraded:
             degraded_components.append("economic_calendar")
         if degraded_sources:
