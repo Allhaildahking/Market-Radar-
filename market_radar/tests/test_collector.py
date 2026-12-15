@@ -143,3 +143,4 @@ def test_normalize_records_publication_fetch_and_first_seen_timestamps():
     assert stamps["published"] == "2026-12-14T20:54:00+00:00"
     assert stamps["fetched"] == fetched
     assert stamps["first_seen"]
+    assert stamps["classified"]
