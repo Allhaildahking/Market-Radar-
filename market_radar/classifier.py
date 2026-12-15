@@ -192,8 +192,10 @@ def classify(title: str, summary: str = "") -> Classification:
         matched = ["emergency market event"]
     level = next((name for threshold, name in LEVEL_THRESHOLDS if score >= threshold), "LOW")
     # A generic classification is not evidence of a high-impact market event.
-    # Keep it visible in the terminal, but never promote it to HIGH/CRITICAL.
-    if not matched and level in {"HIGH", "CRITICAL"}:
+    # Keep it visible in the terminal, but cap both its score and displayed tier.
+    if not matched and score >= 65:
+        score = 64
+        components["generic_headline_cap"] = 64
         level = "MEDIUM"
 
     crypto = min(100, score) if "CRYPTO" in assets else 0
