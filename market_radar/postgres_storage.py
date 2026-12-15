@@ -378,8 +378,14 @@ class PostgresStore:
 
     def mark_telegram_alert_sent(self, alert_id):
         now = datetime.now(timezone.utc).isoformat()
-        self._execute("""UPDATE telegram_outbox SET status='sent',sent_at=%s,last_error=NULL
-            WHERE alert_id=%s AND status='sending'""", (now, str(alert_id)))
+        self._execute("""WITH delivered AS (
+            UPDATE telegram_outbox SET status='sent',sent_at=%s,last_error=NULL
+            WHERE alert_id=%s AND status='sending' RETURNING alert_id
+        )
+        UPDATE seen SET payload=jsonb_set(
+            COALESCE(seen.payload, '{}'::jsonb), '{timestamps}',
+            COALESCE(seen.payload->'timestamps', '{}'::jsonb) || jsonb_build_object('delivered', %s::text), true)
+        FROM delivered WHERE seen.item_id=delivered.alert_id""", (now, str(alert_id), now))
         if self._idle_mode:
             with self._lock:
                 cached = self._telegram_cache.get(str(alert_id))
@@ -390,6 +396,11 @@ class PostgresStore:
                 if cached:
                     cached["status"] = "sent"
                     cached["sent_at"] = now
+                    item.setdefault("timestamps", {})["delivered"] = now
+                for story in self._items_cache:
+                    if str(story.get("id")) == str(alert_id):
+                        story.setdefault("timestamps", {})["delivered"] = now
+                        break
 
     def source_headers(self, source):
         if self._idle_mode:
