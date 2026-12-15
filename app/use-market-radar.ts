@@ -73,7 +73,7 @@ export function useMarketRadar({
    const numeric=typeof value==="number"?value:Number(value);
    const timestampMs=Number.isFinite(numeric)?(numeric>1e12?numeric:numeric*1000):Date.parse(String(value||""));
    const age=Number.isFinite(timestampMs)?Math.max(0,Math.floor((Date.now()-timestampMs)/1000)):null;
-   const maxAge = ["DXY","US10Y","SPY","QQQ"].includes(String(raw?.symbol)) ? 1800 : 30;
+   const maxAge = ["USD_PROXY","US10Y","SPY","QQQ","GOLD_ETF"].includes(String(raw?.symbol)) ? 1800 : 30;
    const status = raw?.status === "closed" ? "closed" : age===null?"unverified":age>maxAge?"stale":"live";
    return {...raw,quoteAgeSeconds:age,quoteReceivedAt:Date.now(),status};
   };

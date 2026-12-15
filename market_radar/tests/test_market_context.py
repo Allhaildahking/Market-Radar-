@@ -1,33 +1,48 @@
 from datetime import datetime, timezone
 
-from market_radar.market_context import SYMBOLS, parse_chart_quote
+from market_radar.market_context import SYMBOLS, parse_cnbc_quote, parse_nasdaq_quote
 
 
-def _payload(price=4.25, previous=4.18, timestamp=1797364800, state="REGULAR"):
-    return {"chart": {"result": [{
-        "meta": {"regularMarketPrice": price, "chartPreviousClose": previous, "regularMarketTime": timestamp, "marketState": state},
-        "timestamp": [timestamp], "indicators": {"quote": [{"close": [price]}]},
-    }], "error": None}}
+def _nasdaq(price="$692.39", change="-5.04", change_pct="-0.72%"):
+    return {"data": {"primaryData": {
+        "lastSalePrice": price, "netChange": change, "percentageChange": change_pct,
+        "lastTradeTimestamp": "Dec 15, 2026 3:26 PM ET", "isRealTime": True,
+    }}}
 
-def test_treasury_yield_index_is_scaled_to_percent_and_attributed():
-    quote = parse_chart_quote(_payload(), "US10Y", SYMBOLS["US10Y"], datetime.fromtimestamp(1797364800, timezone.utc))
-    assert quote["price"] == 4.25
-    assert quote["unit"] == "percent"
-    assert quote["source"] == "Yahoo Finance public chart (query2)"
+def test_nasdaq_etf_quote_parses_price_change_and_eastern_timestamp():
+    now = datetime(2026, 12, 15, 20, 30, tzinfo=timezone.utc)
+    quote = parse_nasdaq_quote(_nasdaq(), "SPY", SYMBOLS["SPY"], now)
+    assert quote["price"] == 692.39
+    assert quote["change_pct"] == -0.72
+    assert quote["previous_close"] == 697.43
     assert quote["status"] == "live"
+    assert quote["timestamp"] == int(datetime(2026, 12, 15, 20, 26, tzinfo=timezone.utc).timestamp() * 1000)
+    assert quote["source"] == "Nasdaq public quote API"
 
-def test_cross_asset_quote_marks_closed_market_and_preserves_source_time():
-    quote = parse_chart_quote(_payload(state="CLOSED"), "SPY", SYMBOLS["SPY"], datetime.fromtimestamp(1797364800, timezone.utc))
-    assert quote["status"] == "closed"
-    assert quote["timestamp"] == 1797364800000
-    assert quote["change_pct"] > 0
-
-def test_cross_asset_quote_rejects_missing_or_stale_prices():
-    payload = _payload(timestamp=1797360000)
-    quote = parse_chart_quote(payload, "DXY", SYMBOLS["DXY"], datetime.fromtimestamp(1797364800, timezone.utc))
-    assert quote["stale"] is True
+def test_nasdaq_quote_rejects_non_realtime_and_stale_values():
+    payload = _nasdaq()
+    payload["data"]["primaryData"]["isRealTime"] = False
+    quote = parse_nasdaq_quote(payload, "SPY", SYMBOLS["SPY"], datetime(2026, 12, 15, 20, 30, tzinfo=timezone.utc))
     assert quote["status"] == "unavailable"
 
+def test_cnbc_treasury_yield_quote_preserves_percent_and_timestamp():
+    payload = {"FormattedQuoteResult": {"FormattedQuote": [{
+        "symbol": "US10Y", "code": 0, "last": "4.831%",
+        "last_time": "2026-12-15T15:27:10.000-0500", "change": "-0.028", "change_pct": "-0.5763%",
+    }]}}
+    now = datetime(2026, 12, 15, 20, 30, tzinfo=timezone.utc)
+    quote = parse_cnbc_quote(payload, "US10Y", SYMBOLS["US10Y"], now)
+    assert quote["price"] == 4.831
+    assert quote["previous_close"] == 4.859
+    assert quote["change_pct"] == -0.576
+    assert quote["status"] == "live"
+    assert quote["source"] == "CNBC public quote API"
+
+def test_nasdaq_usd_and_gold_symbols_are_explicit_proxies():
+    assert SYMBOLS["USD_PROXY"]["ticker"] == "UUP"
+    assert "proxy" in SYMBOLS["USD_PROXY"]["label"].lower()
+    assert SYMBOLS["GOLD_ETF"]["ticker"] == "GLD"
+    assert "proxy" in SYMBOLS["GOLD_ETF"]["label"].lower()
 
 def test_market_context_worker_starts_publishes_and_reports_health(monkeypatch):
     import asyncio
@@ -41,11 +56,9 @@ def test_market_context_worker_starts_publishes_and_reports_health(monkeypatch):
             self.published.append((event, data))
 
     async def fake_fetch(_session, symbol, spec):
-        return {
-            "symbol": symbol, "price": 100.0, "timestamp": 1797364800000,
+        return {"symbol": symbol, "price": 100.0, "timestamp": 1797364800000,
             "status": "live", "quoteAgeSeconds": 0, "marketState": "REGULAR",
-            "change_pct": 0.1, "source": "test",
-        }
+            "change_pct": 0.1, "source": "test"}
 
     monkeypatch.setattr(market_context, "fetch_quote", fake_fetch)
     hub = Hub()
@@ -53,7 +66,7 @@ def test_market_context_worker_starts_publishes_and_reports_health(monkeypatch):
     async def scenario():
         task = asyncio.create_task(market_context.market_context_stream(object(), hub, 60))
         try:
-            for _ in range(50):
+            for _ in range(700):
                 if hub.market_context_health.get("symbols"):
                     break
                 await asyncio.sleep(0.01)

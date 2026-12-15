@@ -23,7 +23,7 @@ snapshots, source health and the SSE stream with replay-gap recovery.
 - Custom feeds with saved Boolean queries
 - Story detail drawer and locally persisted bookmarks/preferences
 - Economic calendar, published releases, liquidations and tracker modules
-- Cross-asset public quote context for DXY, US 10-year yields, S&P 500/Nasdaq ETFs, gold futures and Binance crypto
+- Cross-asset public quote context for UUP USD ETF proxy, US 10-year yield, S&P 500/Nasdaq ETFs, GLD gold ETF proxy and Binance crypto
 - Measured 5m/15m/60m price windows around verified release publication times when before/after quotes are available; observed movement is not causal attribution
 - Light-only editorial presentation with warm paper surfaces and instrument typography
 - Device-local timezone selection

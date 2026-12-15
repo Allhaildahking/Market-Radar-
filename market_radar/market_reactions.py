@@ -7,7 +7,7 @@ from .storage import write_store
 
 log = logging.getLogger("market_radar.market_reactions")
 WINDOWS = ((300, "5m"), (900, "15m"), (3600, "60m"))
-EXPECTED_SYMBOLS = ("DXY", "US10Y", "SPY", "QQQ", "GOLD_FUTURES", "BTCUSDT")
+EXPECTED_SYMBOLS = ("USD_PROXY", "US10Y", "SPY", "QQQ", "GOLD_ETF", "BTCUSDT")
 
 
 def _stamp(value):
