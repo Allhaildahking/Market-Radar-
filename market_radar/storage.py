@@ -235,6 +235,7 @@ class Store:
         item["dedupe_key"] = dedupe_key
         item.setdefault("detected", detected.isoformat())
         item.setdefault("id", dedupe_key)
+        item.setdefault("timestamps", {})["stored"] = datetime.now(timezone.utc).isoformat()
         payload = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         with self._lock:
             cursor = self.db.execute(
@@ -261,6 +262,7 @@ class Store:
         item["dedupe_key"] = dedupe_key
         item.setdefault("detected", detected.isoformat())
         item.setdefault("id", dedupe_key)
+        item.setdefault("timestamps", {})["stored"] = datetime.now(timezone.utc).isoformat()
         payload = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
