@@ -89,10 +89,10 @@ def telegram_alert_eligibility(item, now=None):
     except (TypeError, ValueError):
         score = 0
     level = str(item.get("level") or item.get("impact") or "").upper()
-    generic_reason = str(item.get("reason") or "").strip().lower() == "general market headline"
+    generic_reason = str(item.get("reason") or "").strip().lower().startswith("general market headline")
     major = bool(action and event and score >= 70 and not generic_reason)
-    if generic_reason and level in {"HIGH", "CRITICAL"}:
-        return False, "generic market headline cannot qualify as HIGH impact", False
+    if generic_reason:
+        return False, "generic market headline has no specific market-moving event", False
     official_release = bool(
         official and (level in {"HIGH", "CRITICAL"} or score >= 70) and (
             source_type == "official_economic_release"
