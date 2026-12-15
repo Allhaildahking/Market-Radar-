@@ -187,3 +187,37 @@ def test_health_check_does_not_query_database():
     data = asyncio.run(_request(app, "/health"))
     assert data["stream"]["ticker_storage"] == "memory_only"
     assert data["stream"]["durable_replay"] is False
+
+
+def test_news_default_snapshot_is_prebuilt_and_served_without_reenrichment():
+    class CountingStore(FakeStore):
+        def __init__(self, items):
+            super().__init__(items)
+            self.reads = 0
+        def latest_items(self, limit=50):
+            self.reads += 1
+            return super().latest_items(limit)
+
+    async def scenario():
+        store = CountingStore([{
+            "id": "cached-story", "source": "BBC Business",
+            "title": "Central bank holds interest rates",
+            "summary": "The policy committee announced its decision.",
+            "published": "2026-12-15T12:00:00+00:00",
+        }])
+        app = build_app(EventHub(), store, object(), object())
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        try:
+            # Startup builds the full snapshot once. The request returns the
+            # serialized cache instead of re-running analysis for every story.
+            assert store.reads == 1
+            response = await client.get("/api/news?limit=200")
+            assert response.status == 200
+            data = await response.json()
+            assert data["items"][0]["id"] == "cached-story"
+            assert store.reads == 1
+        finally:
+            await client.close()
+
+    asyncio.run(scenario())

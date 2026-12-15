@@ -1,3 +1,5 @@
+import asyncio
+import json
 import os
 import secrets
 import time
@@ -19,6 +21,7 @@ _ALLOWED = [v.strip().rstrip("/") for v in os.getenv(
 
 _PROCESS_STARTED_AT = datetime.now(timezone.utc)
 _PROCESS_STARTED_MONOTONIC = time.monotonic()
+_NEWS_CACHE_TASK = web.AppKey("news_cache_task", asyncio.Task)
 
 def _origin_allowed(origin):
     return not origin or origin.rstrip("/") in _ALLOWED
@@ -127,20 +130,17 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "sources": collector.source_health, "latency": metrics.snapshot(),
         })
 
-    async def news(request):
-        try:
-            limit = int(request.query.get("limit", 200))
-        except (TypeError, ValueError):
-            limit = 200
+    news_cache = {"body": None, "updated_at": 0.0}
+
+    def build_news_body(limit=200):
+        started = time.perf_counter()
         items = [dict(item) for item in store.latest_items(2000)
                  if item.get("event_type") != "macro_release_snapshot"]
         # Publisher time is the only chronology suitable for the public feed.
         # Undated bootstrap records deliberately sort behind every dated story.
         items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or "", reverse=True)
         capped = items[:min(200, max(1, limit))]
-        # Run enrichment only for records that can actually be returned. Doing
-        # this for the full 2,000-row working set on every request wasted CPU
-        # and increased tail latency without changing the response.
+        # Keep the rich story drawer data, but only enrich the rows returned.
         for item in capped:
             if str(item.get("summary") or "").strip().startswith(
                 "Existing listing captured during initial official-source bootstrap."
@@ -159,8 +159,54 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             item["is_historical"] = bool(item.get("historical_seed") or item.get("stale_archive"))
             item.update(analyze_story(item))
             item.update(apply_event_evolution_score(item))
-        return web.json_response({"items": capped, "count": len(capped),
-                                  "available": len(items), "limit": min(200, max(1, limit))})
+        payload = {"items": capped, "count": len(capped),
+                   "available": len(items), "limit": min(200, max(1, limit))}
+        body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        metrics.record("api_news_snapshot_build", (time.perf_counter() - started) * 1000)
+        return body
+
+    async def refresh_news_cache():
+        # Enrichment/JSON serialization is CPU work; keep it off aiohttp's event
+        # loop so SSE heartbeats and live event delivery are not delayed.
+        body = await asyncio.to_thread(build_news_body, 200)
+        news_cache["body"] = body
+        news_cache["updated_at"] = time.monotonic()
+
+    async def news_cache_worker():
+        while True:
+            await asyncio.sleep(5)
+            try:
+                await refresh_news_cache()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("News snapshot refresh failed; serving the last valid snapshot")
+
+    async def start_news_cache(app):
+        try:
+            await refresh_news_cache()
+        except Exception:
+            log.exception("Initial news snapshot build failed; endpoint will build on demand")
+        app[_NEWS_CACHE_TASK] = asyncio.create_task(news_cache_worker(), name="api-news-snapshot-cache")
+
+    async def stop_news_cache(app):
+        task = app.get(_NEWS_CACHE_TASK)
+        if task:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def news(request):
+        try:
+            limit = min(200, max(1, int(request.query.get("limit", 200))))
+        except (TypeError, ValueError):
+            limit = 200
+        if limit == 200 and news_cache["body"] is not None:
+            metrics.record("api_news_cache_hit", 0)
+            return web.Response(body=news_cache["body"], content_type="application/json",
+                                headers={"Cache-Control": "no-store"})
+        body = await asyncio.to_thread(build_news_body, limit)
+        return web.Response(body=body, content_type="application/json",
+                            headers={"Cache-Control": "no-store"})
 
     async def stream(request):
         return await hub.sse(request)
@@ -289,6 +335,9 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         if gdelt and event.get("platform") in {"x", "bluesky"}:
             gdelt.enqueue(event)
         return web.json_response({"status": "accepted", "id": item_id}, status=202)
+
+    app.on_startup.append(start_news_cache)
+    app.on_cleanup.append(stop_news_cache)
 
     app.router.add_get("/", root)
     app.router.add_get("/health", health)
