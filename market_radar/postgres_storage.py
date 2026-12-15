@@ -192,6 +192,7 @@ class PostgresStore:
         item["dedupe_key"] = dedupe
         item.setdefault("detected", detected.isoformat())
         item.setdefault("id", dedupe)
+        item.setdefault("timestamps", {})["stored"] = datetime.now(timezone.utc).isoformat()
         encoded = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         count = self._execute("""INSERT INTO seen
             (item_id,source,title,link,published,detected,alert_level,payload,dedupe_key)
@@ -212,6 +213,7 @@ class PostgresStore:
         item["dedupe_key"] = dedupe_key
         item.setdefault("detected", detected.isoformat())
         item.setdefault("id", dedupe_key)
+        item.setdefault("timestamps", {})["stored"] = datetime.now(timezone.utc).isoformat()
         encoded = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         now = datetime.now(timezone.utc).isoformat()
         batch_connection = getattr(self._batch_local, "connection", None)
@@ -476,6 +478,7 @@ class PostgresStore:
             item["dedupe_key"] = dedupe
             item.setdefault("detected", detected.isoformat())
             item.setdefault("id", dedupe)
+            item.setdefault("timestamps", {})["stored"] = datetime.now(timezone.utc).isoformat()
             item_id = str(item.get("id") or "")
             if item_id in self._seen_ids or dedupe in self._seen_dedupe_keys:
                 return False
