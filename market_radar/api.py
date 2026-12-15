@@ -74,6 +74,11 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         degraded_sources = [name for name in critical_sources if collector.source_health.get(name, {}).get("status") != "ok"]
         gdelt_state = gdelt.status() if gdelt else {"enabled": False}
         bluesky_state = xintel.status()
+        x_state = {
+            "enabled": False, "state": "disabled", "platform": "x",
+            "provider": None, "authentication_required": True,
+            "configuration_message": "No permitted X provider is configured. Market Radar uses Bluesky public search instead; it is not an X feed.",
+        }
         bls_employment_state = collector.source_health.get("BLS Employment Time Series", {"status": "not_started"})
         fred_state = collector.source_health.get("FRED Employment CSV", {"status": "not_started"})
         employment_fallback_ok = bls_employment_state.get("status") == "ok" or fred_state.get("status") in {"ok", "standby"}
@@ -109,10 +114,11 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "source_freshness": {name: {key: state.get(key) for key in ("status","last_success","last_checked","last_error","consecutive_failures","lag_ms","last_ms") if key in state}
                                  for name,state in collector.source_health.items()},
             "bluesky": bluesky_state,
+            "x": x_state,
+            "market_context": getattr(hub, "market_context_health", {"state": "not_started", "symbols": {}}),
             "bls_employment": bls_employment_state,
             "fred_employment": fred_state,
-            # Compatibility alias for older clients; provider metadata identifies Bluesky.
-            "x_intel": bluesky_state,
+            "x_intel": x_state,
             "gdelt": gdelt_state,
             "public_scraper": scraper.status() if scraper else {"enabled": False},
             "sources": collector.source_health, "latency": metrics.snapshot(),
@@ -169,16 +175,22 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
 
     async def sources(_):
         bluesky_state = xintel.status()
+        x_state = {
+            "enabled": False, "state": "disabled", "platform": "x",
+            "provider": None, "authentication_required": True,
+            "configuration_message": "No permitted X provider is configured. Market Radar uses Bluesky public search instead; it is not an X feed.",
+        }
         return web.json_response({
             "rss": collector.source_health,
             "bluesky": bluesky_state,
+            "x": x_state,
             "bls_employment": collector.source_health.get("BLS Employment Time Series", {"status": "not_started"}),
             "fred_employment": collector.source_health.get("FRED Employment CSV", {"status": "not_started"}),
-            # Keep the old key during the frontend transition; it is not an X feed.
-            "x": bluesky_state,
+            "x_intel": x_state,
             "gdelt": gdelt.status() if gdelt else {"enabled": False},
             "calendar": {"sources": getattr(hub, "calendar_sources", {}), "events": len(getattr(hub, "calendar_events", {}))},
             "public_scraper": scraper.status() if scraper else {"enabled": False},
+            "market_context": getattr(hub, "market_context_health", {"state": "not_started", "symbols": {}}),
         })
 
     async def latency(_):
@@ -263,7 +275,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "assets": classification.assets, "reason": classification.reason,
             "bias": classification.bias, "importance_breakdown": classification.importance_breakdown,
             "scoring_model": "weighted_v2",
-            "category": payload.get("category") or ("Social" if payload.get("platform") == "x" else "Finance"),
+            "category": payload.get("category") or ("Social" if payload.get("platform") in {"x", "bluesky"} else "Finance"),
             "platform": payload.get("platform"), "author": payload.get("author"),
         }
         event = source_event(item, str(payload.get("source_type") or "push_webhook"))
@@ -271,7 +283,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         if event["priority_source"]:
             event["priority_reason"] = "Upstream marked this account as a primary source"
         await publish_source_event(event, store, hub)
-        if gdelt and event.get("platform") == "x":
+        if gdelt and event.get("platform") in {"x", "bluesky"}:
             gdelt.enqueue(event)
         return web.json_response({"status": "accepted", "id": item_id}, status=202)
 

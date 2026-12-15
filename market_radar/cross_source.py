@@ -115,7 +115,7 @@ async def publish_source_event(item, store, hub):
     item.setdefault("assets", classification.assets)
     item.setdefault("event_type", "news")
     # Queue all qualifying live-source alerts in the same database transaction as
-    # the story insert. This covers RSS, X bridge, GDELT and authenticated webhooks.
+    # the story insert. This covers RSS, Bluesky, GDELT and authenticated webhooks.
     # A failed outbox write therefore rolls back the story insert too; a duplicate
     # delivery cannot strand a story without its notification.
     related = find_related(item, store)

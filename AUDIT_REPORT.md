@@ -1,6 +1,6 @@
 # Market Radar — Engineering & Product Audit
 
-**Audit date:** 6 December 2026  
+**Audit date:** 15 December 2026
 **Branch:** audit/institutional-terminal-overhaul  
 **Scope:** frontend, API, ingestion, storage, streaming, market data, calendar, story intelligence, configuration, tests and project documentation.
 
@@ -112,3 +112,35 @@ Current CI runs Python tests, TypeScript checks and a Next.js production build. 
 ## Release gate
 
 The UI should be described as an **institutional-style market-monitoring terminal**, not an institutional-grade data service, until durable storage, independent worker operation, licensed/redundant coverage, recovery testing and measurable service objectives are in place.
+
+
+## 15 December 2026 — production reliability follow-up
+
+### Verified in the live service before changes
+
+- Render API service `market-radar-api` is on the Free plan in Frankfurt and deploys automatically from `main`.
+- `/health` was responding, but reported a degraded BLS primary release path.
+- Official BLS public time-series pages successfully returned the November 2026 employment series (NFP change, unemployment and average hourly earnings); the RSS release feeds returned HTTP 403. FRED was in standby after BLS fallback success.
+- GDELT primary discovery was in cooldown and the service was using Google News RSS fallback. Earlier logs showed HTTP 429 from the Google News fallback.
+- Bluesky public AppView search was connected. The API's old `x` compatibility field incorrectly pointed at Bluesky; X itself was not connected.
+- Binance and Bybit liquidation streams were reported as connected; the current 30-minute window contained no observed liquidation events.
+- The official economic calendar and live-release pages were populated. The calendar contained 177 scheduled events at the time of the check.
+
+### Changes in the reliability branch
+
+- BLS principal-indicator snapshots now use a value-derived deduplication key, so repeated polling does not collide on a constant report URL and new revised values can be persisted. They are marked as silent bootstrap snapshots, not breaking news.
+- GDELT now applies independent `Retry-After` cooldowns to Google News, Yahoo Finance and publisher RSS fallbacks, preventing repeated 429 requests on every search cycle.
+- The API explicitly reports X as disabled and Bluesky separately; the terminal labels the actual social provider correctly.
+- Added free public cross-asset quote polling for DXY, the US 10-year yield, SPY, QQQ and COMEX gold futures, alongside Binance crypto and the existing BiQuote XAUUSD reference. Quote timestamps, freshness and provider attribution are retained.
+- Added 5m, 15m and 60m observed price-reaction windows around releases with verified publication timestamps and usable before/after quotes. Results are labelled as observed movement, not causal attribution.
+- Added numeric conflict checks for matching indicator/reference-period release data. Disagreements retain both source attributions and are exposed in the release detail view instead of silently replacing the official value.
+- Added tests for the above paths and constrained Next.js build workers to one CPU so production builds work in low-resource environments. CI now uses `npm ci` with the committed lockfile.
+
+### Remaining hard limits / not enabled
+
+- Consensus forecasts remain unavailable because official schedules do not publish market consensus and no reliable zero-cost consensus provider is configured. Forecast fields remain null rather than fabricated.
+- AI rewriting is not enabled because no AI provider key is configured. Original publisher wording and source attribution remain authoritative.
+- Cross-asset prices use public indicative Yahoo Finance chart data; they are not licensed real-time exchange feeds or execution prices. Market-reaction windows require a verified release timestamp and quotes from both sides of the event.
+- The Render service still has no configured health-check path in its service settings. The settings-update operation is not available through the connected Render controls; this remains a dashboard configuration item.
+- The Render web service is Free. The Supabase project named `Market Radar` is `ACTIVE_HEALTHY`, and its organization subscription is `free`; the Render service has a `DATABASE_URL` variable configured. The exact connection target cannot be confirmed from the secret value, but the Supabase project and Render configuration support the $0 deployment goal. Recheck the Supabase usage/billing dashboard for quota overages.
+- The current production service has not yet received this branch. Production behaviour for the new BLS persistence, fallback cooldowns, cross-asset polling, market-reaction windows and conflict UI must be verified after CI passes and the branch is deployed.

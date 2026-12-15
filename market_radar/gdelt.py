@@ -37,6 +37,13 @@ class GDELTRateLimited(Exception):
         self.retry_after = retry_after
 
 
+class FallbackRateLimited(Exception):
+    def __init__(self, provider, retry_after=None):
+        super().__init__(f"{provider} fallback rate limit reached")
+        self.provider = provider
+        self.retry_after = retry_after
+
+
 def parse_retry_after(value, fallback=1800):
     """Honor both delta-seconds and HTTP-date Retry-After headers."""
     delay = None
@@ -139,6 +146,10 @@ class GDELTDiscovery:
         self.primary_last_error = None
         self.primary_status = "not_started"
         self.primary_cooldown_until = 0.0
+        # A rate-limited fallback must not be retried for every search query.
+        # Keep independent provider cooldowns so Yahoo/publisher RSS can still
+        # serve traffic while Google News is cooling down.
+        self.fallback_cooldowns = {}
         self.active_provider = None
         self.discovered = 0
         self.primary_discovered = 0
@@ -195,6 +206,8 @@ class GDELTDiscovery:
             headers={"User-Agent": "MarketRadar/1.0", "Accept": "application/rss+xml, application/xml"},
             timeout=GOOGLE_TIMEOUT,
         ) as response:
+            if response.status == 429:
+                raise FallbackRateLimited("Google News RSS", response.headers.get("Retry-After"))
             response.raise_for_status()
             body = await response.read()
         entries = google_news_entries(body)
@@ -208,6 +221,8 @@ class GDELTDiscovery:
             headers={"User-Agent": "MarketRadar/1.0", "Accept": "application/rss+xml, application/xml"},
             timeout=YAHOO_TIMEOUT,
         ) as response:
+            if response.status == 429:
+                raise FallbackRateLimited("Yahoo Finance RSS", response.headers.get("Retry-After"))
             response.raise_for_status()
             body = await response.read()
         entries = feedparser.parse(body).entries
@@ -225,6 +240,8 @@ class GDELTDiscovery:
                     headers={"User-Agent": "MarketRadar/1.0", "Accept": "application/rss+xml, application/xml"},
                     timeout=PUBLISHER_TIMEOUT,
                 ) as response:
+                    if response.status == 429:
+                        raise FallbackRateLimited("Publisher RSS", response.headers.get("Retry-After"))
                     response.raise_for_status()
                     body = await response.read()
                 entries = publisher_rss_entries(feedparser.parse(body).entries, source_name, query)
@@ -318,12 +335,24 @@ class GDELTDiscovery:
             ]
             fallback_errors = []
             for fallback_name, fetcher in fallback_chain:
+                cooldown_until = self.fallback_cooldowns.get(fallback_name, 0.0)
+                if cooldown_until > time.monotonic():
+                    fallback_errors.append(
+                        f"{fallback_name}: cooling down for {round(cooldown_until - time.monotonic())}s"
+                    )
+                    continue
                 try:
                     entries = await fetcher(query)
                     provider = fallback_name
+                    self.fallback_cooldowns.pop(fallback_name, None)
                     break
                 except asyncio.CancelledError:
                     raise
+                except FallbackRateLimited as exc:
+                    delay = parse_retry_after(exc.retry_after, 1800)
+                    self.fallback_cooldowns[exc.provider] = time.monotonic() + delay
+                    fallback_errors.append(f"{fallback_name}: HTTP 429; paused {delay}s")
+                    log.warning("%s fallback rate-limited; pausing for %ss", fallback_name, delay)
                 except Exception as exc:
                     fallback_errors.append(f"{fallback_name}: {str(exc)[:120]}")
                     log.warning("%s fallback unavailable: %s", fallback_name, str(exc)[:160])
@@ -407,6 +436,10 @@ class GDELTDiscovery:
             "primary_last_error": self.primary_last_error,
             "primary_retry_in_seconds": max(0, round(self.primary_cooldown_until - time.monotonic())),
             "fallback_provider": "Google News RSS → Yahoo Finance RSS → public publisher RSS",
+            "fallback_cooldowns": {
+                name: max(0, round(until - time.monotonic()))
+                for name, until in self.fallback_cooldowns.items()
+            },
             "last_success": self.last_success,
             "last_attempt": self.last_attempt,
             "last_error": self.last_error,

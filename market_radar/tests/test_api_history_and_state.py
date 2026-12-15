@@ -168,8 +168,11 @@ def test_sources_api_exposes_bluesky_and_fred_health_without_mislabeling_provide
     assert data["bls_employment"]["status"] == "ok"
     assert data["bls_employment"]["data_period"] == "2026-11"
     assert data["fred_employment"]["status"] == "standby"
-    # Backward compatibility must not imply that this provider is X.
-    assert data["x"]["platform"] == "bluesky"
+    # X is explicitly disabled; Bluesky is reported under its own provider name.
+    assert data["x"]["state"] == "disabled"
+    assert data["x"]["platform"] == "x"
+    assert "not an X feed" in data["x"]["configuration_message"]
+    assert data["market_context"]["state"] == "connecting"
 
 
 def test_health_check_does_not_query_database():

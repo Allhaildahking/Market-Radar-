@@ -865,3 +865,5 @@ button, input, textarea, select { color-scheme: light; }
 .health-wait i { background:var(--amber); }
 .price-up { color:var(--green); }
 .price-down { color:var(--red); }
+
+.release-conflict,.release-reactions{margin:14px 0;padding:12px;border:1px solid #9c6b37;background:#211c16;color:#e8d7bd;border-radius:8px}.release-conflict>small,.release-reactions>small{display:block;font-size:9px;letter-spacing:.12em;color:#d5a96d;margin-bottom:7px}.release-conflict>b{display:block;font-size:12px}.release-conflict p{font-size:11px;line-height:1.5;margin:7px 0}.release-conflict em,.release-reactions em{display:block;font-size:10px;line-height:1.5;color:#c0b29e;margin-top:8px}.release-reactions{border-color:#345a72;background:#142331;color:#d7e7f2}.release-reactions>small{color:#8fbad4}.release-reactions>div{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:6px 0;border-bottom:1px solid #294255}.release-reactions>div>b{font-size:10px;min-width:28px}.release-reactions>div>span{font:10px 'DM Mono',monospace}

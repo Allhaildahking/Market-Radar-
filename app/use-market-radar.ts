@@ -73,7 +73,9 @@ export function useMarketRadar({
    const numeric=typeof value==="number"?value:Number(value);
    const timestampMs=Number.isFinite(numeric)?(numeric>1e12?numeric:numeric*1000):Date.parse(String(value||""));
    const age=Number.isFinite(timestampMs)?Math.max(0,Math.floor((Date.now()-timestampMs)/1000)):null;
-   return {...raw,quoteAgeSeconds:age,quoteReceivedAt:Date.now(),status:age===null?"unverified":age>30?"stale":"live"};
+   const maxAge = ["DXY","US10Y","SPY","QQQ"].includes(String(raw?.symbol)) ? 1200 : 30;
+   const status = raw?.status === "closed" ? "closed" : age===null?"unverified":age>maxAge?"stale":"live";
+   return {...raw,quoteAgeSeconds:age,quoteReceivedAt:Date.now(),status};
   };
   const measureEvent=(raw:any)=>{if(raw?._radar_emitted_at){const ms=Math.max(0,Date.now()-Number(raw._radar_emitted_at)*1000);if(alive)setDeliveryMs(ms);}return raw;};
   const mapStory=(x:any):Story=>{
@@ -88,7 +90,7 @@ export function useMarketRadar({
   fetchJson(base+"/api/news?limit=200").then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
   fetchJson(base+"/api/market-state").then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar.filter(isValidCalendarEvent));if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...Object.fromEntries(Object.entries(data.tickers).map(([symbol,quote])=>[symbol,mapTicker(quote)]))}));}}).catch(()=>{});
   fetchJson(base+"/api/calendar").then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events.filter(isValidCalendarEvent));}).catch(()=>{});
-  const loadSourceHealth=()=>fetchJson(base+"/api/sources").then(data=>{if(alive){setSourceHealth(data);setXStatus(data.x||null);}}).catch(()=>{});
+  const loadSourceHealth=()=>fetchJson(base+"/api/sources").then(data=>{if(alive){setSourceHealth(data);setXStatus(data.bluesky||null);}}).catch(()=>{});
   loadSourceHealth(); const sourceHealthTimer=window.setInterval(loadSourceHealth,30000);
   const refreshSnapshots=()=>{
    fetchJson(base+"/api/news?limit=200").then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
