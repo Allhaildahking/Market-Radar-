@@ -52,6 +52,31 @@ def test_snapshot_item_is_explicit_about_detection_time_and_revisions():
     item = make_snapshot_item(indicators, "2026-12-14T08:00:00+00:00")
     assert item["timestamp_type"] == "server_detection_time"
     assert item["event_type"] == "macro_release_update"
+    assert item["dedupe_key"] == item["id"]
+    assert item["bootstrap_snapshot"] is True
     assert item["release_metrics"]["status"] == "latest_revised_series_values"
     assert "not first-release vintages" in item["summary"]
     assert item["published"] == "2026-12-14T08:00:00+00:00"
+
+
+def test_principal_indicator_snapshots_use_value_based_dedupe_keys(tmp_path):
+    from market_radar.storage import Store
+
+    indicators = {
+        "cpi": {"period": "2026-11", "value": 337.196, "change_percent": -0.083, "label": "CPI", "unit": "index", "series_id": "CUSR0000SA0"},
+        "ppi": {"period": "2026-10", "value": 160.254, "change_percent": 0.347, "label": "PPI", "unit": "index", "series_id": "WPSFD4"},
+        "jolts_openings": {"period": "2026-10", "value": 6875, "change_percent": 3.336, "label": "JOLTS", "unit": "thousand jobs", "series_id": "JTS100000000000000JOL"},
+    }
+    store = Store(str(tmp_path / "bls-principal-dedupe.sqlite3"))
+    try:
+        first = make_snapshot_item(indicators, "2026-12-15T10:00:00+00:00")
+        same = make_snapshot_item(indicators, "2026-12-15T11:00:00+00:00")
+        revised = {**indicators, "cpi": {**indicators["cpi"], "value": 338.0}}
+        changed = make_snapshot_item(revised, "2026-12-15T12:00:00+00:00")
+        assert store.save_item(first) is True
+        assert store.save_item(same) is False
+        assert store.has_seen(first["id"]) is True
+        assert store.save_item(changed) is True
+        assert store.has_seen(changed["id"]) is True
+    finally:
+        store.close()

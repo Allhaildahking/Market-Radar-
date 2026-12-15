@@ -16,6 +16,8 @@ from .bls_indicators import run_bls_principal_indicators
 from .fred_csv_fallback import run_fred_csv_fallback
 from .liquidations import LiquidationTracker, liquidation_stream, bybit_liquidation_stream
 from .market_data import market_ticker_stream
+from .market_context import market_context_stream
+from .market_reactions import market_reaction_worker
 from .gdelt import GDELTDiscovery
 from .api import build_app
 from .websocket import load_websocket_feeds, run_ws_adapter, market_event_worker
@@ -109,6 +111,8 @@ async def run():
             asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),
             asyncio.create_task(liquidation_tracker.run(hub), name="liquidation-health-snapshot"),
             asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
+            asyncio.create_task(market_context_stream(session, hub), name="cross-asset-market-context"),
+            asyncio.create_task(market_reaction_worker(hub, store), name="market-reaction-tracker"),
         ]
         tasks.append(asyncio.create_task(
             market_event_worker(market_event_queue, store, hub, telegram, config.MIN_ALERT_LEVEL),

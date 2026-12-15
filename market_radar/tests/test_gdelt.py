@@ -86,3 +86,38 @@ def test_fallback_source_uses_the_active_provider_when_rss_has_no_publisher():
 
     assert entry_source({"title": "A market headline"}, "Yahoo Finance RSS") == "Yahoo Finance RSS"
     assert entry_source({"source": {"title": "BBC Business"}}, "Publisher RSS") == "BBC Business"
+
+
+def test_rate_limited_google_fallback_is_cooled_down_while_yahoo_remains_available():
+    import asyncio
+    import time
+    from market_radar.gdelt import FallbackRateLimited
+
+    discovery = GDELTDiscovery(Dummy(), Dummy(), Dummy(), queries=["gold"])
+    discovery.primary_cooldown_until = time.monotonic() + 60
+    calls = {"google": 0, "yahoo": 0}
+
+    async def google(_query):
+        calls["google"] += 1
+        raise FallbackRateLimited("Google News RSS", "7200")
+
+    async def yahoo(_query):
+        calls["yahoo"] += 1
+        return [{"title": "Gold market update", "published": "2026-12-15T12:00:00Z"}]
+
+    async def publish(_entries, _query, _provider):
+        return 0
+
+    discovery._fetch_google_news = google
+    discovery._fetch_yahoo_finance = yahoo
+    discovery._publish_entries = publish
+
+    async def scenario():
+        await discovery._search("gold")
+        await discovery._search("gold")
+
+    asyncio.run(scenario())
+    assert calls["google"] == 1
+    assert calls["yahoo"] == 2
+    assert discovery.status()["fallback_cooldowns"]["Google News RSS"] > 7000
+    assert discovery.status()["active_provider"] == "Yahoo Finance RSS"

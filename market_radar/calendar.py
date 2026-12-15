@@ -422,6 +422,33 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
         if isinstance(existing_metrics, dict):
             if existing_metrics == metrics:
                 continue
+            from .release_reconciliation import compare_release_metrics
+            conflicts = compare_release_metrics(existing_metrics, metrics)
+            if conflicts:
+                prior_conflicts = list(event.get("data_conflicts") or [])
+                for conflict in conflicts:
+                    if conflict not in prior_conflicts:
+                        prior_conflicts.append(conflict)
+                event["data_conflicts"] = prior_conflicts[-20:]
+                sources = list(event.get("release_data_sources") or [])
+                for source_name in (existing_metrics.get("source"), metrics.get("source")):
+                    if source_name and source_name not in sources:
+                        sources.append(source_name)
+                event["release_data_sources"] = sources
+                existing_status = str(existing_metrics.get("status") or "")
+                incoming_status = str(metrics.get("status") or "")
+                # Prefer incoming only when it is official and the current value
+                # is secondary. Otherwise keep the existing displayed value and
+                # surface both sources; never silently overwrite a disagreement.
+                prefer_incoming = (
+                    incoming_status.startswith("actuals_from_official")
+                    and not existing_status.startswith("actuals_from_official")
+                )
+                if not prefer_incoming:
+                    await _persist_store_write(store, "save_calendar_event", event)
+                    await hub.publish("calendar", event)
+                    attached += 1
+                    continue
             existing_status = str(existing_metrics.get("status") or "")
             incoming_status = str(metrics.get("status") or "")
             if existing_status.startswith("actuals_from_official") and not incoming_status.startswith("actuals_from_official"):

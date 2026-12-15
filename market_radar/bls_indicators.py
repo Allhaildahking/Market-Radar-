@@ -105,6 +105,10 @@ def make_snapshot_item(indicators, detected_at=None):
     )
     return {
         "id": item_id,
+        # The snapshot identity is derived from the exact series values. Reuse
+        # it as the dedupe key too; the canonical report URL is constant and
+        # would otherwise suppress every later revised snapshot as a duplicate.
+        "dedupe_key": item_id,
         "title": title,
         "source": "U.S. Bureau of Labor Statistics",
         "source_url": "https://data.bls.gov/timeseries/",
@@ -113,6 +117,7 @@ def make_snapshot_item(indicators, detected_at=None):
         "detected": detected,
         "timestamp_type": "server_detection_time",
         "event_type": "macro_release_update",
+        "bootstrap_snapshot": True,
         "category": "Macro",
         "feed_category": "economic_data",
         "summary": summary,

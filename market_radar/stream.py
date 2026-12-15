@@ -18,7 +18,9 @@ class EventHub:
         self.persisted_at={}
         self.calendar_hashes={}
         self.latest_tickers={}
+        self.ticker_history=deque(maxlen=12000)
         self.latest_liquidation_summary=None
+        self.market_context_health={"state": "connecting", "symbols": {}}
         self.summary_persist_seconds=max(5,int(os.getenv("STREAM_SUMMARY_PERSIST_SECONDS","15")))
         if store:
             latest=store.stream_event_bounds()["latest"]
@@ -49,6 +51,19 @@ class EventHub:
         now=time.monotonic()
         if event == "ticker" and isinstance(data, dict) and data.get("symbol"):
             self.latest_tickers[str(data["symbol"])] = dict(data)
+            stamp = data.get("timestamp")
+            try:
+                stamp = int(stamp)
+                if stamp < 10**12:
+                    stamp *= 1000
+                price = float(data.get("price"))
+                if stamp > 0 and price > 0:
+                    self.ticker_history.append({
+                        "symbol": str(data["symbol"]), "timestamp": stamp,
+                        "price": price, "source": data.get("source") or "unknown",
+                    })
+            except (TypeError, ValueError, OverflowError):
+                pass
         elif event == "liquidation_summary":
             self.latest_liquidation_summary = dict(data or {})
         persist=self._should_persist(event,data,now)
