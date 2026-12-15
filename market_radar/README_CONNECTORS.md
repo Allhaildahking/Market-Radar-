@@ -48,7 +48,7 @@ The sub-second target applies to **internal receive → normalize/classify → e
 
 ## Cross-asset context and event reactions
 
-The terminal uses public Yahoo Finance chart quotes for DXY, the US 10-year yield, SPY, QQQ and COMEX gold futures, alongside Binance spot crypto. These are indicative public quotes, not licensed exchange data. When an official release has a verified publication timestamp and before/after quotes are available, Market Radar records 5m, 15m and 60m observed price changes. It does not claim the release caused those moves.
+The terminal uses Nasdaq public ETF quotes for UUP as a USD proxy, SPY, QQQ and GLD as a gold ETF proxy, CNBC US10Y quotes for the Treasury yield, and Binance spot crypto. UUP and GLD are proxies, not DXY or spot-gold indices. These are indicative public quotes, not licensed exchange data. When an official release has a verified publication timestamp and before/after quotes are available, Market Radar records 5m, 15m and 60m observed price changes. It does not claim the release caused those moves.
 
 AI rewriting is not enabled in this deployment. No AI provider key is configured, and the original publisher headline and source attribution remain authoritative.
 
