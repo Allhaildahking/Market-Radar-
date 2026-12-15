@@ -491,3 +491,54 @@ def test_unconfigured_telegram_does_not_enqueue_live_story(tmp_path, monkeypatch
         store.close()
 
     asyncio.run(scenario())
+
+
+
+def test_generic_market_headline_is_never_telegram_high():
+    from datetime import datetime, timezone
+    from market_radar.telegram import telegram_alert_eligibility
+
+    now = datetime.now(timezone.utc)
+    item = {
+        "title": "US, Vietnam sign trade deal that includes Boeing planes and end to nearly all tariffs on US goods",
+        "summary": "A general market headline.",
+        "source": "AP News",
+        "source_url": "https://apnews.com/article/example",
+        "published": now.isoformat(),
+        "level": "HIGH",
+        "score": 90,
+        "reason": "General market headline",
+        "assets": ["GENERAL MARKETS"],
+    }
+    allowed, reason, _ = telegram_alert_eligibility(item, now)
+    assert allowed is False
+    assert "generic market headline" in reason
+
+
+def test_delivery_timestamp_is_persisted_with_story(tmp_path):
+    from market_radar.storage import Store
+
+    store = Store(str(tmp_path / "delivery-timestamps.sqlite3"))
+    item = {
+        "id": "delivery-timestamp-story",
+        "dedupe_key": "delivery-timestamp-story",
+        "source": "Reuters",
+        "title": "Federal Reserve cuts policy rate unexpectedly after emergency meeting",
+        "link": "https://www.reuters.com/markets/example",
+        "published": "2026-12-15T10:00:00+00:00",
+        "detected": "2026-12-15T10:00:01+00:00",
+        "level": "HIGH",
+        "timestamps": {
+            "published": "2026-12-15T10:00:00+00:00",
+            "first_seen": "2026-12-15T10:00:01+00:00",
+            "fetched": "2026-12-15T10:00:01+00:00",
+            "classified": "2026-12-15T10:00:01.100+00:00",
+            "stored": "2026-12-15T10:00:01.200+00:00",
+        },
+    }
+    assert store.save_item_and_enqueue_telegram_alert(item, "test alert")
+    assert store.claim_telegram_alert("delivery-timestamp-story")
+    store.mark_telegram_alert_sent("delivery-timestamp-story")
+    saved = next(row for row in store.latest_items(10) if row["id"] == "delivery-timestamp-story")
+    assert saved["timestamps"]["delivered"]
+    store.close()
