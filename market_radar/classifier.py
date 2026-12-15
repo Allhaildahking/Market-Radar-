@@ -185,6 +185,10 @@ def classify(title: str, summary: str = "") -> Classification:
     if routine:
         matched = ["routine regulatory notice"]
     level = next((name for threshold, name in LEVEL_THRESHOLDS if score >= threshold), "LOW")
+    # A generic classification is not evidence of a high-impact market event.
+    # Keep it visible in the terminal, but never promote it to HIGH/CRITICAL.
+    if not matched and level in {"HIGH", "CRITICAL"}:
+        level = "MEDIUM"
 
     crypto = min(100, score) if "CRYPTO" in assets else 0
     tech = min(100, score - 8) if re.search(r"\b(ai|artificial intelligence|semiconductor|chip|nvidia|apple|microsoft|technology)\b", lower) else 0
