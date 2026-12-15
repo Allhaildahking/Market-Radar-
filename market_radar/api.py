@@ -211,9 +211,9 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     async def news_cache_worker():
         while True:
             # SSE delivers new stories immediately. This REST snapshot is only
-            # the reconnect/replay-gap fallback, so 15 seconds is fresh enough
-            # and avoids repeatedly burning CPU on an unchanged 200-story set.
-            await asyncio.sleep(15)
+            # the reconnect/replay-gap fallback; a 60-second refresh avoids
+            # repeatedly competing with requests for the single Render CPU.
+            await asyncio.sleep(60)
             try:
                 await refresh_news_cache()
             except asyncio.CancelledError:
