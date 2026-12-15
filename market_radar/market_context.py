@@ -13,7 +13,7 @@ from urllib.parse import quote
 import aiohttp
 
 log = logging.getLogger("market_radar.market_context")
-BASE_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
+BASE_URL = "https://query2.finance.yahoo.com/v8/finance/chart/"
 INTERVAL_SECONDS = 90
 TIMEOUT = aiohttp.ClientTimeout(total=18, connect=6, sock_read=12)
 SYMBOLS = {
@@ -54,7 +54,7 @@ def parse_chart_quote(payload, symbol, spec, now=None):
     now_ms = int((now or datetime.now(timezone.utc)).timestamp() * 1000)
     age = max(0, int((now_ms - timestamp) / 1000)) if timestamp else None
     market_state = str(meta.get("marketState") or "UNKNOWN").upper()
-    stale = age is None or age > 1200
+    stale = age is None or age > 1800
     status = "unavailable" if stale else "closed" if market_state == "CLOSED" else "live"
     return {
         "symbol": symbol,
@@ -69,7 +69,7 @@ def parse_chart_quote(payload, symbol, spec, now=None):
         "marketState": market_state,
         "stale": stale,
         "status": status,
-        "source": "Yahoo Finance public chart",
+        "source": "Yahoo Finance public chart (query2)",
         "source_url": f"https://finance.yahoo.com/quote/{quote(spec['ticker'], safe='')}/",
     }
 
