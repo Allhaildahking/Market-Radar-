@@ -513,6 +513,8 @@ def test_generic_market_headline_is_never_telegram_high():
     allowed, reason, _ = telegram_alert_eligibility(item, now)
     assert allowed is False
     assert "generic market headline" in reason
+    revised_reason = dict(item, reason="General market headline; insufficient specificity for HIGH impact")
+    assert telegram_alert_eligibility(revised_reason, now)[0] is False
 
 
 def test_delivery_timestamp_is_persisted_with_story(tmp_path):
@@ -533,12 +535,37 @@ def test_delivery_timestamp_is_persisted_with_story(tmp_path):
             "first_seen": "2026-12-15T10:00:01+00:00",
             "fetched": "2026-12-15T10:00:01+00:00",
             "classified": "2026-12-15T10:00:01.100+00:00",
-            "stored": "2026-12-15T10:00:01.200+00:00",
         },
     }
     assert store.save_item_and_enqueue_telegram_alert(item, "test alert")
     assert store.claim_telegram_alert("delivery-timestamp-story")
     store.mark_telegram_alert_sent("delivery-timestamp-story")
     saved = next(row for row in store.latest_items(10) if row["id"] == "delivery-timestamp-story")
+    assert saved["timestamps"]["stored"]
     assert saved["timestamps"]["delivered"]
     store.close()
+
+
+
+def test_ap_vietnam_trade_story_is_blocked_by_ten_minute_publication_gate():
+    from datetime import datetime
+    from market_radar.telegram import telegram_alert_eligibility
+
+    story = {
+        "title": "US, Vietnam sign trade deal that includes Boeing planes and end to nearly all tariffs on US goods - AP News",
+        "summary": "The agreement includes a purchase of Boeing aircraft and tariff changes.",
+        "source": "AP News",
+        "source_url": "https://apnews.com/article/example",
+        "published": "2026-12-14T20:54:00+00:00",
+        "level": "MEDIUM",
+        "score": 64,
+        "reason": "trade agreement",
+    }
+    detected = datetime.fromisoformat("2026-12-14T21:49:34+00:00")
+    allowed, reason, _ = telegram_alert_eligibility(story, detected)
+    assert allowed is False
+    assert "older than 10 minutes" in reason
+
+    still_fresh = dict(story, published="2026-12-14T21:42:00+00:00")
+    allowed, reason, _ = telegram_alert_eligibility(still_fresh, detected)
+    assert allowed is True, reason
