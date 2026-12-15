@@ -192,6 +192,7 @@ class PostgresStore:
         item["dedupe_key"] = dedupe
         item.setdefault("detected", detected.isoformat())
         item.setdefault("id", dedupe)
+        item.setdefault("timestamps", {})["stored"] = datetime.now(timezone.utc).isoformat()
         encoded = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         count = self._execute("""INSERT INTO seen
             (item_id,source,title,link,published,detected,alert_level,payload,dedupe_key)
@@ -212,6 +213,7 @@ class PostgresStore:
         item["dedupe_key"] = dedupe_key
         item.setdefault("detected", detected.isoformat())
         item.setdefault("id", dedupe_key)
+        item.setdefault("timestamps", {})["stored"] = datetime.now(timezone.utc).isoformat()
         encoded = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         now = datetime.now(timezone.utc).isoformat()
         batch_connection = getattr(self._batch_local, "connection", None)
@@ -378,8 +380,14 @@ class PostgresStore:
 
     def mark_telegram_alert_sent(self, alert_id):
         now = datetime.now(timezone.utc).isoformat()
-        self._execute("""UPDATE telegram_outbox SET status='sent',sent_at=%s,last_error=NULL
-            WHERE alert_id=%s AND status='sending'""", (now, str(alert_id)))
+        self._execute("""WITH delivered AS (
+            UPDATE telegram_outbox SET status='sent',sent_at=%s,last_error=NULL
+            WHERE alert_id=%s AND status='sending' RETURNING alert_id
+        )
+        UPDATE seen SET payload=jsonb_set(
+            COALESCE(seen.payload, '{}'::jsonb), '{timestamps}',
+            COALESCE(seen.payload->'timestamps', '{}'::jsonb) || jsonb_build_object('delivered', %s::text), true)
+        FROM delivered WHERE seen.item_id=delivered.alert_id""", (now, str(alert_id), now))
         if self._idle_mode:
             with self._lock:
                 cached = self._telegram_cache.get(str(alert_id))
@@ -390,6 +398,11 @@ class PostgresStore:
                 if cached:
                     cached["status"] = "sent"
                     cached["sent_at"] = now
+                    item.setdefault("timestamps", {})["delivered"] = now
+                for story in self._items_cache:
+                    if str(story.get("id")) == str(alert_id):
+                        story.setdefault("timestamps", {})["delivered"] = now
+                        break
 
     def source_headers(self, source):
         if self._idle_mode:
@@ -465,6 +478,7 @@ class PostgresStore:
             item["dedupe_key"] = dedupe
             item.setdefault("detected", detected.isoformat())
             item.setdefault("id", dedupe)
+            item.setdefault("timestamps", {})["stored"] = datetime.now(timezone.utc).isoformat()
             item_id = str(item.get("id") or "")
             if item_id in self._seen_ids or dedupe in self._seen_dedupe_keys:
                 return False

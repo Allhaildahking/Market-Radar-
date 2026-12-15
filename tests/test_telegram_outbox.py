@@ -491,3 +491,81 @@ def test_unconfigured_telegram_does_not_enqueue_live_story(tmp_path, monkeypatch
         store.close()
 
     asyncio.run(scenario())
+
+
+
+def test_generic_market_headline_is_never_telegram_high():
+    from datetime import datetime, timezone
+    from market_radar.telegram import telegram_alert_eligibility
+
+    now = datetime.now(timezone.utc)
+    item = {
+        "title": "US, Vietnam sign trade deal that includes Boeing planes and end to nearly all tariffs on US goods",
+        "summary": "A general market headline.",
+        "source": "AP News",
+        "source_url": "https://apnews.com/article/example",
+        "published": now.isoformat(),
+        "level": "HIGH",
+        "score": 90,
+        "reason": "General market headline",
+        "assets": ["GENERAL MARKETS"],
+    }
+    allowed, reason, _ = telegram_alert_eligibility(item, now)
+    assert allowed is False
+    assert "generic market headline" in reason
+    revised_reason = dict(item, reason="General market headline; insufficient specificity for HIGH impact")
+    assert telegram_alert_eligibility(revised_reason, now)[0] is False
+
+
+def test_delivery_timestamp_is_persisted_with_story(tmp_path):
+    from market_radar.storage import Store
+
+    store = Store(str(tmp_path / "delivery-timestamps.sqlite3"))
+    item = {
+        "id": "delivery-timestamp-story",
+        "dedupe_key": "delivery-timestamp-story",
+        "source": "Reuters",
+        "title": "Federal Reserve cuts policy rate unexpectedly after emergency meeting",
+        "link": "https://www.reuters.com/markets/example",
+        "published": "2026-12-15T10:00:00+00:00",
+        "detected": "2026-12-15T10:00:01+00:00",
+        "level": "HIGH",
+        "timestamps": {
+            "published": "2026-12-15T10:00:00+00:00",
+            "first_seen": "2026-12-15T10:00:01+00:00",
+            "fetched": "2026-12-15T10:00:01+00:00",
+            "classified": "2026-12-15T10:00:01.100+00:00",
+        },
+    }
+    assert store.save_item_and_enqueue_telegram_alert(item, "test alert")
+    assert store.claim_telegram_alert("delivery-timestamp-story")
+    store.mark_telegram_alert_sent("delivery-timestamp-story")
+    saved = next(row for row in store.latest_items(10) if row["id"] == "delivery-timestamp-story")
+    assert saved["timestamps"]["stored"]
+    assert saved["timestamps"]["delivered"]
+    store.close()
+
+
+
+def test_ap_vietnam_trade_story_is_blocked_by_ten_minute_publication_gate():
+    from datetime import datetime
+    from market_radar.telegram import telegram_alert_eligibility
+
+    story = {
+        "title": "US, Vietnam sign trade deal that includes Boeing planes and end to nearly all tariffs on US goods - AP News",
+        "summary": "The agreement includes a purchase of Boeing aircraft and tariff changes.",
+        "source": "AP News",
+        "source_url": "https://apnews.com/article/example",
+        "published": "2026-12-14T20:54:00+00:00",
+        "level": "MEDIUM",
+        "score": 64,
+        "reason": "trade agreement",
+    }
+    detected = datetime.fromisoformat("2026-12-14T21:49:34+00:00")
+    allowed, reason, _ = telegram_alert_eligibility(story, detected)
+    assert allowed is False
+    assert "older than 10 minutes" in reason
+
+    still_fresh = dict(story, published="2026-12-14T21:42:00+00:00")
+    allowed, reason, _ = telegram_alert_eligibility(still_fresh, detected)
+    assert allowed is True, reason

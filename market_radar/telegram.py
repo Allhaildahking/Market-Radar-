@@ -1,4 +1,5 @@
 import aiohttp
+from datetime import datetime, timezone
 from html import escape
 
 class TelegramRejected(RuntimeError):
@@ -87,8 +88,11 @@ def telegram_alert_eligibility(item, now=None):
         score = float(item.get("score") or 0)
     except (TypeError, ValueError):
         score = 0
-    major = bool(action and event and score >= 70)
     level = str(item.get("level") or item.get("impact") or "").upper()
+    generic_reason = str(item.get("reason") or "").strip().lower().startswith("general market headline")
+    major = bool(action and event and score >= 70 and not generic_reason)
+    if generic_reason:
+        return False, "generic market headline has no specific market-moving event", False
     official_release = bool(
         official and (level in {"HIGH", "CRITICAL"} or score >= 70) and (
             source_type == "official_economic_release"
@@ -224,6 +228,8 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
                     continue
             try:
                 await telegram.send(alert["message"])
+                delivered_at = datetime.now(timezone.utc).isoformat()
+                item.setdefault("timestamps", {})["delivered"] = delivered_at
                 # This write is deliberately synchronous/durable in the store:
                 # a successful Telegram response must never wait for the 30m batch.
                 await write_store(store, "mark_telegram_alert_sent", alert_id)

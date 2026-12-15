@@ -92,12 +92,24 @@ async def publish_source_event(item, store, hub):
     item["timestamp_valid"] = timing["timestamp_valid"]
     item["source_lag_ms"] = round(timing["source_lag_ms"], 3) if timing["source_lag_ms"] is not None else None
     classification = classify(item.get("title", ""), item.get("summary", ""))
+    stage_times = dict(item.get("timestamps") or {})
+    stage_times.setdefault("published", item.get("source_published_at") or item.get("published"))
+    stage_times.setdefault("first_seen", item.get("detected") or datetime.now(timezone.utc).isoformat())
+    stage_times.setdefault("fetched", item.get("detected") or stage_times.get("first_seen"))
+    stage_times.setdefault("classified", datetime.now(timezone.utc).isoformat())
+    item["timestamps"] = stage_times
     item.update(analyze_story(item))
     item.setdefault("title", "Untitled market event")
     item.setdefault("source", "Unknown source")
     item.setdefault("level", classification.level)
     item.setdefault("score", classification.score)
     item.setdefault("reason", classification.reason)
+    if str(item.get("reason") or "").strip().lower() == "general market headline":
+        if str(item.get("level") or classification.level).upper() in {"HIGH", "CRITICAL"}:
+            item["level"] = "MEDIUM"
+            item["impact"] = "MEDIUM"
+        item["score"] = min(64, int(item.get("score") or classification.score))
+        item["reason"] = "General market headline; insufficient specificity for HIGH impact"
     item.setdefault("impact", item.get("level") or classification.impact)
     item.setdefault("bias", classification.bias)
     item.setdefault("assets", classification.assets)
@@ -130,6 +142,7 @@ async def publish_source_event(item, store, hub):
         and not item.get("bootstrap_snapshot")
         and alert_allowed and not cross_source_duplicate
     )
+    item.setdefault("timestamps", {})["stored"] = datetime.now(timezone.utc).isoformat()
     atomic_alert_writer = getattr(store, "save_item_and_enqueue_telegram_alert", None)
     telegram_configured = bool(os.getenv("TELEGRAM_BOT_TOKEN", "").strip() and os.getenv("TELEGRAM_CHAT_ID", "").strip())
     if should_alert and telegram_configured and callable(atomic_alert_writer):

@@ -184,7 +184,19 @@ def classify(title: str, summary: str = "") -> Classification:
     components["reporting_uncertainty_adjustment"] = -reporting_adjustment
     if routine:
         matched = ["routine regulatory notice"]
+    if not matched and _MAJOR_POLICY_ACTION.search(text):
+        matched = ["major central-bank policy action"]
+    elif not matched and _CRYPTO_DRAWDOWN.search(text):
+        matched = ["major crypto drawdown"]
+    elif not matched and _EMERGENCY.search(text):
+        matched = ["emergency market event"]
     level = next((name for threshold, name in LEVEL_THRESHOLDS if score >= threshold), "LOW")
+    # A generic classification is not evidence of a high-impact market event.
+    # Keep it visible in the terminal, but cap both its score and displayed tier.
+    if not matched and score >= 65:
+        score = 64
+        components["generic_headline_cap"] = 64
+        level = "MEDIUM"
 
     crypto = min(100, score) if "CRYPTO" in assets else 0
     tech = min(100, score - 8) if re.search(r"\b(ai|artificial intelligence|semiconductor|chip|nvidia|apple|microsoft|technology)\b", lower) else 0

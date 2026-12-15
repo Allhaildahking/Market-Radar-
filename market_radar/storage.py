@@ -235,6 +235,7 @@ class Store:
         item["dedupe_key"] = dedupe_key
         item.setdefault("detected", detected.isoformat())
         item.setdefault("id", dedupe_key)
+        item.setdefault("timestamps", {})["stored"] = datetime.now(timezone.utc).isoformat()
         payload = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         with self._lock:
             cursor = self.db.execute(
@@ -261,6 +262,7 @@ class Store:
         item["dedupe_key"] = dedupe_key
         item.setdefault("detected", detected.isoformat())
         item.setdefault("id", dedupe_key)
+        item.setdefault("timestamps", {})["stored"] = datetime.now(timezone.utc).isoformat()
         payload = json.dumps(item, separators=(",", ":"), ensure_ascii=False)
         now = datetime.now(timezone.utc).isoformat()
         with self._lock:
@@ -534,6 +536,15 @@ class Store:
                    WHERE alert_id = ? AND status = 'sending'""",
                 (now, str(alert_id)),
             )
+            row = self.db.execute("SELECT payload FROM seen WHERE item_id = ?", (str(alert_id),)).fetchone()
+            if row and row[0]:
+                try:
+                    item = json.loads(row[0])
+                    item.setdefault("timestamps", {})["delivered"] = now
+                    self.db.execute("UPDATE seen SET payload = ? WHERE item_id = ?",
+                                    (json.dumps(item, separators=(",", ":"), ensure_ascii=False), str(alert_id)))
+                except (TypeError, json.JSONDecodeError):
+                    pass
             self.db.commit()
 
     def source_headers(self, source):
