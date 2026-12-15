@@ -27,3 +27,44 @@ def test_cross_asset_quote_rejects_missing_or_stale_prices():
     quote = parse_chart_quote(payload, "DXY", SYMBOLS["DXY"], datetime.fromtimestamp(1797364800, timezone.utc))
     assert quote["stale"] is True
     assert quote["status"] == "unavailable"
+
+
+def test_market_context_worker_starts_publishes_and_reports_health(monkeypatch):
+    import asyncio
+    from market_radar import market_context
+
+    class Hub:
+        def __init__(self):
+            self.published = []
+            self.market_context_health = {}
+        async def publish(self, event, data):
+            self.published.append((event, data))
+
+    async def fake_fetch(_session, symbol, spec):
+        return {
+            "symbol": symbol, "price": 100.0, "timestamp": 1797364800000,
+            "status": "live", "quoteAgeSeconds": 0, "marketState": "REGULAR",
+            "change_pct": 0.1, "source": "test",
+        }
+
+    monkeypatch.setattr(market_context, "fetch_quote", fake_fetch)
+    hub = Hub()
+
+    async def scenario():
+        task = asyncio.create_task(market_context.market_context_stream(object(), hub, 60))
+        try:
+            for _ in range(50):
+                if hub.market_context_health.get("symbols"):
+                    break
+                await asyncio.sleep(0.01)
+        finally:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+
+    asyncio.run(scenario())
+    assert len(hub.published) == len(SYMBOLS)
+    assert hub.market_context_health["state"] == "connected"
+    assert set(hub.market_context_health["symbols"]) == set(SYMBOLS)
