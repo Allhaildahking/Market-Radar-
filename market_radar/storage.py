@@ -152,12 +152,20 @@ class Store:
                     (symbol,venue,source,quote_currency,event_ts_ms,ingested_at_ms,price_basis,bid,ask,mid)
                     VALUES (?,?,?,?,?,?,?,?,?,?)
                     ON CONFLICT(symbol,venue,source,quote_currency,event_ts_ms,price_basis)
-                    DO UPDATE SET ingested_at_ms=excluded.ingested_at_ms,
-                        bid=excluded.bid,ask=excluded.ask,mid=excluded.mid""",
+                    DO NOTHING""",
                 rows,
             )
             self.db.commit()
         return len(rows)
+
+    def cleanup_market_ticks(self, retention_days=30):
+        """Retain minute-level market quote evidence for a bounded rolling window."""
+        days = max(1, int(retention_days))
+        cutoff_ms = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
+        with self._lock:
+            cursor = self.db.execute("DELETE FROM market_ticks WHERE event_ts_ms < ?", (cutoff_ms,))
+            self.db.commit()
+            return int(cursor.rowcount)
 
     def stream_event_bounds(self):
         with self._lock:
