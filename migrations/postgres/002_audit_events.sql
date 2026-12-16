@@ -53,6 +53,11 @@ CREATE TRIGGER audit_events_immutable
 BEFORE UPDATE OR DELETE ON market_radar.audit_events
 FOR EACH ROW EXECUTE FUNCTION market_radar.prevent_audit_mutation();
 
+DROP TRIGGER IF EXISTS audit_events_no_truncate ON market_radar.audit_events;
+CREATE TRIGGER audit_events_no_truncate
+BEFORE TRUNCATE ON market_radar.audit_events
+FOR EACH STATEMENT EXECUTE FUNCTION market_radar.prevent_audit_mutation();
+
 CREATE OR REPLACE FUNCTION market_radar.audit_seen_change()
 RETURNS TRIGGER
 LANGUAGE plpgsql
