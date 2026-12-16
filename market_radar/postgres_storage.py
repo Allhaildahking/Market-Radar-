@@ -588,6 +588,58 @@ class PostgresStore:
         if operation == "cleanup_stream_events": return 0
         return None
 
+    def _should_write_immediately(self, operation, args, kwargs):
+        """Persist high-value evidence and source state transitions without the idle-mode batch."""
+        always_immediate = {
+            "save_item_and_enqueue_telegram_alert", "enqueue_telegram_alert",
+            "claim_telegram_alert", "mark_telegram_alert_sent",
+            "mark_telegram_alert_unknown", "mark_telegram_alert_filtered",
+            "recover_inflight_telegram_alerts", "retry_telegram_alert",
+            "expire_stale_telegram_alerts", "save_market_tick_batch",
+            "delete_calendar_event",
+        }
+        if operation in always_immediate:
+            return True
+
+        item = args[0] if args and isinstance(args[0], dict) else {}
+        if operation == "save_item":
+            level = str(item.get("level") or item.get("alert_level") or "").upper()
+            try:
+                score = float(item.get("score") or item.get("importance_score") or 0)
+            except (TypeError, ValueError):
+                score = 0
+            return level in {"HIGH", "CRITICAL"} or score >= 70 or isinstance(item.get("release_metrics"), dict)
+
+        if operation == "update_item":
+            item_id = str(item.get("id") or "")
+            previous = next(
+                (row for row in getattr(self, "_items_cache", []) if str(row.get("id")) == item_id),
+                None,
+            )
+            if previous is None:
+                return True
+            evidence_fields = (
+                "score", "level", "alert_level", "reason", "bias", "assets",
+                "importance_breakdown", "scoring_model", "verification_status",
+                "source_type", "timestamps", "related_coverage", "event_evolution",
+                "telegram_alert_policy", "release_metrics",
+            )
+            return any(previous.get(field) != item.get(field) for field in evidence_fields)
+
+        if operation == "save_calendar_event":
+            event = item
+            return any(event.get(field) for field in ("release_metrics", "actual", "release_status"))
+
+        if operation == "update_source":
+            source = str(args[0] if args else kwargs.get("source") or "")
+            previous = getattr(self, "_source_state_cache", {}).get(source) or {}
+            error = kwargs.get("error")
+            if "error" not in kwargs and len(args) > 3:
+                error = args[3]
+            return error != previous.get("last_error")
+
+        return False
+
     async def write(self, operation, *args, **kwargs):
         allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "cleanup_stream_events", "enqueue_telegram_alert", "retry_telegram_alert", "claim_telegram_alert", "mark_telegram_alert_sent", "mark_telegram_alert_unknown", "mark_telegram_alert_filtered", "recover_inflight_telegram_alerts", "expire_stale_telegram_alerts", "save_market_tick_batch"}
         if operation not in allowed:
@@ -597,9 +649,9 @@ class PostgresStore:
                 self._writer_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="market-radar-postgres-writer")
             loop = asyncio.get_running_loop()
             return await loop.run_in_executor(self._writer_executor, lambda: getattr(self, operation)(*args, **kwargs))
-        # Only explicit Telegram outbox actions are urgent. News and calendar
-        # rows are immediately visible from cache, then durable in the 30m batch.
-        immediate = operation in {"save_item_and_enqueue_telegram_alert", "enqueue_telegram_alert", "claim_telegram_alert", "mark_telegram_alert_sent", "mark_telegram_alert_unknown", "mark_telegram_alert_filtered", "recover_inflight_telegram_alerts", "retry_telegram_alert", "expire_stale_telegram_alerts", "save_market_tick_batch"}
+        # Keep routine feed writes coalesced, but persist alerts, scoring/classification
+        # changes, official release actuals, source failures/recoveries and market ticks now.
+        immediate = self._should_write_immediately(operation, args, kwargs)
         with self._lock:
             if operation == "expire_stale_telegram_alerts":
                 age_minutes = max(1, int(args[0] if args else kwargs.get("max_age_minutes", 10)))
