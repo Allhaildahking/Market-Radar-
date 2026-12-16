@@ -17,9 +17,10 @@ The API uses PostgreSQL when `DATABASE_URL` is present. SQLite is a local fallba
 ## Retention
 
 - SSE replay history: seven days, configurable with `STREAM_EVENT_RETENTION_DAYS`.
-- The API enforces retention at startup and the storage maintenance worker repeats cleanup on a timer.
+- Market quote snapshots: one validated sample per symbol/provider per minute, retained for 30 days by `MARKET_TICK_RETENTION_DAYS`.
+- The API enforces both policies in its storage maintenance worker.
 - The database also caps the stream table at `STREAM_EVENT_MAX_ROWS` (default 100,000).
-- News records, calendar events, source state and Telegram delivery records are not deleted by the SSE retention job. They need separate reviewed retention policies because they are also used for deduplication, replay, and audit evidence.
+- Story records, calendar events, source state and the append-only audit ledger are retained separately. The audit ledger is not subject to the stream or market-tick cleanup jobs.
 
 ## Backups and recovery
 
@@ -41,10 +42,22 @@ If production data is damaged, restore to a new branch first. Do not finalize a 
 ## Schema migration policy
 
 - Never edit a migration that has already been applied. Add a new numbered migration.
-- The intelligence migration runner records the SHA-256 checksum in `market_radar.schema_migrations` (PostgreSQL) or `schema_migrations` (SQLite).
+- The migration runner applies ordered PostgreSQL migrations and records each SHA-256 checksum in `market_radar.schema_migrations` (SQLite records its local migration in `schema_migrations`).
 - Startup verifies the checksum and fails closed if an applied migration file has changed.
 - CI must run migration checks against a disposable PostgreSQL service before merge.
 - Keep migrations additive where possible. Destructive data changes require a snapshot and a separately reviewed rollback plan.
+
+## Audit evidence
+
+PostgreSQL migration `002_audit_events` creates a private append-only evidence ledger in `market_radar.audit_events`. SHA-256 hashes are calculated over canonical JSONB evidence. Database triggers capture:
+
+- Story creation and classification/scoring updates, including score breakdown, model version, verification state, source attribution and processing timestamps.
+- Economic-calendar event creation, updates and deletions.
+- Source failures and recovery transitions (not every successful poll).
+- Telegram outbox creation and delivery-state changes, including attempts and failure reasons.
+- Minute-level market quote observations in `market_radar.market_ticks`, with source, venue, quote currency and provider timestamp.
+
+Market quote snapshots are immutable within their minute bucket and retained for 30 days. Audit events are append-only; UPDATE and DELETE are blocked by a database trigger. The audit ledger is currently retained indefinitely. These records support traceability, not a claim that every upstream report has been independently verified.
 
 ## Security controls
 
