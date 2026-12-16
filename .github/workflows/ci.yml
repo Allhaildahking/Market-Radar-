@@ -96,10 +96,18 @@ jobs:
                      VALUES ('CI-TEST','CI','CI','USD',1797380400000,1797380401000,'LAST_TRADE',100)"""
               )
               tick = connection.execute(
-                  """SELECT evidence_hash FROM market_radar.audit_events
-                     WHERE entity_type='market_tick' AND entity_id='CI-TEST' ORDER BY audit_id DESC LIMIT 1"""
+                  "SELECT mid FROM market_radar.market_ticks WHERE symbol='CI-TEST'"
               ).fetchone()
-              assert tick and len(tick[0]) == 64
+              assert tick and tick[0] == 100
+
+              try:
+                  connection.execute(
+                      "UPDATE market_radar.market_ticks SET mid=101 WHERE symbol='CI-TEST'"
+                  )
+              except psycopg.Error:
+                  pass
+              else:
+                  raise AssertionError("Market quote snapshot allowed an UPDATE")
 
               try:
                   connection.execute(
