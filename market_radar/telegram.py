@@ -166,7 +166,7 @@ def format_alert(item: dict) -> str:
     )
 
 
-async def telegram_outbox_worker(store, telegram, poll_interval=5):
+async def telegram_outbox_worker(store, telegram, poll_interval=5, hub=None):
     """At-most-once outbox delivery with durable claims and immediate acknowledgements."""
     import asyncio
     import logging
@@ -177,8 +177,14 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
     log = logging.getLogger("market_radar.telegram")
     recovered = False
     boot_at = datetime.now(timezone.utc).isoformat()
+    health = getattr(hub, "telegram_health", None) if hub is not None else None
+    if isinstance(health, dict):
+        health["status"] = "running" if getattr(telegram, "enabled", True) else "disabled"
+        health["started_at"] = boot_at
     while True:
         if not getattr(telegram, "enabled", True):
+            if isinstance(health, dict):
+                health["status"] = "disabled"
             await asyncio.sleep(poll_interval)
             continue
         try:
@@ -193,14 +199,24 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
             if callable(expire):
                 await write_store(store, "expire_stale_telegram_alerts", 10)
             pending = store.pending_telegram_alerts(25)
+            if isinstance(health, dict):
+                health["last_outbox_check_at"] = datetime.now(timezone.utc).isoformat()
         except asyncio.CancelledError:
             raise
-        except Exception:
+        except Exception as exc:
+            if isinstance(health, dict):
+                health["status"] = "degraded"
+                health["outbox_read_failures"] = int(health.get("outbox_read_failures", 0)) + 1
+                health["consecutive_failures"] = int(health.get("consecutive_failures", 0)) + 1
+                health["last_failure_at"] = datetime.now(timezone.utc).isoformat()
+                health["last_error_type"] = type(exc).__name__
             log.exception("Could not read Telegram alert outbox")
             await asyncio.sleep(poll_interval)
             continue
 
         if not pending:
+            if isinstance(health, dict) and int(health.get("consecutive_failures", 0)) == 0:
+                health["status"] = "idle"
             await asyncio.sleep(poll_interval)
             continue
 
@@ -209,10 +225,14 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
             item = alert.get("item")
             if not isinstance(item, dict):
                 await write_store(store, "mark_telegram_alert_filtered", alert_id, "missing source record; not replayed")
+                if isinstance(health, dict):
+                    health["filtered_total"] = int(health.get("filtered_total", 0)) + 1
                 continue
             eligible, reason, official_release = telegram_alert_eligibility(item)
             if not eligible:
                 await write_store(store, "mark_telegram_alert_filtered", alert_id, reason)
+                if isinstance(health, dict):
+                    health["filtered_total"] = int(health.get("filtered_total", 0)) + 1
                 log.info("Telegram alert filtered: %s (%s)", alert_id, reason)
                 continue
             count_fn = getattr(store, "recent_telegram_sent_count", None)
@@ -233,10 +253,22 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
                 # This write is deliberately synchronous/durable in the store:
                 # a successful Telegram response must never wait for the 30m batch.
                 await write_store(store, "mark_telegram_alert_sent", alert_id)
+                if isinstance(health, dict):
+                    health["status"] = "healthy"
+                    health["sent_total"] = int(health.get("sent_total", 0)) + 1
+                    health["consecutive_failures"] = 0
+                    health["last_success_at"] = delivered_at
+                    health.pop("last_error_type", None)
                 log.info("Telegram alert delivered and acknowledged: %s", alert_id)
             except asyncio.CancelledError:
                 raise
             except TelegramRejected as exc:
+                if isinstance(health, dict):
+                    health["status"] = "degraded"
+                    health["rejected_total"] = int(health.get("rejected_total", 0)) + 1
+                    health["consecutive_failures"] = int(health.get("consecutive_failures", 0)) + 1
+                    health["last_failure_at"] = datetime.now(timezone.utc).isoformat()
+                    health["last_error_type"] = type(exc).__name__
                 attempts = int(alert.get("attempts") or 0)
                 delay = min(21600, 15 * (2 ** min(attempts, 10)))
                 try:
@@ -245,6 +277,12 @@ async def telegram_outbox_worker(store, telegram, poll_interval=5):
                     log.exception("Could not schedule rejected Telegram alert retry for %s", alert_id)
                 log.warning("Telegram rejected alert %s; retrying in %ss: %s", alert_id, delay, str(exc)[:180])
             except Exception as exc:
+                if isinstance(health, dict):
+                    health["status"] = "degraded"
+                    health["unknown_total"] = int(health.get("unknown_total", 0)) + 1
+                    health["consecutive_failures"] = int(health.get("consecutive_failures", 0)) + 1
+                    health["last_failure_at"] = datetime.now(timezone.utc).isoformat()
+                    health["last_error_type"] = type(exc).__name__
                 # The request may have reached Telegram even if its response was lost.
                 # Quarantine instead of retrying: this trades a possible missed alert
                 # for protection against duplicate delivery after a restart.
