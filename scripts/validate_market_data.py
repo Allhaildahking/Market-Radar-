@@ -149,7 +149,7 @@ def main():
             diff = abs(float(left["price"]) - float(right["price"]))
             skew = abs(float(left["timestamp"]) - float(right["timestamp"]))
             cross_asset[radar_symbol] = {
-                "status": "pass" if diff <= 0.03 and skew <= 1800 else "divergent",
+                "status": "unsynchronized" if skew > 1800 else "pass" if diff <= 0.03 else "divergent",
                 "market_radar_yield_pct": left["price"],
                 "yahoo_tnx_yield_pct": right["price"],
                 "absolute_difference_pct_points": round(diff, 4),
@@ -190,7 +190,18 @@ def main():
     events = calendar.get("events") or []
     sources = calendar.get("sources") or {}
     now_ms = int(now.timestamp() * 1000)
-    future = [event for event in events if int(event.get("timestamp") or 0) >= now_ms]
+    def event_timestamp_ms(event):
+        raw = event.get("timestamp")
+        try:
+            numeric = float(raw)
+            return int(numeric if numeric > 10**12 else numeric * 1000)
+        except (TypeError, ValueError, OverflowError):
+            try:
+                return int(datetime.fromisoformat(str(event.get("starts_at", "")).replace("Z", "+00:00")).timestamp() * 1000)
+            except (TypeError, ValueError, OverflowError):
+                return 0
+
+    future = [event for event in events if event_timestamp_ms(event) >= now_ms]
     verified_future = [event for event in future if event.get("verified") is True and event.get("source_url")]
     source_checks = {}
     for name in ("BLS", "BEA", "FOMC", "Census"):
