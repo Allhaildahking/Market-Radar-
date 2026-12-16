@@ -1,12 +1,13 @@
 import asyncio
 import hashlib
+import ipaddress
 import json
 import os
 import secrets
 import time
 from collections import OrderedDict
 from threading import RLock
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 from aiohttp import web
 from .classifier import classify, apply_event_evolution_score
@@ -32,27 +33,94 @@ _NEWS_ENRICHMENT_CACHE_MAX = 2500
 def _origin_allowed(origin):
     return not origin or origin.rstrip("/") in _ALLOWED
 
+
+def _add_security_headers(response, request=None):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    if request is not None:
+        forwarded = request.headers.get("X-Forwarded-Proto", "").split(",", 1)[0].strip().lower()
+        if request.scheme == "https" or forwarded == "https":
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    return response
+
+
+def clean_ingest_text(value, max_length, multiline=False):
+    """Strip control characters and bound untrusted webhook text."""
+    raw = value if isinstance(value, str) else ""
+    allowed = "\\n\\t" if multiline else ""
+    cleaned = "".join(
+        char for char in raw
+        if char in allowed or (ord(char) >= 32 and ord(char) != 127)
+    )
+    return cleaned.strip()[:max_length]
+
+
+def valid_public_http_url(value):
+    """Accept public HTTP(S) links only; webhook URLs are never fetched server-side."""
+    try:
+        parsed = urlparse(str(value or "").strip())
+        host = (parsed.hostname or "").rstrip(".").lower()
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not host
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.port not in (None, 80, 443)
+            or host in {"localhost", "localhost.localdomain"}
+            or host.endswith((".localhost", ".local", ".internal", ".test", ".invalid"))
+        ):
+            return False
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            return True
+        return address.is_global
+    except (TypeError, ValueError):
+        return False
+
+
+def normalize_ingest_timestamp(value, now=None):
+    """Validate a timezone-aware publication timestamp and bound its age."""
+    if value is None or not str(value).strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            return None
+        parsed = parsed.astimezone(timezone.utc)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    if parsed > current + timedelta(minutes=10) or parsed < current - timedelta(days=365):
+        return None
+    return parsed.isoformat()
+
+
 @web.middleware
 async def cors_middleware(request, handler):
-    origin=request.headers.get("Origin","")
+    origin = request.headers.get("Origin", "")
     if not _origin_allowed(origin):
-        return web.json_response({"error":"origin not allowed"},status=403)
-    if request.method=="OPTIONS":
-        response=web.Response(status=204)
+        return _add_security_headers(web.json_response({"error": "origin not allowed"}, status=403), request)
+    if request.method == "OPTIONS":
+        response = web.Response(status=204)
     else:
-        token=os.getenv("MARKET_RADAR_READ_TOKEN","").strip()
-        if token and request.method=="GET" and request.path.startswith("/api/"):
-            auth=request.headers.get("Authorization","")
-            if not secrets.compare_digest(auth,"Bearer "+token):
-                return web.json_response({"error":"unauthorized"},status=401)
-        response=await handler(request)
+        token = os.getenv("MARKET_RADAR_READ_TOKEN", "").strip()
+        if token and request.method == "GET" and request.path.startswith("/api/"):
+            auth = request.headers.get("Authorization", "")
+            if not secrets.compare_digest(auth, "Bearer " + token):
+                return _add_security_headers(web.json_response({"error": "unauthorized"}, status=401), request)
+        response = await handler(request)
     if origin:
-        response.headers["Access-Control-Allow-Origin"]=origin.rstrip("/")
-        response.headers["Vary"]="Origin"
-        response.headers["Access-Control-Allow-Methods"]="GET, POST, OPTIONS"
-        response.headers["Access-Control-Allow-Headers"]="Content-Type, Last-Event-ID, Cache-Control, Authorization"
-        response.headers["Access-Control-Max-Age"]="600"
-    return response
+        response.headers["Access-Control-Allow-Origin"] = origin.rstrip("/")
+        response.headers["Vary"] = "Origin"
+        response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+        response.headers["Access-Control-Allow-Headers"] = "Content-Type, Last-Event-ID, Cache-Control, Authorization"
+        response.headers["Access-Control-Max-Age"] = "600"
+    return _add_security_headers(response, request)
 
 def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
     app = web.Application(middlewares=[cors_middleware], client_max_size=256 * 1024)
@@ -67,6 +135,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
             response.headers["Access-Control-Allow-Headers"] = "Content-Type, Last-Event-ID, Cache-Control, Authorization"
             response.headers["Access-Control-Max-Age"] = "600"
+        _add_security_headers(response, request)
 
     app.on_response_prepare.append(cors_prepare)
 
@@ -343,22 +412,28 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             return web.json_response({"error": "expected JSON"}, status=400)
         if not isinstance(payload, dict):
             return web.json_response({"error": "JSON body must be an object"}, status=400)
-        title = str(payload.get("title") or payload.get("text") or "").strip()[:500]
-        source = str(payload.get("source") or "").strip()[:160]
+        title = clean_ingest_text(payload.get("title") or payload.get("text"), 500)
+        source = clean_ingest_text(payload.get("source"), 160)
         link = str(payload.get("link") or payload.get("url") or "").strip()[:2048]
-        try:
-            parsed_link = urlparse(link)
-            valid_public_link = (
-                parsed_link.scheme.lower() in {"http", "https"}
-                and bool(parsed_link.hostname)
-                and not parsed_link.username
-                and not parsed_link.password
-            )
-        except ValueError:
-            valid_public_link = False
-        if not title or not source or not link or not valid_public_link:
+        if not title or not source or not link or not valid_public_http_url(link):
             return web.json_response({"error": "title, source and a valid public http(s) link are required"}, status=422)
-        summary = str(payload.get("summary") or "")[:2000]
+        raw_published = payload.get("published")
+        published = normalize_ingest_timestamp(raw_published)
+        if raw_published not in (None, "") and published is None:
+            return web.json_response(
+                {"error": "published must be a timezone-aware ISO timestamp within the last 365 days and no more than 10 minutes ahead"},
+                status=422,
+            )
+        platform = clean_ingest_text(payload.get("platform"), 32).lower() or None
+        category = clean_ingest_text(payload.get("category"), 48) or (
+            "Social" if platform in {"x", "bluesky"} else "Finance"
+        )
+        author = clean_ingest_text(payload.get("author"), 160) or None
+        source_type = clean_ingest_text(payload.get("source_type"), 48) or "push_webhook"
+        priority_source = payload.get("priority_source", False)
+        if not isinstance(priority_source, bool):
+            return web.json_response({"error": "priority_source must be a boolean"}, status=400)
+        summary = clean_ingest_text(payload.get("summary"), 2000, multiline=True)
         detected_at = datetime.now(timezone.utc)
         dedupe_key = build_dedupe_key(title, link, detected_at)
         item_id = dedupe_key
@@ -368,17 +443,18 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
         item = {
             "id": item_id, "dedupe_key": dedupe_key, "transport": "webhook",
             "source": source, "title": title, "summary": summary,
-            "link": link, "published": payload.get("published"),
+            "link": link, "published": published,
+            "timestamp_type": "source_published_at" if published else "server_detection_time",
             "detected": detected_at.isoformat(),
             "level": classification.level, "score": classification.score,
             "assets": classification.assets, "reason": classification.reason,
             "bias": classification.bias, "importance_breakdown": classification.importance_breakdown,
             "scoring_model": "weighted_v2",
-            "category": payload.get("category") or ("Social" if payload.get("platform") in {"x", "bluesky"} else "Finance"),
-            "platform": payload.get("platform"), "author": payload.get("author"),
+            "category": category,
+            "platform": platform, "author": author,
         }
-        event = source_event(item, str(payload.get("source_type") or "push_webhook"))
-        event["priority_source"] = bool(payload.get("priority_source"))
+        event = source_event(item, source_type)
+        event["priority_source"] = priority_source
         if event["priority_source"]:
             event["priority_reason"] = "Upstream marked this account as a primary source"
         await publish_source_event(event, store, hub)
