@@ -28,23 +28,30 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 log = logging.getLogger("market_radar")
 
 
+async def storage_maintenance_cycle(store):
+    """Flush queued writes and enforce rolling SSE retention once."""
+    flush = getattr(store, "flush_pending_writes", None)
+    written = await flush() if callable(flush) else 0
+    retention_days = max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7")))
+    cleanup = getattr(store, "cleanup_stream_events", None)
+    if callable(cleanup):
+        deleted = await asyncio.to_thread(cleanup, retention_days)
+    else:
+        deleted = await store.write("cleanup_stream_events", retention_days)
+    return written or 0, deleted or 0
+
+
 async def storage_maintenance_worker(store):
     """Flush queued writes and enforce rolling SSE retention without relying on new writes."""
     flush = getattr(store, "flush_pending_writes", None)
     while True:
         await asyncio.sleep(1800 if callable(flush) else 3600)
         try:
-            if callable(flush):
-                written = await flush()
-                if written:
-                    log.info("Flushed %d queued PostgreSQL writes (30-minute batch)", written)
-            retention_days = max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7")))
-            cleanup = getattr(store, "cleanup_stream_events", None)
-            if callable(cleanup):
-                deleted = await asyncio.to_thread(cleanup, retention_days)
-            else:
-                deleted = await store.write("cleanup_stream_events", retention_days)
+            written, deleted = await storage_maintenance_cycle(store)
+            if written:
+                log.info("Flushed %d queued PostgreSQL writes (30-minute batch)", written)
             if deleted:
+                retention_days = max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7")))
                 log.info("Stream retention removed %d expired events (retention=%d days)", deleted, retention_days)
         except asyncio.CancelledError:
             raise
