@@ -23,7 +23,7 @@ def _store():
 def test_high_value_story_inserts_are_immediate_but_routine_stories_batch():
     store = _store()
 
-    assert store._should_write_immediately("save_item", ({"id": "low", "score": 40, "level": "LOW"},), {})
+    assert not store._should_write_immediately("save_item", ({"id": "low", "score": 40, "level": "LOW"},), {})
     assert store._should_write_immediately("save_item", ({"id": "high", "score": 82, "level": "HIGH"},), {})
     assert not store._should_write_immediately("save_item", ({"id": "routine", "score": 45, "level": "MEDIUM"},), {})
     assert store._should_write_immediately(
