@@ -3,7 +3,11 @@ import hashlib
 from pathlib import Path
 
 MIGRATION_ROOT = Path(__file__).resolve().parents[1] / "migrations"
-POSTGRES_MIGRATION = "001_intelligence_foundation_v1_1"
+POSTGRES_MIGRATIONS = (
+    "001_intelligence_foundation_v1_1",
+    "002_audit_events",
+)
+POSTGRES_MIGRATION = POSTGRES_MIGRATIONS[-1]
 SQLITE_MIGRATION = "001_intelligence_foundation_v1_1"
 
 
@@ -45,13 +49,8 @@ def apply_sqlite_intelligence_migration(connection) -> bool:
 
 
 def apply_postgres_intelligence_migration(connection) -> bool:
-    """Apply the PostgreSQL migration once and reject checksum drift.
-
-    The ledger lives in the private market_radar schema. The migration itself is
-    idempotent so a process interrupted before the ledger insert can safely retry.
-    """
-    sql = (MIGRATION_ROOT / "postgres" / f"{POSTGRES_MIGRATION}.sql").read_text(encoding="utf-8")
-    checksum = _migration_checksum(sql)
+    """Apply every pending PostgreSQL migration and reject checksum drift."""
+    applied_any = False
     with connection.cursor() as cursor:
         cursor.execute("CREATE SCHEMA IF NOT EXISTS market_radar")
         cursor.execute(
@@ -61,17 +60,23 @@ def apply_postgres_intelligence_migration(connection) -> bool:
                 applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
             )"""
         )
-        cursor.execute(
-            "SELECT checksum FROM market_radar.schema_migrations WHERE version = %s",
-            (POSTGRES_MIGRATION,),
-        )
-        existing = cursor.fetchone()
-        if existing:
-            _verify_checksum(POSTGRES_MIGRATION, existing[0], checksum)
-            return False
-        cursor.execute(sql, prepare=False)
-        cursor.execute(
-            "INSERT INTO market_radar.schema_migrations(version, checksum) VALUES (%s, %s)",
-            (POSTGRES_MIGRATION, checksum),
-        )
-    return True
+        for version in POSTGRES_MIGRATIONS:
+            sql = (MIGRATION_ROOT / "postgres" / f"{version}.sql").read_text(encoding="utf-8")
+            checksum = _migration_checksum(sql)
+            cursor.execute(
+                "SELECT checksum FROM market_radar.schema_migrations WHERE version = %s",
+                (version,),
+            )
+            existing = cursor.fetchone()
+            if existing:
+                _verify_checksum(version, existing[0], checksum)
+                continue
+            # Historical migrations remain idempotent so an interrupted startup
+            # can safely retry before the ledger entry is written.
+            cursor.execute(sql, prepare=False)
+            cursor.execute(
+                "INSERT INTO market_radar.schema_migrations(version, checksum) VALUES (%s, %s)",
+                (version, checksum),
+            )
+            applied_any = True
+    return applied_any
