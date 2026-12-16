@@ -8,7 +8,6 @@ import asyncio
 import json
 import math
 import os
-import statistics
 import time
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
