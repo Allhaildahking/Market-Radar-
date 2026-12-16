@@ -1,0 +1,36 @@
+name: Market Radar independent data validation
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "15 15 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-radar-independent-validation
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compare live quotes and calendar with independent sources
+        env:
+          MARKET_RADAR_API_BASE: https://market-radar-api-240q.onrender.com
+          VALIDATION_OUTPUT: validation_report.json
+        run: python scripts/validate_market_data.py
+      - name: Store validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: market-radar-independent-validation-${{ github.run_id }}
+          path: validation_report.json
+          if-no-files-found: ignore
+          retention-days: 7
