@@ -89,14 +89,23 @@ async def run_load(base_url: str, duration_seconds: int, concurrency: int, inter
                 began = time.monotonic()
                 status = None
                 response_bytes = 0
+                content_type = None
                 error = None
                 try:
                     async with session.get(base_url.rstrip("/") + endpoint) as response:
                         status = response.status
+                        content_type = response.headers.get("Content-Type", "").lower()
                         body = await response.read()
                         response_bytes = len(body)
                         if status >= 400:
                             error = f"HTTP {status}"
+                        elif status == 200 and "application/json" not in content_type:
+                            error = "unexpected_content_type"
+                        elif status == 200:
+                            try:
+                                json.loads(body)
+                            except (TypeError, ValueError):
+                                error = "invalid_json"
                 except Exception as exc:  # network/timeouts are recorded, not hidden
                     error = type(exc).__name__
                 elapsed = time.monotonic() - began
@@ -107,6 +116,7 @@ async def run_load(base_url: str, duration_seconds: int, concurrency: int, inter
                     "status": status,
                     "duration_seconds": round(elapsed, 4),
                     "response_bytes": response_bytes,
+                    "content_type": content_type,
                     "error": error,
                 })
                 remaining = deadline - time.monotonic()
