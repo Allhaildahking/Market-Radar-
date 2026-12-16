@@ -39,7 +39,13 @@ async def storage_maintenance_cycle(store):
         deleted = await asyncio.to_thread(cleanup, retention_days)
     else:
         deleted = await store.write("cleanup_stream_events", retention_days)
-    return written or 0, deleted or 0
+    tick_cleanup = getattr(store, "cleanup_market_ticks", None)
+    tick_retention_days = max(1, int(os.getenv("MARKET_TICK_RETENTION_DAYS", "30")))
+    tick_deleted = (
+        await asyncio.to_thread(tick_cleanup, tick_retention_days)
+        if callable(tick_cleanup) else 0
+    )
+    return written or 0, deleted or 0, tick_deleted or 0
 
 
 async def storage_maintenance_worker(store):
@@ -48,12 +54,15 @@ async def storage_maintenance_worker(store):
     while True:
         await asyncio.sleep(1800 if callable(flush) else 3600)
         try:
-            written, deleted = await storage_maintenance_cycle(store)
+            written, deleted, tick_deleted = await storage_maintenance_cycle(store)
             if written:
                 log.info("Flushed %d queued PostgreSQL writes (30-minute batch)", written)
             if deleted:
                 retention_days = max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7")))
                 log.info("Stream retention removed %d expired events (retention=%d days)", deleted, retention_days)
+            if tick_deleted:
+                tick_retention_days = max(1, int(os.getenv("MARKET_TICK_RETENTION_DAYS", "30")))
+                log.info("Market tick retention removed %d snapshots (retention=%d days)", tick_deleted, tick_retention_days)
         except asyncio.CancelledError:
             raise
         except Exception:
