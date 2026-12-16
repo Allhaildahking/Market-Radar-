@@ -29,7 +29,7 @@ log = logging.getLogger("market_radar")
 
 
 async def storage_maintenance_worker(store):
-    """Batch Neon writes every 30 minutes; retain hourly cleanup for SQLite."""
+    """Flush queued writes and enforce rolling SSE retention without relying on new writes."""
     flush = getattr(store, "flush_pending_writes", None)
     while True:
         await asyncio.sleep(1800 if callable(flush) else 3600)
@@ -38,10 +38,14 @@ async def storage_maintenance_worker(store):
                 written = await flush()
                 if written:
                     log.info("Flushed %d queued PostgreSQL writes (30-minute batch)", written)
+            retention_days = max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7")))
+            cleanup = getattr(store, "cleanup_stream_events", None)
+            if callable(cleanup):
+                deleted = await asyncio.to_thread(cleanup, retention_days)
             else:
-                deleted = await store.write("cleanup_stream_events", max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7"))))
-                if deleted:
-                    log.info("SQLite stream retention removed %d expired events", deleted)
+                deleted = await store.write("cleanup_stream_events", retention_days)
+            if deleted:
+                log.info("Stream retention removed %d expired events (retention=%d days)", deleted, retention_days)
         except asyncio.CancelledError:
             raise
         except Exception:
