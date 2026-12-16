@@ -60,6 +60,24 @@ async def storage_maintenance_worker(store):
             log.exception("Storage maintenance failed; queued writes remain pending")
 
 
+async def market_tick_snapshot_worker(hub, store, interval_seconds=60):
+    """Persist a bounded one-minute market quote sample for audit and reaction analysis."""
+    interval = max(30, int(interval_seconds))
+    while True:
+        await asyncio.sleep(interval)
+        quotes = list(getattr(hub, "latest_tickers", {}).values())
+        if not quotes:
+            continue
+        try:
+            saved = await store.write("save_market_tick_batch", quotes)
+            if saved:
+                log.info("Persisted %d minute-bucketed market quote snapshots", saved)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Market quote snapshot persistence failed")
+
+
 async def supervise_worker(name, factory, hub):
     """Keep long-running workers alive and expose restart/failure state to /health."""
     state = hub.worker_health.setdefault(name, {
@@ -170,6 +188,7 @@ async def run():
             ("binance-market-tickers", lambda: market_ticker_stream(session, hub)),
             ("cross-asset-market-context", lambda: market_context_stream(session, hub)),
             ("market-reaction-tracker", lambda: market_reaction_worker(hub, store)),
+            ("market-tick-audit", lambda: market_tick_snapshot_worker(hub, store)),
             ("market-event-writer", lambda: market_event_worker(market_event_queue, store, hub, telegram, config.MIN_ALERT_LEVEL)),
         ]
         tasks = [_supervised_task(name, factory, hub) for name, factory in task_specs]
