@@ -32,6 +32,8 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt pytest pip-audit
       - run: python -m pytest -q
+      - name: Compile independent validation script
+        run: python -m py_compile scripts/validate_market_data.py
       - name: Apply and verify PostgreSQL migration ledger
         run: |
           python - <<'PY'
