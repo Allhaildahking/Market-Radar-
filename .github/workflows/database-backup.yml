@@ -1,0 +1,52 @@
+name: Market Radar database backup
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 2 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-radar-database-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Require the direct Neon connection secret
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DIRECT_DATABASE_URL }}
+        run: |
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::Add NEON_DIRECT_DATABASE_URL in repository Actions secrets before backups can run."
+            exit 1
+          fi
+
+      - name: Create and verify PostgreSQL 17 dump
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DIRECT_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          mkdir -p backups
+          docker run --rm \
+            -e DATABASE_URL \
+            -e BACKUP_FILE="/backups/market-radar-${stamp}.dump" \
+            -v "$PWD/backups:/backups" \
+            postgres:17-alpine sh -euc '
+              pg_dump "$DATABASE_URL" --format=custom --no-owner --no-acl --file="$BACKUP_FILE"
+              pg_restore --list "$BACKUP_FILE" >/dev/null
+              sha256sum "$BACKUP_FILE" > "$BACKUP_FILE.sha256"
+            '
+
+      - name: Store verified backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: market-radar-postgres-backup-${{ github.run_id }}
+          path: backups/*
+          if-no-files-found: error
+          retention-days: 7
