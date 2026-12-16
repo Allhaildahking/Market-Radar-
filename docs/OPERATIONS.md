@@ -25,7 +25,7 @@ The API uses PostgreSQL when `DATABASE_URL` is present. SQLite is a local fallba
 
 A manual Neon snapshot named `pre-production-hardening-2026-12-16` was created on 2026-12-16 before this hardening branch was prepared.
 
-The current Neon project does not permit creating an automatic snapshot schedule through its API. Its configured point-in-time history window is six hours. Therefore, scheduled offsite backups are **not yet complete**. Do not treat a single manual snapshot or six-hour history as a full backup strategy.
+The current Neon project does not permit creating an automatic Neon snapshot schedule through its API. Its configured point-in-time history window is six hours. A GitHub Actions workflow (`.github/workflows/database-backup.yml`) has been added to create a daily PostgreSQL 17 custom-format dump, verify it with `pg_restore --list`, and store it as a private-repository artifact for seven days. It requires the repository Actions secret `NEON_DIRECT_DATABASE_URL` containing the **direct**, non-pooled Neon connection string. The workflow cannot create a backup until that secret is configured. Do not treat a single manual snapshot or six-hour history as a full backup strategy.
 
 Before a risky migration or data repair:
 
