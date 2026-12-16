@@ -48,6 +48,12 @@ If production data is damaged, restore to a new branch first. Do not finalize a 
 - CI must run migration checks against a disposable PostgreSQL service before merge.
 - Keep migrations additive where possible. Destructive data changes require a snapshot and a separately reviewed rollback plan.
 
+## Economic release values
+
+The BLS employment, CPI, PPI and JOLTS workers read official BLS public time-series pages when the RSS/API endpoints are blocked. The latest values are attached to the matching BLS calendar event by reference month, not by the later time Market Radar happened to fetch them. Canadian CPI and other non-BLS events are excluded from BLS matching.
+
+These values are labelled as latest/preliminary series observations. They may include revisions and are **not** a preserved first-release vintage or a market-consensus surprise. Forecast values remain blank when no trustworthy consensus source is available. The calendar should show the actual value, previous period, release source and data-vintage label rather than inventing a forecast.
+
 ## Independent validation
 
 The scheduled GitHub Actions workflow `.github/workflows/market-data-validation.yml` runs daily and can also be dispatched manually. It compares Binance BTC/USDT against Yahoo BTC/USD, checks Nasdaq/CNBC primary quotes against Yahoo when the primary provider is available, compares XAU/USD spot with the separately labelled COMEX gold-futures proxy, and checks the freshness and coverage of BLS, BEA, FOMC and Census calendar sources. It stores a seven-day JSON report artifact.
