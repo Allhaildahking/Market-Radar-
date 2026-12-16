@@ -106,9 +106,13 @@ def main():
     tickers = market.get("tickers") or {}
     btc = tickers.get("BTCUSDT")
     yahoo_btc = yahoo_quote("BTC-USD")
+    btc_reference = {
+        "price": (btc or {}).get("price"),
+        "timestamp": (btc or {}).get("timestamp", 0) / 1000,
+    }
     btc_check = compare_prices(
         "BTCUSDT Binance vs Yahoo BTC-USD",
-        btc,
+        btc_reference,
         yahoo_btc,
         tolerance_pct=0.5,
         max_skew_seconds=180,
@@ -174,8 +178,8 @@ def main():
         # broad sanity check, not a parity or execution-price assertion.
         report["checks"]["gold_proxy"] = compare_prices(
             "XAU/USD spot vs COMEX GC=F futures proxy",
-            xau,
-            gold_futures,
+            {"price": xau.get("price"), "timestamp": (xau.get("timestamp") or 0) / 1000},
+            {"price": gold_futures.get("price"), "timestamp": (gold_futures.get("timestamp") or 0) / 1000},
             tolerance_pct=2.0,
             max_skew_seconds=900,
         )
