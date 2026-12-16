@@ -7,7 +7,7 @@
 - Primary database: Neon PostgreSQL 17, Frankfurt region.
 - Live event transport: server-sent events from `/api/stream`.
 - Operational endpoints:
-  - `/health` — process uptime, source freshness, degraded components, stream state and in-process latency metrics.
+  - `/health` — process uptime, source freshness, degraded components, stream state, supervised worker state, Telegram delivery counters and in-process latency metrics.
   - `/api/sources` — source adapter health.
   - `/api/latency` — bounded in-process stage and source-lag percentiles.
   - `/api/market-state` — current in-memory market snapshot.
@@ -59,9 +59,11 @@ If production data is damaged, restore to a new branch first. Do not finalize a 
 
 1. Check `/health` first. A process can be up while individual sources are degraded.
 2. Check `/api/sources` for the adapter with the failing state and its last successful fetch.
-3. Check `/api/latency` for server-side stage latency and publication-to-detection lag. These measurements are process-local and reset on restart.
-4. Inspect Render application and request logs for exceptions, 5xx responses, restarts and deployment events.
-5. Check the Telegram outbox states (`pending`, `sending`, `sent`, `unknown`, `filtered`, `expired`) before retrying a notification. An `unknown` result is deliberately quarantined to avoid duplicate delivery.
+3. Check the `workers` object in `/health` for stopped or degraded background tasks, restart counts and the last exception type. Workers restart with bounded exponential backoff.
+4. Check `telegram_delivery` in `/health` for sent, rejected, ambiguous and filtered counts. These counters are process-local; the PostgreSQL `telegram_outbox` rows remain the durable delivery record.
+5. Check `/api/latency` for server-side stage latency and publication-to-detection lag. These measurements are process-local and reset on restart.
+6. Inspect Render application and request logs for exceptions, 5xx responses, restarts and deployment events.
+7. Check the Telegram outbox states (`pending`, `sending`, `sent`, `unknown`, `filtered`, `expired`) before retrying a notification. An `unknown` result is deliberately quarantined to avoid duplicate delivery.
 6. If the database is unavailable, avoid manual writes or destructive cleanup. Let the retry queue recover, then reconcile source and delivery state.
 
-Current limitations: Render health-check paths are not configured on the services; automatic Neon snapshot scheduling is unavailable on the current project; API latency samples are not yet persisted; and there is not yet a durable worker/job-run history or an independent alert for monitoring failures. These remain production-hardening work, not completed controls.
+Current limitations: Render health-check paths are not configured on the services; automatic Neon snapshot scheduling is unavailable on the current project; API latency samples and worker counters are process-local; and there is not yet an independent alert for monitoring failures. These remain production-hardening work, not completed controls.
