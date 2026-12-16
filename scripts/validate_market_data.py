@@ -162,6 +162,10 @@ def main():
             }
             report["warnings"].append(f"Independent Yahoo benchmark unavailable for {radar_symbol}")
             continue
+        if radar_quote.get("status") == "closed" or str(benchmark.get("marketState") or "").upper() in {"CLOSED", "CLOSE"}:
+            cross_asset[radar_symbol] = {"status": "market_closed", "provider": "Yahoo Finance"}
+            report["warnings"].append(f"Independent {radar_symbol} comparison skipped while its market is closed")
+            continue
         if radar_symbol == "US10Y":
             left = {"price": radar_quote.get("price"), "timestamp": (radar_quote.get("timestamp") or 0) / 1000}
             right = benchmark
@@ -193,15 +197,19 @@ def main():
     xau = tickers.get("XAUUSD")
     gold_futures = tickers.get("GOLD_FUTURES")
     if xau and gold_futures:
-        # Spot XAU and the CNBC front-month COMEX future are different
-        # instruments; this is a broad sanity check, not exact price parity.
-        report["checks"]["gold_proxy"] = compare_prices(
-            "Gold-API XAU/USD spot vs CNBC COMEX front-month future",
-            {"price": xau.get("price"), "timestamp": (xau.get("timestamp") or 0) / 1000},
-            {"price": gold_futures.get("price"), "timestamp": (gold_futures.get("timestamp") or 0) / 1000},
-            tolerance_pct=2.0,
-            max_skew_seconds=900,
-        )
+        if xau.get("status") in {"closed", "stale", "unavailable"} or gold_futures.get("status") in {"closed", "stale", "unavailable"}:
+            report["checks"]["gold_proxy"] = {"status": "market_closed_or_quote_stale"}
+            report["warnings"].append("Spot gold/front-month futures comparison skipped while a quote is closed or stale")
+        else:
+            # Spot XAU and the CNBC front-month COMEX future are different
+            # instruments; this is a broad sanity check, not exact price parity.
+            report["checks"]["gold_proxy"] = compare_prices(
+                "Gold-API XAU/USD spot vs CNBC COMEX front-month future",
+                {"price": xau.get("price"), "timestamp": (xau.get("timestamp") or 0) / 1000},
+                {"price": gold_futures.get("price"), "timestamp": (gold_futures.get("timestamp") or 0) / 1000},
+                tolerance_pct=2.0,
+                max_skew_seconds=900,
+            )
     else:
         report["checks"]["gold_proxy"] = {"status": "missing_proxy"}
         report["warnings"].append("Spot gold/front-month futures comparison unavailable")
