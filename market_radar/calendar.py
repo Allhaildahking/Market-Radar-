@@ -421,8 +421,7 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
         if not any(term in event_title for term in title_needles):
             continue
         event_source = str(event.get("source") or "").lower()
-        if "labor statistics" not in event_source and "bls" not in event_source:
-            continue
+        is_bls_event = "labor statistics" in event_source or "bls" in event_source
         try:
             scheduled = datetime.fromisoformat(str(event.get("starts_at") or "").replace("Z", "+00:00"))
             if scheduled.tzinfo is None:
@@ -430,6 +429,10 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
         except (TypeError, ValueError):
             continue
         if timestamp_type == "server_detection_time" and reference_date is not None:
+            # Delayed series values require an explicitly BLS-attributed event.
+            # This prevents US CPI values from attaching to Statistics Canada.
+            if not is_bls_event:
+                continue
             # BLS monthly series are often detected days after release. Match by
             # reference period, not the later fetch timestamp. NFP/CPI/PPI are
             # released the following month; JOLTS is typically released two
@@ -439,8 +442,14 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
             expected_year, expected_month_zero = divmod(month_index, 12)
             if (scheduled.year, scheduled.month) != (expected_year, expected_month_zero + 1):
                 continue
-        elif abs((published - scheduled).total_seconds()) > 72 * 3600:
-            continue
+        else:
+            # Timestamped first-release records retain the original tight
+            # time match. Older test/legacy event rows may not carry a source;
+            # when a source is present, it must still identify BLS.
+            if event_source and not is_bls_event:
+                continue
+            if abs((published - scheduled).total_seconds()) > 72 * 3600:
+                continue
         existing_metrics = event.get("release_metrics")
         if isinstance(existing_metrics, dict):
             if existing_metrics == metrics:
