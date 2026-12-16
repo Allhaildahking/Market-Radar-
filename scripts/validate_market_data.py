@@ -58,6 +58,16 @@ def yahoo_quote(symbol: str):
     }
 
 
+def coinbase_btc_quote():
+    payload = fetch_json("https://api.exchange.coinbase.com/products/BTC-USD/ticker")
+    price = float(payload.get("price") or 0)
+    timestamp_text = str(payload.get("time") or "")
+    timestamp = datetime.fromisoformat(timestamp_text.replace("Z", "+00:00")).timestamp()
+    if price <= 0 or timestamp <= 0:
+        raise ValueError("Coinbase BTC/USD quote invalid")
+    return {"symbol": "BTC-USD", "price": price, "timestamp": timestamp}
+
+
 def compare_prices(label, left, right, tolerance_pct, max_skew_seconds):
     if not left or not right:
         return {"label": label, "status": "missing"}
@@ -105,15 +115,15 @@ def main():
 
     tickers = market.get("tickers") or {}
     btc = tickers.get("BTCUSDT")
-    yahoo_btc = yahoo_quote("BTC-USD")
+    coinbase_btc = coinbase_btc_quote()
     btc_reference = {
         "price": (btc or {}).get("price"),
         "timestamp": (btc or {}).get("timestamp", 0) / 1000,
     }
     btc_check = compare_prices(
-        "BTCUSDT Binance vs Yahoo BTC-USD",
+        "BTCUSDT Binance vs Coinbase BTC-USD",
         btc_reference,
-        yahoo_btc,
+        coinbase_btc,
         tolerance_pct=0.5,
         max_skew_seconds=180,
     )
@@ -142,7 +152,20 @@ def main():
         if "Yahoo Finance" in provider:
             cross_asset[radar_symbol] = {"status": "single_provider", "provider": provider}
             continue
-        benchmark = yahoo_quote(benchmark_symbol)
+        try:
+            benchmark = yahoo_quote(benchmark_symbol)
+        except Exception as exc:
+            cross_asset[radar_symbol] = {
+                "status": "benchmark_unavailable",
+                "provider": "Yahoo Finance",
+                "error_type": type(exc).__name__,
+            }
+            report["warnings"].append(f"Independent Yahoo benchmark unavailable for {radar_symbol}")
+            continue
+        if radar_quote.get("status") == "closed" or str(benchmark.get("marketState") or "").upper() in {"CLOSED", "CLOSE"}:
+            cross_asset[radar_symbol] = {"status": "market_closed", "provider": "Yahoo Finance"}
+            report["warnings"].append(f"Independent {radar_symbol} comparison skipped while its market is closed")
+            continue
         if radar_symbol == "US10Y":
             left = {"price": radar_quote.get("price"), "timestamp": (radar_quote.get("timestamp") or 0) / 1000}
             right = benchmark
@@ -174,18 +197,22 @@ def main():
     xau = tickers.get("XAUUSD")
     gold_futures = tickers.get("GOLD_FUTURES")
     if xau and gold_futures:
-        # Spot XAU and COMEX futures are different instruments; this is only a
-        # broad sanity check, not a parity or execution-price assertion.
-        report["checks"]["gold_proxy"] = compare_prices(
-            "XAU/USD spot vs COMEX GC=F futures proxy",
-            {"price": xau.get("price"), "timestamp": (xau.get("timestamp") or 0) / 1000},
-            {"price": gold_futures.get("price"), "timestamp": (gold_futures.get("timestamp") or 0) / 1000},
-            tolerance_pct=2.0,
-            max_skew_seconds=900,
-        )
+        if xau.get("status") in {"closed", "stale", "unavailable"} or gold_futures.get("status") in {"closed", "stale", "unavailable"}:
+            report["checks"]["gold_proxy"] = {"status": "market_closed_or_quote_stale"}
+            report["warnings"].append("Spot gold/front-month futures comparison skipped while a quote is closed or stale")
+        else:
+            # Spot XAU and the CNBC front-month COMEX future are different
+            # instruments; this is a broad sanity check, not exact price parity.
+            report["checks"]["gold_proxy"] = compare_prices(
+                "Gold-API XAU/USD spot vs CNBC COMEX front-month future",
+                {"price": xau.get("price"), "timestamp": (xau.get("timestamp") or 0) / 1000},
+                {"price": gold_futures.get("price"), "timestamp": (gold_futures.get("timestamp") or 0) / 1000},
+                tolerance_pct=2.0,
+                max_skew_seconds=900,
+            )
     else:
         report["checks"]["gold_proxy"] = {"status": "missing_proxy"}
-        report["warnings"].append("Spot gold/futures proxy comparison unavailable")
+        report["warnings"].append("Spot gold/front-month futures comparison unavailable")
 
     events = calendar.get("events") or []
     sources = calendar.get("sources") or {}
@@ -231,14 +258,46 @@ def main():
     if not future or not verified_future:
         report["failures"].append("No verified future economic-calendar events")
 
-    # Past BLS releases should carry the latest official-series values after
-    # the release workers have reconciled them. This catches schedule-only rows
-    # that look complete but never received actual data.
+    # If the calendar feed has aged a past event out, validate the same
+    # observation against the BLS source-health snapshot instead of inventing
+    # a missing calendar row.
     release_needles = {
         "NFP": ("employment situation", "nonfarm payroll"),
         "CPI": ("consumer price index",),
         "PPI": ("producer price index",),
         "JOLTS": ("job openings",),
+    }
+    health_sources = health.get("sources") or {}
+    employment_health = health_sources.get("BLS Employment Time Series") or {}
+    principal_health = health_sources.get("US BLS Principal Economic Indicators") or {}
+    principal_indicators = principal_health.get("indicators") or {}
+    source_observations = {
+        "NFP": {
+            "status": employment_health.get("status"),
+            "reference_month": employment_health.get("reference_month"),
+            "has_values": employment_health.get("payroll_change") is not None
+                and employment_health.get("unemployment_rate") is not None
+                and employment_health.get("average_hourly_earnings_usd") is not None,
+            "source": "BLS Employment Time Series",
+        },
+        "CPI": {
+            "status": principal_health.get("status"),
+            "reference_month": (principal_indicators.get("cpi") or {}).get("period"),
+            "has_values": (principal_indicators.get("cpi") or {}).get("value") is not None,
+            "source": "US BLS Principal Economic Indicators",
+        },
+        "PPI": {
+            "status": principal_health.get("status"),
+            "reference_month": (principal_indicators.get("ppi") or {}).get("period"),
+            "has_values": (principal_indicators.get("ppi") or {}).get("value") is not None,
+            "source": "US BLS Principal Economic Indicators",
+        },
+        "JOLTS": {
+            "status": principal_health.get("status"),
+            "reference_month": (principal_indicators.get("jolts_openings") or {}).get("period"),
+            "has_values": (principal_indicators.get("jolts_openings") or {}).get("value") is not None,
+            "source": "US BLS Principal Economic Indicators",
+        },
     }
     bls_release_checks = {}
     for category, needles in release_needles.items():
@@ -251,15 +310,29 @@ def main():
         ]
         latest = max(candidates, key=event_timestamp_ms) if candidates else None
         has_actual = bool(latest and isinstance(latest.get("actual"), dict) and latest.get("actual"))
+        source_observation = source_observations[category]
+        source_valid = source_observation["status"] == "ok" and source_observation["has_values"]
+        if latest:
+            validation_status = "calendar_actuals" if has_actual else "calendar_actuals_missing"
+            if not has_actual:
+                report["failures"].append(f"Recent BLS {category} calendar event has no attached actual values")
+        else:
+            validation_status = "source_health_only" if source_valid else "source_health_missing"
+            if source_valid:
+                report["warnings"].append(
+                    f"No recent BLS {category} calendar row; validated from the official-series health snapshot"
+                )
+            else:
+                report["failures"].append(f"No recent BLS {category} event or valid BLS series observation")
         bls_release_checks[category] = {
+            "validation": validation_status,
             "event_title": latest.get("title") if latest else None,
             "scheduled_at": latest.get("starts_at") if latest else None,
-            "has_actual": has_actual,
+            "has_calendar_actual": has_actual,
+            "source_health": source_observation,
             "release_status": latest.get("release_status") if latest else None,
             "release_source": latest.get("release_source") if latest else None,
         }
-        if not has_actual:
-            report["failures"].append(f"Recent BLS {category} calendar event has no attached actual values")
     report["checks"]["bls_release_actuals"] = bls_release_checks
 
     report["status"] = "failed" if report["failures"] else "passed"
