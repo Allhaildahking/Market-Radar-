@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 API_BASE = os.getenv("MARKET_RADAR_API_BASE", "https://market-radar-api-240q.onrender.com").rstrip("/")
-USER_AGENT = "MarketRadarIndependentValidation/1.0"
+USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131 Safari/537.36"
 MAX_API_ATTEMPTS = 6
 
 
