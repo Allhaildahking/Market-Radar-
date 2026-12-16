@@ -48,6 +48,7 @@ def test_ingest_text_strips_control_characters_and_bounds_length():
     assert clean_ingest_text("  market\x00 news\x01  ", 20) == "market news"
     assert clean_ingest_text("first\nsecond", 20, multiline=True) == "first\nsecond"
     assert clean_ingest_text("a" * 40, 8) == "a" * 8
+    assert clean_ingest_text({"unexpected": "object"}, 20) == ""
 
 
 def test_api_security_headers_are_set_for_https_responses():
