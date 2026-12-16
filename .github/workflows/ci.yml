@@ -36,6 +36,7 @@ jobs:
         run: |
           python - <<'PY'
           import os
+          import uuid
           import psycopg
           from market_radar.intelligence_migrations import (
               POSTGRES_MIGRATION,
@@ -43,6 +44,26 @@ jobs:
           )
 
           with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
+              connection.execute("""CREATE TABLE IF NOT EXISTS public.seen (
+                  item_id TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL,
+                  link TEXT NOT NULL, published TEXT, detected TEXT NOT NULL,
+                  alert_level TEXT NOT NULL, payload JSONB, dedupe_key TEXT
+              )""")
+              connection.execute("""CREATE TABLE IF NOT EXISTS public.calendar_events (
+                  event_id TEXT PRIMARY KEY, starts_at TEXT NOT NULL,
+                  payload JSONB NOT NULL, updated_at TEXT NOT NULL
+              )""")
+              connection.execute("""CREATE TABLE IF NOT EXISTS public.source_state (
+                  source TEXT PRIMARY KEY, etag TEXT, modified TEXT,
+                  last_checked TEXT, last_success TEXT, last_error TEXT
+              )""")
+              connection.execute("""CREATE TABLE IF NOT EXISTS public.telegram_outbox (
+                  alert_id TEXT PRIMARY KEY, message TEXT NOT NULL,
+                  status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+                  next_attempt_at TEXT NOT NULL, last_error TEXT, created_at TEXT NOT NULL,
+                  sent_at TEXT
+              )""")
+
               apply_postgres_intelligence_migration(connection)
               assert apply_postgres_intelligence_migration(connection) is False
               row = connection.execute(
@@ -50,7 +71,46 @@ jobs:
                   (POSTGRES_MIGRATION,),
               ).fetchone()
               assert row and len(row[0]) == 64
-          print("PostgreSQL migration applied, recorded and verified.")
+
+              suffix = uuid.uuid4().hex
+              story_id = "ci-audit-" + suffix
+              connection.execute(
+                  """INSERT INTO public.seen
+                     (item_id,source,title,link,published,detected,alert_level,payload,dedupe_key)
+                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)""",
+                  (story_id, "CI", "Audit trigger test", "https://example.com",
+                   "2026-12-16T00:00:00Z", "2026-12-16T00:00:01Z", "HIGH",
+                   '{"score":88,"importance_breakdown":{"severity":20},"verification_status":"VERIFIED"}',
+                   story_id),
+              )
+              evidence = connection.execute(
+                  """SELECT evidence_hash,evidence FROM market_radar.audit_events
+                     WHERE entity_type='story' AND entity_id=%s ORDER BY audit_id DESC LIMIT 1""",
+                  (story_id,),
+              ).fetchone()
+              assert evidence and len(evidence[0]) == 64 and evidence[1]["score"] == 88
+
+              connection.execute(
+                  """INSERT INTO market_radar.market_ticks
+                     (symbol,venue,source,quote_currency,event_ts_ms,ingested_at_ms,price_basis,mid)
+                     VALUES ('CI-TEST','CI','CI','USD',1797380400000,1797380401000,'LAST_TRADE',100)"""
+              )
+              tick = connection.execute(
+                  """SELECT evidence_hash FROM market_radar.audit_events
+                     WHERE entity_type='market_tick' AND entity_id='CI-TEST' ORDER BY audit_id DESC LIMIT 1"""
+              ).fetchone()
+              assert tick and len(tick[0]) == 64
+
+              try:
+                  connection.execute(
+                      "UPDATE market_radar.audit_events SET action='TAMPERED' WHERE entity_type='story' AND entity_id=%s",
+                      (story_id,),
+                  )
+              except psycopg.Error:
+                  pass
+              else:
+                  raise AssertionError("Audit ledger allowed an UPDATE")
+          print("PostgreSQL migrations, audit triggers, SHA-256 evidence and append-only guard verified.")
           PY
       - name: Build API Docker image and verify migration packaging
         run: docker build -t market-radar-api:test .
