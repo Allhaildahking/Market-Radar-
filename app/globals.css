@@ -917,3 +917,6 @@ button, input, textarea, select { color-scheme: light; }
  .market-ticker span{font-size:8px}
  .market-ticker b{font-size:11px}
 }
+
+.price-indicative{color:#a16207;font-weight:800}
+.app:not(.light) .price-indicative{color:#fbbf24}
