@@ -48,6 +48,12 @@ If production data is damaged, restore to a new branch first. Do not finalize a 
 - CI must run migration checks against a disposable PostgreSQL service before merge.
 - Keep migrations additive where possible. Destructive data changes require a snapshot and a separately reviewed rollback plan.
 
+## Independent validation
+
+The scheduled GitHub Actions workflow `.github/workflows/market-data-validation.yml` runs daily and can also be dispatched manually. It compares Binance BTC/USDT against Yahoo BTC/USD, checks Nasdaq/CNBC primary quotes against Yahoo when the primary provider is available, compares XAU/USD spot with the separately labelled COMEX gold-futures proxy, and checks the freshness and coverage of BLS, BEA, FOMC and Census calendar sources. It stores a seven-day JSON report artifact.
+
+A comparison is marked `single_provider` when Market Radar is already using Yahoo as its fallback; the workflow does not mislabel that as an independent pass. The gold spot/futures comparison is only a broad sanity check because the instruments have different bases. A failed comparison is a data-quality signal, not an automatic trading signal.
+
 ## Audit evidence
 
 PostgreSQL migration `002_audit_events` creates a private append-only evidence ledger in `market_radar.audit_events`. SHA-256 hashes are calculated over canonical JSONB evidence. Database triggers capture:
