@@ -42,7 +42,7 @@ def test_normalize_market_tick_uses_midpoint_when_bid_and_ask_exist():
 def test_normalize_market_ticks_deduplicates_same_minute_key():
     quotes = [
         {"symbol": "BTCUSDT", "price": 100, "timestamp": 1797380434},
-        {"symbol": "BTCUSDT", "price": 101, "timestamp": 1797380490},
+        {"symbol": "BTCUSDT", "price": 101, "timestamp": 1797380450},
     ]
     rows = normalize_market_ticks(quotes, now_ms=1797380499999)
     assert len(rows) == 1
