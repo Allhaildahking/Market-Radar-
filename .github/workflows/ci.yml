@@ -90,6 +90,49 @@ jobs:
               ).fetchone()
               assert evidence and len(evidence[0]) == 64 and evidence[1]["score"] == 88
 
+              source_id = "ci-source-" + suffix
+              connection.execute(
+                  "INSERT INTO public.source_state(source,last_error) VALUES (%s,%s)",
+                  (source_id, "CI source failure"),
+              )
+              source_audit = connection.execute(
+                  "SELECT count(*) FROM market_radar.audit_events WHERE entity_type='source' AND entity_id=%s",
+                  (source_id,),
+              ).fetchone()[0]
+              assert source_audit == 1
+
+              calendar_id = "ci-calendar-" + suffix
+              connection.execute(
+                  "INSERT INTO public.calendar_events(event_id,starts_at,payload,updated_at) VALUES (%s,%s,%s::jsonb,%s)",
+                  (calendar_id, "2026-12-16T13:30:00Z", '{"title":"CI calendar event"}', "2026-12-16T00:00:00Z"),
+              )
+              connection.execute(
+                  "UPDATE public.calendar_events SET payload=%s::jsonb WHERE event_id=%s",
+                  ('{"title":"CI calendar event corrected"}', calendar_id),
+              )
+              calendar_audit = connection.execute(
+                  "SELECT count(*) FROM market_radar.audit_events WHERE entity_type='calendar_event' AND entity_id=%s",
+                  (calendar_id,),
+              ).fetchone()[0]
+              assert calendar_audit == 2
+
+              alert_id = "ci-alert-" + suffix
+              connection.execute(
+                  """INSERT INTO public.telegram_outbox
+                     (alert_id,message,status,attempts,next_attempt_at,created_at)
+                     VALUES (%s,%s,'pending',0,%s,%s)""",
+                  (alert_id, "CI alert", "2026-12-16T00:00:00Z", "2026-12-16T00:00:00Z"),
+              )
+              connection.execute(
+                  "UPDATE public.telegram_outbox SET status='sent',sent_at=%s WHERE alert_id=%s",
+                  ("2026-12-16T00:00:01Z", alert_id),
+              )
+              delivery_audit = connection.execute(
+                  "SELECT count(*) FROM market_radar.audit_events WHERE entity_type='telegram_delivery' AND entity_id=%s",
+                  (alert_id,),
+              ).fetchone()[0]
+              assert delivery_audit == 2
+
               connection.execute(
                   """INSERT INTO market_radar.market_ticks
                      (symbol,venue,source,quote_currency,event_ts_ms,ingested_at_ms,price_basis,mid)
