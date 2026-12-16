@@ -94,11 +94,11 @@ def test_bls_cpi_metrics_do_not_attach_to_canadian_cpi_event():
 
 def test_principal_indicator_series_attach_cpi_ppi_and_jolts_events():
     events = [
-        {"event_id": "cpi", "title": "Consumer Price Index for November 2026",
+        {"id": "cpi", "event_id": "cpi", "title": "Consumer Price Index for November 2026",
          "source": "US Bureau of Labor Statistics", "starts_at": "2026-12-10T13:30:00+00:00"},
-        {"event_id": "ppi", "title": "Producer Price Index for November 2026",
+        {"id": "ppi", "event_id": "ppi", "title": "Producer Price Index for November 2026",
          "source": "US Bureau of Labor Statistics", "starts_at": "2026-12-15T13:30:00+00:00"},
-        {"event_id": "jolts", "title": "Job Openings and Labor Turnover Survey",
+        {"id": "jolts", "event_id": "jolts", "title": "Job Openings and Labor Turnover Survey",
          "source": "US Bureau of Labor Statistics", "starts_at": "2026-12-01T15:00:00+00:00"},
     ]
     hub, store = FakeHub(events), FakeStore()
