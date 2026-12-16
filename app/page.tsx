@@ -41,7 +41,7 @@ export default function Home(){
  const timeWindowMs=timeWindow==="1h"?3600000:timeWindow==="6h"?21600000:timeWindow==="24h"?86400000:timeWindow==="7d"?604800000:0;
  useEffect(()=>{if(sourceFilter!=="All sources"&&!sourceOptions.includes(sourceFilter))setSourceFilter("All sources");},[sourceFilter,sourceOptions]);
  const filtered=useMemo(()=>allStories.filter(s=>{
-  const rawTimestamp=s.timestamp??s.published??s.detected;
+  const rawTimestamp=s.timestamp;
   const storyTimestamp=typeof rawTimestamp==="number"?(rawTimestamp<1e12?rawTimestamp*1000:rawTimestamp):Date.parse(String(rawTimestamp||""));
   const withinWindow=timeWindow==="All"||(Number.isFinite(storyTimestamp)&&storyTimestamp>0&&storyTimestamp>=(clockNow||Date.now())-timeWindowMs);
   return (category==="All"||s.category===category)&&s.score>=importance&&(sourceFilter==="All sources"||s.source===sourceFilter)&&withinWindow&&(!query||[s.headline,s.source,...s.tickers].join(" ").toLowerCase().includes(query.toLowerCase()))&&(!activeFeedQuery||matchesFeedQuery(s,activeFeedQuery));
