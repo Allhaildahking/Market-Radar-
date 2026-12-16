@@ -157,11 +157,11 @@ def test_persisted_principal_series_are_reattached_after_calendar_load(tmp_path)
         },
     })
     events = [
-        {"event_id": "cpi", "title": "Consumer Price Index for November 2026",
+        {"id": "cpi", "event_id": "cpi", "title": "Consumer Price Index for November 2026",
          "source": "US Bureau of Labor Statistics", "starts_at": "2026-12-10T13:30:00+00:00"},
-        {"event_id": "ppi", "title": "Producer Price Index for November 2026",
+        {"id": "ppi", "event_id": "ppi", "title": "Producer Price Index for November 2026",
          "source": "US Bureau of Labor Statistics", "starts_at": "2026-12-15T13:30:00+00:00"},
-        {"event_id": "jolts", "title": "Job Openings and Labor Turnover Survey",
+        {"id": "jolts", "event_id": "jolts", "title": "Job Openings and Labor Turnover Survey",
          "source": "US Bureau of Labor Statistics", "starts_at": "2026-12-01T15:00:00+00:00"},
     ]
     hub = FakeHub(events)
