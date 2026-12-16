@@ -163,7 +163,14 @@ jobs:
                   pass
               else:
                   raise AssertionError("Audit ledger allowed an UPDATE")
-          print("PostgreSQL migrations, audit triggers, SHA-256 evidence and append-only guard verified.")
+
+              try:
+                  connection.execute("TRUNCATE market_radar.audit_events")
+              except psycopg.Error:
+                  pass
+              else:
+                  raise AssertionError("Audit ledger allowed TRUNCATE")
+          print("PostgreSQL migrations, audit triggers, SHA-256 evidence and append-only guards verified.")
           PY
       - name: Build API Docker image and verify migration packaging
         run: docker build -t market-radar-api:test .
