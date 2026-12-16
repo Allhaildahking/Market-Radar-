@@ -51,12 +51,13 @@ async def storage_maintenance_cycle(store):
 async def storage_maintenance_worker(store):
     """Flush queued writes and enforce rolling SSE retention without relying on new writes."""
     flush = getattr(store, "flush_pending_writes", None)
+    flush_interval = max(60, int(os.getenv("POSTGRES_FLUSH_INTERVAL_SECONDS", "300"))) if callable(flush) else 3600
     while True:
-        await asyncio.sleep(1800 if callable(flush) else 3600)
+        await asyncio.sleep(flush_interval)
         try:
             written, deleted, tick_deleted = await storage_maintenance_cycle(store)
             if written:
-                log.info("Flushed %d queued PostgreSQL writes (30-minute batch)", written)
+                log.info("Flushed %d queued PostgreSQL writes (interval=%ds)", written, flush_interval)
             if deleted:
                 retention_days = max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7")))
                 log.info("Stream retention removed %d expired events (retention=%d days)", deleted, retention_days)
@@ -172,7 +173,7 @@ async def run():
         idle_mode = getattr(store, "enable_idle_mode", None)
         if callable(idle_mode):
             await idle_mode()
-            log.info("Enabled in-memory read caches and 30-minute PostgreSQL write-behind batching")
+            log.info("Enabled in-memory read caches and %d-second PostgreSQL write-behind batching", max(60, int(os.getenv("POSTGRES_FLUSH_INTERVAL_SECONDS", "300"))))
         app = build_app(hub, store, collector, social_intel, gdelt, scraper)
         web_runner = web.AppRunner(app)
         await web_runner.setup()
