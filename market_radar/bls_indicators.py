@@ -11,6 +11,7 @@ import aiohttp
 from .fred_csv_fallback import parse_bls_timeseries_html
 from .intelligence import source_event
 from .cross_source import publish_source_event
+from .calendar import attach_release_metrics_to_calendar
 
 log = logging.getLogger("market_radar.bls_indicators")
 
@@ -139,6 +140,52 @@ def make_snapshot_item(indicators, detected_at=None):
     }
 
 
+async def attach_principal_indicators_to_calendar(indicators, hub, store, detected_at):
+    """Attach revised BLS series observations to their matching official schedule events."""
+    names = {
+        "cpi": ("CPI", "Consumer Price Index"),
+        "ppi": ("PPI", "Producer Price Index"),
+        "jolts_openings": ("JOLTS", "Job Openings and Labor Turnover Survey"),
+    }
+    attached = 0
+    source = "U.S. Bureau of Labor Statistics (public time-series data · latest revised series)"
+    for key, value in indicators.items():
+        indicator, title = names[key]
+        reference_month = datetime.strptime(value["period"], "%Y-%m").strftime("%B %Y")
+        metrics = {
+            "indicator": indicator,
+            "status": "latest_revised_series_values",
+            "source": source,
+            "source_url": BASE_URL.format(series_id=value["series_id"]),
+            "reference_month": reference_month,
+            "actual": {
+                "value": value["value"],
+                "change": value["change"],
+                "change_percent": value["change_percent"],
+                "unit": value["unit"],
+                "period": value["period"],
+            },
+            "previous": {
+                "value": value["previous_value"],
+                "period": value["previous_period"],
+            },
+            "forecast": None,
+            "data_vintage": "latest_revised",
+            "timestamp_type": "server_detection_time",
+        }
+        release = {
+            "id": f"bls-{indicator.lower()}-{value['period']}",
+            "title": f"{title} - {reference_month}",
+            "source": "U.S. Bureau of Labor Statistics",
+            "source_url": metrics["source_url"],
+            "published": detected_at,
+            "timestamp_type": "server_detection_time",
+            "release_metrics": metrics,
+        }
+        attached += await attach_release_metrics_to_calendar(hub, release, store)
+    return attached
+
+
 async def run_bls_principal_indicators(session, store, hub, collector):
     interval = max(21600, int(os.getenv("BLS_PRINCIPAL_INDICATORS_INTERVAL_SECONDS", "21600")))
     await asyncio.sleep(30)
@@ -152,9 +199,13 @@ async def run_bls_principal_indicators(session, store, hub, collector):
         }
         try:
             indicators = await fetch_bls_principal_indicators(session)
-            item = make_snapshot_item(indicators)
+            detected_at = datetime.now(timezone.utc).isoformat()
+            item = make_snapshot_item(indicators, detected_at)
             event = source_event(item, "official_economic_release")
             published = await publish_source_event(event, store, hub)
+            calendar_events_updated = await attach_principal_indicators_to_calendar(
+                indicators, hub, store, detected_at
+            )
             if published is None and not store.has_seen(item["id"]):
                 raise RuntimeError("BLS principal indicator snapshot was not persisted")
             health_values = {
@@ -174,10 +225,14 @@ async def run_bls_principal_indicators(session, store, hub, collector):
                 last_ms=round((time.perf_counter() - started) * 1000, 2),
                 transport="official BLS public time-series pages",
                 indicators=health_values,
+                calendar_events_updated=calendar_events_updated,
                 published=bool(published),
                 last_error=None,
             )
-            log.info("BLS principal indicators refreshed: %s", health_values)
+            log.info(
+                "BLS principal indicators refreshed: %s; calendar_events_updated=%d",
+                health_values, calendar_events_updated,
+            )
             await asyncio.sleep(interval)
         except asyncio.CancelledError:
             raise
