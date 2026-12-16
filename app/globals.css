@@ -867,3 +867,56 @@ button, input, textarea, select { color-scheme: light; }
 .price-down { color:var(--red); }
 
 .release-conflict,.release-reactions{margin:14px 0;padding:12px;border:1px solid #9c6b37;background:#211c16;color:#e8d7bd;border-radius:8px}.release-conflict>small,.release-reactions>small{display:block;font-size:9px;letter-spacing:.12em;color:#d5a96d;margin-bottom:7px}.release-conflict>b{display:block;font-size:12px}.release-conflict p{font-size:11px;line-height:1.5;margin:7px 0}.release-conflict em,.release-reactions em{display:block;font-size:10px;line-height:1.5;color:#c0b29e;margin-top:8px}.release-reactions{border-color:#345a72;background:#142331;color:#d7e7f2}.release-reactions>small{color:#8fbad4}.release-reactions>div{display:flex;gap:10px;flex-wrap:wrap;align-items:center;padding:6px 0;border-bottom:1px solid #294255}.release-reactions>div>b{font-size:10px;min-width:28px}.release-reactions>div>span{font:10px 'DM Mono',monospace}
+
+
+/* Source/time filters and mobile terminal controls. */
+.advanced-filters{display:flex;align-items:end;flex-wrap:wrap;gap:12px;padding:12px 0 14px;border-bottom:1px solid var(--line)}
+.source-filter,.time-filter{display:flex;flex-direction:column;gap:6px;min-width:0}
+.source-filter{width:min(250px,100%)}
+.source-filter>span,.time-filter>span{font-size:9px;letter-spacing:.12em;font-weight:800;color:var(--muted)}
+.source-filter select{width:100%;min-width:0;min-height:37px;padding:0 10px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);font:11px var(--sans);outline:none}
+.source-filter select:focus-visible,.time-filter-options button:focus-visible,.filter-reset:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.time-filter-options{display:flex;gap:6px;flex-wrap:wrap}
+.time-filter-options button,.filter-reset{min-height:37px;padding:0 11px;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--muted);font-size:9px;font-weight:800;letter-spacing:.04em;white-space:nowrap}
+.time-filter-options button:hover,.filter-reset:hover{border-color:var(--blue);color:var(--text)}
+.time-filter-options button.active{background:var(--green2);border-color:var(--green);color:var(--green)}
+.filter-reset{color:var(--muted)}
+.filter-count{align-self:center;margin-left:auto;color:var(--muted);font:9px var(--mono);white-space:nowrap}
+@media(max-width:900px){
+ .advanced-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);align-items:end}
+ .source-filter{width:100%}
+ .filter-reset{justify-self:start}
+ .filter-count{justify-self:end;margin-left:0}
+}
+@media(max-width:560px){
+ html,body,.app,.workspace{max-width:100%;overflow-x:hidden}
+ .terminal-grid{min-width:0}
+ .advanced-filters{grid-template-columns:minmax(0,1fr);gap:10px;padding:11px 0}
+ .source-filter select{min-height:42px;font-size:13px}
+ .time-filter-options{flex-wrap:nowrap;overflow-x:auto;max-width:100%;padding:1px 1px 5px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+ .time-filter-options::-webkit-scrollbar{display:none}
+ .time-filter-options button{flex:0 0 auto;min-height:40px;padding:0 13px}
+ .filter-reset{min-height:40px;width:max-content}
+ .filter-count{justify-self:start}
+ .controls-row{flex-wrap:wrap;gap:12px}
+ .importance{width:100%;min-width:0}
+ .importance input{flex:1;width:auto;min-width:0}
+ .sort-switch{margin-left:auto}
+ .mobile-tabs{position:sticky;top:52px;z-index:6;padding:8px 12px;box-shadow:0 4px 12px #00000010}
+ .story-actions{opacity:1;gap:5px}
+ .story-actions button{min-width:36px;min-height:36px;display:grid;place-items:center}
+ .story-meta{row-gap:6px}
+ .story-meta .score{margin-left:auto}
+ .market-ticker-grid{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px}
+ .market-ticker b{font-size:12px}
+}
+@media(max-width:380px){
+ .news-column,.calendar-column{padding-left:11px;padding-right:11px}
+ .time-filter-options button{padding:0 10px;font-size:8px}
+ .market-ticker-grid{column-gap:8px}
+ .market-ticker span{font-size:8px}
+ .market-ticker b{font-size:11px}
+}
+
+.price-indicative{color:#a16207;font-weight:800}
+.app:not(.light) .price-indicative{color:#fbbf24}
