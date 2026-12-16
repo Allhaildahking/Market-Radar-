@@ -522,7 +522,21 @@ async def attach_existing_release_metrics(hub, store=None):
         for release in store.latest_release_items(500):
             releases[release.get("id") or release.get("link")] = release
     for release in releases.values():
-        await attach_release_metrics_to_calendar(hub, release, store)
+        metrics = release.get("release_metrics") if isinstance(release, dict) else None
+        if (
+            isinstance(metrics, dict)
+            and metrics.get("indicator") == "BLS_PRINCIPAL_INDICATORS"
+            and isinstance(metrics.get("indicators"), dict)
+        ):
+            # The compact persisted BLS snapshot is the durable source for
+            # CPI/PPI/JOLTS attachments after a restart or delayed calendar load.
+            from .bls_indicators import attach_principal_indicators_to_calendar
+            detected_at = release.get("published") or release.get("detected") or datetime.now(UTC).isoformat()
+            await attach_principal_indicators_to_calendar(
+                metrics["indicators"], hub, store, detected_at
+            )
+        else:
+            await attach_release_metrics_to_calendar(hub, release, store)
 
 
 async def _publish_events(hub, events, store=None):
