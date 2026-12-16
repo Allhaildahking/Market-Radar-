@@ -1,10 +1,9 @@
-"""Free cross-asset quotes with independent Yahoo and spot-gold fallbacks.
+"""Free cross-asset quotes with CNBC and Gold-API fallbacks.
 
-Nasdaq/CNBC remain primary for ETF and Treasury quotes. Yahoo Finance is a
-secondary public benchmark when those feeds are blocked or stale. Gold-API
-provides an indicative XAU/USD spot quote; GC=F and GLD remain separate futures
-and ETF proxies. None of these public quotes are execution prices.
-"""
+Nasdaq/CNBC remain primary for ETF and Treasury quotes. CNBC's public quick
+quote service is the fallback for ETFs and the front-month COMEX gold future.
+Gold-API provides an indicative XAU/USD spot quote. None of these public
+quotes are execution prices."""
 import asyncio
 import logging
 import time
@@ -19,6 +18,7 @@ INTERVAL_SECONDS = 90
 TIMEOUT = aiohttp.ClientTimeout(total=15, connect=5, sock_read=10)
 NASDAQ_BASE = "https://api.nasdaq.com/api/quote/"
 CNBC_URL = "https://quote.cnbc.com/quote-html-webservice/restQuote/symbolType/symbol"
+CNBC_QUICK_URL = "https://quote.cnbc.com/quote-html-webservice/quote.htm"
 YAHOO_BASE = "https://query1.finance.yahoo.com/v8/finance/chart/"
 GOLD_API_URL = "https://api.gold-api.com/price/XAU"
 HEADERS = {
@@ -33,12 +33,12 @@ YAHOO_HEADERS = {
 }
 VALID_QUOTE_STATES = {"live", "indicative", "closed"}
 SYMBOLS = {
-    "USD_PROXY": {"ticker": "UUP", "label": "USD ETF proxy (UUP)", "unit": "USD", "provider": "nasdaq", "asset_class": "etf", "fallback": "yahoo"},
-    "US10Y": {"ticker": "US10Y", "label": "US 10-Year Treasury Yield", "unit": "percent", "provider": "cnbc", "fallback": "yahoo", "fallback_ticker": "^TNX"},
-    "SPY": {"ticker": "SPY", "label": "S&P 500 ETF", "unit": "USD", "provider": "nasdaq", "asset_class": "etf", "fallback": "yahoo"},
-    "QQQ": {"ticker": "QQQ", "label": "Nasdaq-100 ETF", "unit": "USD", "provider": "nasdaq", "asset_class": "etf", "fallback": "yahoo"},
-    "GOLD_ETF": {"ticker": "GLD", "label": "Gold ETF proxy (GLD)", "unit": "USD", "provider": "nasdaq", "asset_class": "etf", "fallback": "yahoo"},
-    "GOLD_FUTURES": {"ticker": "GC=F", "label": "COMEX gold futures (GC=F)", "unit": "USD", "provider": "yahoo"},
+    "USD_PROXY": {"ticker": "UUP", "label": "USD ETF proxy (UUP)", "unit": "USD", "provider": "nasdaq", "asset_class": "etf", "fallback": "cnbc_quick"},
+    "US10Y": {"ticker": "US10Y", "label": "US 10-Year Treasury Yield", "unit": "percent", "provider": "cnbc", "fallback": "cnbc_quick"},
+    "SPY": {"ticker": "SPY", "label": "S&P 500 ETF", "unit": "USD", "provider": "nasdaq", "asset_class": "etf", "fallback": "cnbc_quick"},
+    "QQQ": {"ticker": "QQQ", "label": "Nasdaq-100 ETF", "unit": "USD", "provider": "nasdaq", "asset_class": "etf", "fallback": "cnbc_quick"},
+    "GOLD_ETF": {"ticker": "GLD", "label": "Gold ETF proxy (GLD)", "unit": "USD", "provider": "nasdaq", "asset_class": "etf", "fallback": "cnbc_quick"},
+    "GOLD_FUTURES": {"ticker": "@GC.1", "label": "COMEX gold futures (front month)", "unit": "USD", "provider": "cnbc_quick"},
     "XAUUSD": {"ticker": "XAU", "label": "Gold spot (XAU/USD)", "unit": "USD", "provider": "gold_api"},
 }
 
@@ -135,6 +135,72 @@ def parse_cnbc_quote(payload, symbol, spec, now=None):
     }
 
 
+def parse_cnbc_quick_quote(payload, symbol, spec, now=None):
+    rows = (((payload or {}).get("QuickQuoteResult") or {}).get("QuickQuote") or [])
+    row = next((item for item in rows if item.get("symbol") == spec["ticker"]), None)
+    if not isinstance(row, dict) or row.get("code") not in (0, "0"):
+        raise ValueError("CNBC quick quote response contained no valid quote")
+
+    quote_row = row
+    extended = row.get("ExtendedMktQuote")
+    if isinstance(extended, dict):
+        main_stamp = _number(row.get("last_time_msec")) or (_utc_ms(row.get("last_time")) or 0)
+        extended_stamp = _number(extended.get("last_time_msec")) or (_utc_ms(extended.get("last_time")) or 0)
+        if extended_stamp > main_stamp:
+            quote_row = extended
+
+    price = _number(quote_row.get("last"))
+    if price is None or price <= 0:
+        raise ValueError("CNBC quick quote response contained no valid price")
+    timestamp = _number(quote_row.get("last_time_msec"))
+    if timestamp is None:
+        timestamp = _utc_ms(quote_row.get("last_time"))
+    else:
+        timestamp = int(timestamp)
+    now_ms = int((now or datetime.now(timezone.utc)).timestamp() * 1000)
+    age = max(0, int((now_ms - timestamp) / 1000)) if timestamp else None
+    change = _number(quote_row.get("change"))
+    previous = price - change if change is not None else _number(row.get("previous_day_closing"))
+    change_pct = _number(quote_row.get("change_pct"))
+    if change_pct is None and previous and previous > 0:
+        change_pct = (price - previous) / previous * 100
+
+    market_status = str(row.get("curmktstatus") or row.get("mainmktstatus") or "").upper()
+    real_time = str(row.get("realTime") or "").lower() == "true"
+    if age is not None and age <= 1800:
+        status = "live" if real_time and market_status in {"REG_MKT", "REGULAR"} else "indicative"
+    elif age is not None and age <= 86400 and market_status in {"CLOSE", "POST_MKT", "CLOSED"}:
+        status = "closed"
+    else:
+        status = "unavailable"
+    return {
+        "symbol": symbol, "ticker": spec["ticker"], "label": spec["label"], "unit": spec["unit"],
+        "price": round(price, 4), "previous_close": round(previous, 4) if previous is not None else None,
+        "change_pct": round(change_pct, 3) if change_pct is not None else None,
+        "timestamp": timestamp, "quoteAgeSeconds": age,
+        "marketState": market_status or "UNKNOWN",
+        "stale": status == "unavailable", "status": status,
+        "source": "CNBC public quote API (extended)" if quote_row is extended else "CNBC public quote API",
+        "source_url": f"https://www.cnbc.com/quotes/{quote(spec['ticker'], safe='')}",
+    }
+
+
+async def _fetch_cnbc_quick_quote(session, symbol, spec):
+    params = {
+        "symbols": spec["ticker"],
+        "requestMethod": "quick",
+        "noform": "1",
+        "partnerId": "2",
+        "fund": "1",
+        "exthrs": "1",
+        "output": "json",
+    }
+    async with session.get(CNBC_QUICK_URL, params=params, headers=HEADERS, timeout=TIMEOUT) as response:
+        response.raise_for_status()
+        payload = await response.json(content_type=None)
+    return parse_cnbc_quick_quote(payload, symbol, spec)
+
+
 def parse_yahoo_quote(payload, symbol, spec, now=None):
     chart = (payload or {}).get("chart") or {}
     if chart.get("error"):
@@ -202,6 +268,8 @@ async def _fetch_yahoo_quote(session, symbol, spec):
 
 
 async def fetch_quote(session, symbol, spec):
+    if spec["provider"] == "cnbc_quick":
+        return await _fetch_cnbc_quick_quote(session, symbol, spec)
     if spec["provider"] == "yahoo":
         return await _fetch_yahoo_quote(session, symbol, spec)
     if spec["provider"] == "gold_api":
@@ -231,9 +299,13 @@ async def fetch_quote(session, symbol, spec):
     except asyncio.CancelledError:
         raise
     except Exception as primary_error:
-        if spec.get("fallback") != "yahoo":
+        fallback = spec.get("fallback")
+        if fallback == "cnbc_quick":
+            result = await _fetch_cnbc_quick_quote(session, symbol, spec)
+        elif fallback == "yahoo":
+            result = await _fetch_yahoo_quote(session, symbol, spec)
+        else:
             raise
-        result = await _fetch_yahoo_quote(session, symbol, spec)
         result["fallback_used"] = True
         result["primary_provider"] = spec["provider"]
         result["primary_error_type"] = type(primary_error).__name__
@@ -280,12 +352,12 @@ async def market_context_stream(session, hub, interval_seconds=INTERVAL_SECONDS)
             await asyncio.sleep(1)
         healthy = sum(item.get("status") in VALID_QUOTE_STATES for item in status.values())
         hub.market_context_health = {
-            "provider": "Nasdaq/CNBC primary; Yahoo Finance fallback; Gold-API XAU/USD spot",
+            "provider": "Nasdaq/CNBC primary; CNBC quick-quote fallback; Gold-API XAU/USD spot",
             "state": "connected" if healthy == len(SYMBOLS) else "degraded",
             "interval_seconds": interval,
             "last_checked": datetime.now(timezone.utc).isoformat(),
             "last_cycle_ms": round((time.perf_counter() - started) * 1000, 2),
             "symbols": status,
-            "coverage_note": "UUP is a USD ETF proxy, GLD is a gold ETF proxy, GC=F is COMEX gold futures, XAUUSD is an indicative spot quote, SPY/QQQ are equity ETFs, and US10Y is a Treasury yield quote. Public indicative quotes are not execution prices.",
+            "coverage_note": "UUP is a USD ETF proxy, GLD is a gold ETF proxy, @GC.1 is the COMEX front-month gold future, XAUUSD is an indicative spot quote, SPY/QQQ are equity ETFs, and US10Y is a Treasury yield quote. Public indicative quotes are not execution prices.",
         }
         await asyncio.sleep(interval)
