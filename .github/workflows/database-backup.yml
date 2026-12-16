@@ -64,9 +64,9 @@ jobs:
           docker cp "$dump_file" market-radar-restore-check:/tmp/market-radar.dump
           docker exec market-radar-restore-check pg_restore \
             --no-owner --no-acl \
-            --dbname=postgresql://postgres:restore-check@localhost:5432/postgres \
+            --username=postgres --dbname=postgres \
             /tmp/market-radar.dump
-          restored="$(docker exec market-radar-restore-check psql -U postgres -d postgres -tAc \
+          restored="$(docker exec market-radar-restore-check psql -h /var/run/postgresql -U postgres -d postgres -tAc \
             "SELECT to_regclass('public.seen') IS NOT NULL AND to_regclass('market_radar.audit_events') IS NOT NULL")"
           test "$restored" = "t"
 
