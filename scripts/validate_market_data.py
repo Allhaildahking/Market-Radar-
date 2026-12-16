@@ -231,6 +231,37 @@ def main():
     if not future or not verified_future:
         report["failures"].append("No verified future economic-calendar events")
 
+    # Past BLS releases should carry the latest official-series values after
+    # the release workers have reconciled them. This catches schedule-only rows
+    # that look complete but never received actual data.
+    release_needles = {
+        "NFP": ("employment situation", "nonfarm payroll"),
+        "CPI": ("consumer price index",),
+        "PPI": ("producer price index",),
+        "JOLTS": ("job openings",),
+    }
+    bls_release_checks = {}
+    for category, needles in release_needles.items():
+        candidates = [
+            event for event in events
+            if any(term in str(event.get("title") or "").lower() for term in needles)
+            and ("labor statistics" in str(event.get("source") or "").lower()
+                 or "bls" in str(event.get("source") or "").lower())
+            and 0 < now_ms - event_timestamp_ms(event) <= 45 * 86400 * 1000
+        ]
+        latest = max(candidates, key=event_timestamp_ms) if candidates else None
+        has_actual = bool(latest and isinstance(latest.get("actual"), dict) and latest.get("actual"))
+        bls_release_checks[category] = {
+            "event_title": latest.get("title") if latest else None,
+            "scheduled_at": latest.get("starts_at") if latest else None,
+            "has_actual": has_actual,
+            "release_status": latest.get("release_status") if latest else None,
+            "release_source": latest.get("release_source") if latest else None,
+        }
+        if not has_actual:
+            report["failures"].append(f"Recent BLS {category} calendar event has no attached actual values")
+    report["checks"]["bls_release_actuals"] = bls_release_checks
+
     report["status"] = "failed" if report["failures"] else "passed"
     output = Path(os.getenv("VALIDATION_OUTPUT", "validation_report.json"))
     output.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
