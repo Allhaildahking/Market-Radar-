@@ -99,7 +99,7 @@ def test_principal_indicator_series_attach_cpi_ppi_and_jolts_events():
         {"event_id": "ppi", "title": "Producer Price Index for November 2026",
          "source": "US Bureau of Labor Statistics", "starts_at": "2026-12-15T13:30:00+00:00"},
         {"event_id": "jolts", "title": "Job Openings and Labor Turnover Survey",
-         "source": "US Bureau of Labor Statistics", "starts_at": "2026-12-02T15:00:00+00:00"},
+         "source": "US Bureau of Labor Statistics", "starts_at": "2026-12-01T15:00:00+00:00"},
     ]
     hub, store = FakeHub(events), FakeStore()
     indicators = {
