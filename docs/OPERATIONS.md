@@ -56,7 +56,7 @@ These values are labelled as latest/preliminary series observations. They may in
 
 ## Independent validation
 
-The scheduled GitHub Actions workflow `.github/workflows/market-data-validation.yml` runs daily and can also be dispatched manually. It compares Binance BTC/USDT against Coinbase BTC/USD, checks Nasdaq/CNBC ETF quotes against Yahoo where the independent benchmark is available, compares Gold-API XAU/USD spot with CNBC's front-month COMEX future, and checks the freshness and coverage of BLS, BEA, FOMC and Census calendar sources. It stores a seven-day JSON report artifact.
+The scheduled GitHub Actions workflow `.github/workflows/market-data-validation.yml` runs daily and can also be dispatched manually. It compares Binance BTC/USDT against Coinbase BTC/USD, checks Nasdaq/CNBC ETF quotes against Yahoo where the independent benchmark is available, compares Gold-API XAU/USD spot with CNBC's front-month COMEX future, and checks the freshness and coverage of BLS, BEA, FOMC and Census calendar sources. For BLS releases, it checks attached calendar actuals while the scheduled row remains in the calendar; once a past row ages out, it validates the latest official-series observation from the BLS source-health snapshot instead. It stores a seven-day JSON report artifact.
 
 A comparison is marked `single_provider` when Market Radar is already using Yahoo as its fallback; the workflow does not mislabel that as an independent pass. The gold spot/futures comparison is only a broad sanity check because the instruments have different bases. A failed comparison is a data-quality signal, not an automatic trading signal.
 
