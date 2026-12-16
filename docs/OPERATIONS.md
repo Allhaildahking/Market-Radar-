@@ -81,6 +81,12 @@ Market quote snapshots are immutable within their minute bucket and retained for
 - CORS is an origin policy, not authentication. Keep the production allowlist explicit.
 - Review dependency audit results and all new public endpoints before deployment.
 
+## Production load testing
+
+The `Market Radar Production Load Test` GitHub Actions workflow is manually triggered and performs GET-only requests against `/health`, `/api/news`, `/api/calendar`, `/api/market-state`, `/api/sources` and `/api/latency`. Defaults are five concurrent clients, one request per second in aggregate, and five minutes. It records per-endpoint p50/p95/p99 latency, maximum latency, response bytes, HTTP statuses and failures in a 30-day artifact.
+
+The run fails when the overall error rate exceeds 2%, p95 exceeds 6 seconds or p99 exceeds 20 seconds. Keep the default load on the free Render instance; increase duration only for planned validation windows, and do not run stress-level concurrency during major market releases.
+
 ## Monitoring and incident response
 
 1. Check `/health` first. A process can be up while individual sources are degraded.
