@@ -189,7 +189,7 @@ jobs:
           trap cleanup EXIT
           ready=0
           for attempt in $(seq 1 30); do
-            if docker exec market-radar-restore-ci pg_isready -U postgres >/dev/null 2>&1; then
+            if docker exec market-radar-restore-ci pg_isready -h /var/run/postgresql -U postgres >/dev/null 2>&1; then
               ready=1
               break
             fi
@@ -198,7 +198,7 @@ jobs:
           test "$ready" = "1"
           docker cp .tmp-backups/market-radar-ci.dump market-radar-restore-ci:/tmp/market-radar.dump
           docker exec market-radar-restore-ci pg_restore \
-            --no-owner --no-acl \
+            --no-owner --no-acl --host=/var/run/postgresql \
             --username=postgres --dbname=postgres \
             /tmp/market-radar.dump
           restored="$(docker exec market-radar-restore-ci psql -h /var/run/postgresql -U postgres -d postgres -tAc \
