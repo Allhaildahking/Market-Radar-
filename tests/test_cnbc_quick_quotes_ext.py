@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -124,9 +125,8 @@ class NasdaqBlockedSession:
         })
 
 
-@pytest.mark.asyncio
-async def test_nasdaq_403_falls_back_to_cnbc_quick_quote():
-    result = await fetch_quote(NasdaqBlockedSession(), "SPY", SYMBOLS["SPY"])
+def test_nasdaq_403_falls_back_to_cnbc_quick_quote():
+    result = asyncio.run(fetch_quote(NasdaqBlockedSession(), "SPY", SYMBOLS["SPY"]))
 
     assert result["price"] == 688.57
     assert result["source"] == "CNBC public quote API"
