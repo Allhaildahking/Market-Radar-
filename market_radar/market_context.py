@@ -3,7 +3,7 @@
 Nasdaq/CNBC remain primary for ETF and Treasury quotes. CNBC's public quick
 quote service is the fallback for ETFs and the front-month COMEX gold future.
 Gold-API provides an indicative XAU/USD spot quote. None of these public
-quotes are execution prices.
+quotes are execution prices."""
 import asyncio
 import logging
 import time
