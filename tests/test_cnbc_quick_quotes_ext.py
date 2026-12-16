@@ -115,7 +115,7 @@ class NasdaqBlockedSession:
                     "last": "688.57",
                     "change": "-8.86",
                     "change_pct": "-1.2704",
-                    "last_time_msec": "1797369000000",
+                    "last_time_msec": str(int(datetime.now(timezone.utc).timestamp() * 1000)),
                     "previous_day_closing": "697.43",
                     "curmktstatus": "REG_MKT",
                     "realTime": "true",
@@ -130,6 +130,7 @@ async def test_nasdaq_403_falls_back_to_cnbc_quick_quote():
 
     assert result["price"] == 688.57
     assert result["source"] == "CNBC public quote API"
+    assert result["status"] == "live"
     assert result["fallback_used"] is True
     assert result["primary_provider"] == "nasdaq"
     assert result["primary_error_type"] == "ClientResponseError"
