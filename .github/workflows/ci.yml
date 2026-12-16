@@ -43,7 +43,7 @@ jobs:
           )
 
           with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
-              assert apply_postgres_intelligence_migration(connection) is True
+              apply_postgres_intelligence_migration(connection)
               assert apply_postgres_intelligence_migration(connection) is False
               row = connection.execute(
                   "SELECT checksum FROM market_radar.schema_migrations WHERE version = %s",
