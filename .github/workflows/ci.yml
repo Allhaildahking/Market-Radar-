@@ -32,6 +32,26 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt pytest pip-audit
       - run: python -m pytest -q
+      - name: Apply and verify PostgreSQL migration ledger
+        run: |
+          python - <<'PY'
+          import os
+          import psycopg
+          from market_radar.intelligence_migrations import (
+              POSTGRES_MIGRATION,
+              apply_postgres_intelligence_migration,
+          )
+
+          with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
+              assert apply_postgres_intelligence_migration(connection) is True
+              assert apply_postgres_intelligence_migration(connection) is False
+              row = connection.execute(
+                  "SELECT checksum FROM market_radar.schema_migrations WHERE version = %s",
+                  (POSTGRES_MIGRATION,),
+              ).fetchone()
+              assert row and len(row[0]) == 64
+          print("PostgreSQL migration applied, recorded and verified.")
+          PY
       - name: Build API Docker image and verify migration packaging
         run: docker build -t market-radar-api:test .
       - name: Audit Python dependencies
