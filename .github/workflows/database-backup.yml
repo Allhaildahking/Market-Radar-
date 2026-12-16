@@ -43,10 +43,37 @@ jobs:
               sha256sum "$BACKUP_FILE" > "$BACKUP_FILE.sha256"
             '
 
+      - name: Restore backup into an isolated PostgreSQL instance
+        run: |
+          set -euo pipefail
+          dump_file="$(find backups -maxdepth 1 -name '*.dump' -type f -print -quit)"
+          test -n "$dump_file"
+          docker run -d --name market-radar-restore-check \
+            -e POSTGRES_PASSWORD=restore-check postgres:17-alpine
+          cleanup() { docker rm -f market-radar-restore-check >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if docker exec market-radar-restore-check pg_isready -U postgres >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = "1"
+          docker cp "$dump_file" market-radar-restore-check:/tmp/market-radar.dump
+          docker exec market-radar-restore-check pg_restore \
+            --no-owner --no-acl \
+            --dbname=postgresql://postgres:restore-check@localhost:5432/postgres \
+            /tmp/market-radar.dump
+          restored="$(docker exec market-radar-restore-check psql -U postgres -d postgres -tAc \
+            "SELECT to_regclass('public.seen') IS NOT NULL AND to_regclass('market_radar.audit_events') IS NOT NULL")"
+          test "$restored" = "t"
+
       - name: Store verified backup artifact
         uses: actions/upload-artifact@v4
         with:
           name: market-radar-postgres-backup-${{ github.run_id }}
           path: backups/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30
