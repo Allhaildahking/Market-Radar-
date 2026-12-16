@@ -405,10 +405,23 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
             published = published.replace(tzinfo=UTC)
     except (TypeError, ValueError):
         return 0
+    reference_month = str(metrics.get("reference_month") or "").strip()
+    reference_date = None
+    if reference_month:
+        for month_format in ("%B %Y", "%Y-%m"):
+            try:
+                reference_date = datetime.strptime(reference_month, month_format).replace(day=1, tzinfo=UTC)
+                break
+            except ValueError:
+                continue
+    timestamp_type = str(release.get("timestamp_type") or metrics.get("timestamp_type") or "")
     attached = 0
     for event in tuple(getattr(hub, "calendar_events", {}).values()):
         event_title = str(event.get("title") or "").lower()
         if not any(term in event_title for term in title_needles):
+            continue
+        event_source = str(event.get("source") or "").lower()
+        if "labor statistics" not in event_source and "bls" not in event_source:
             continue
         try:
             scheduled = datetime.fromisoformat(str(event.get("starts_at") or "").replace("Z", "+00:00"))
@@ -416,7 +429,17 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
                 scheduled = scheduled.replace(tzinfo=UTC)
         except (TypeError, ValueError):
             continue
-        if abs((published - scheduled).total_seconds()) > 72 * 3600:
+        if timestamp_type == "server_detection_time" and reference_date is not None:
+            # BLS monthly series are often detected days after release. Match by
+            # reference period, not the later fetch timestamp. NFP/CPI/PPI are
+            # released the following month; JOLTS is typically released two
+            # months after its reference month.
+            month_offset = 2 if indicator == "JOLTS" else 1
+            month_index = reference_date.year * 12 + reference_date.month - 1 + month_offset
+            expected_year, expected_month_zero = divmod(month_index, 12)
+            if (scheduled.year, scheduled.month) != (expected_year, expected_month_zero + 1):
+                continue
+        elif abs((published - scheduled).total_seconds()) > 72 * 3600:
             continue
         existing_metrics = event.get("release_metrics")
         if isinstance(existing_metrics, dict):
