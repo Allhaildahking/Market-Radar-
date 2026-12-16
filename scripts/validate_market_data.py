@@ -250,14 +250,46 @@ def main():
     if not future or not verified_future:
         report["failures"].append("No verified future economic-calendar events")
 
-    # Past BLS releases should carry the latest official-series values after
-    # the release workers have reconciled them. This catches schedule-only rows
-    # that look complete but never received actual data.
+    # If the calendar feed has aged a past event out, validate the same
+    # observation against the BLS source-health snapshot instead of inventing
+    # a missing calendar row.
     release_needles = {
         "NFP": ("employment situation", "nonfarm payroll"),
         "CPI": ("consumer price index",),
         "PPI": ("producer price index",),
         "JOLTS": ("job openings",),
+    }
+    health_sources = health.get("sources") or {}
+    employment_health = health_sources.get("BLS Employment Time Series") or {}
+    principal_health = health_sources.get("US BLS Principal Economic Indicators") or {}
+    principal_indicators = principal_health.get("indicators") or {}
+    source_observations = {
+        "NFP": {
+            "status": employment_health.get("status"),
+            "reference_month": employment_health.get("reference_month"),
+            "has_values": employment_health.get("payroll_change") is not None
+                and employment_health.get("unemployment_rate") is not None
+                and employment_health.get("average_hourly_earnings_usd") is not None,
+            "source": "BLS Employment Time Series",
+        },
+        "CPI": {
+            "status": principal_health.get("status"),
+            "reference_month": (principal_indicators.get("cpi") or {}).get("period"),
+            "has_values": (principal_indicators.get("cpi") or {}).get("value") is not None,
+            "source": "US BLS Principal Economic Indicators",
+        },
+        "PPI": {
+            "status": principal_health.get("status"),
+            "reference_month": (principal_indicators.get("ppi") or {}).get("period"),
+            "has_values": (principal_indicators.get("ppi") or {}).get("value") is not None,
+            "source": "US BLS Principal Economic Indicators",
+        },
+        "JOLTS": {
+            "status": principal_health.get("status"),
+            "reference_month": (principal_indicators.get("jolts_openings") or {}).get("period"),
+            "has_values": (principal_indicators.get("jolts_openings") or {}).get("value") is not None,
+            "source": "US BLS Principal Economic Indicators",
+        },
     }
     bls_release_checks = {}
     for category, needles in release_needles.items():
@@ -270,15 +302,29 @@ def main():
         ]
         latest = max(candidates, key=event_timestamp_ms) if candidates else None
         has_actual = bool(latest and isinstance(latest.get("actual"), dict) and latest.get("actual"))
+        source_observation = source_observations[category]
+        source_valid = source_observation["status"] == "ok" and source_observation["has_values"]
+        if latest:
+            validation_status = "calendar_actuals" if has_actual else "calendar_actuals_missing"
+            if not has_actual:
+                report["failures"].append(f"Recent BLS {category} calendar event has no attached actual values")
+        else:
+            validation_status = "source_health_only" if source_valid else "source_health_missing"
+            if source_valid:
+                report["warnings"].append(
+                    f"No recent BLS {category} calendar row; validated from the official-series health snapshot"
+                )
+            else:
+                report["failures"].append(f"No recent BLS {category} event or valid BLS series observation")
         bls_release_checks[category] = {
+            "validation": validation_status,
             "event_title": latest.get("title") if latest else None,
             "scheduled_at": latest.get("starts_at") if latest else None,
-            "has_actual": has_actual,
+            "has_calendar_actual": has_actual,
+            "source_health": source_observation,
             "release_status": latest.get("release_status") if latest else None,
             "release_source": latest.get("release_source") if latest else None,
         }
-        if not has_actual:
-            report["failures"].append(f"Recent BLS {category} calendar event has no attached actual values")
     report["checks"]["bls_release_actuals"] = bls_release_checks
 
     report["status"] = "failed" if report["failures"] else "passed"
