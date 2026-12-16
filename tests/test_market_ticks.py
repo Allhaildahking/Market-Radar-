@@ -62,3 +62,21 @@ def test_sqlite_store_persists_minute_bucketed_market_ticks(tmp_path):
     ).fetchall()
     assert rows == [("BTCUSDT", "USDT", 100.0), ("ETHUSDT", "USDT", 10.0)]
     store.db.close()
+
+
+def test_sqlite_market_tick_retention_removes_only_expired_snapshots(tmp_path):
+    from datetime import datetime, timedelta, timezone
+
+    store = Store(tmp_path / "tick-retention.db")
+    now = datetime.now(timezone.utc)
+    old_ms = int((now - timedelta(days=31)).timestamp() * 1000)
+    fresh_ms = int(now.timestamp() * 1000)
+    store.save_market_tick_batch([
+        {"symbol": "OLDUSDT", "price": 100, "timestamp": old_ms},
+        {"symbol": "NEWUSDT", "price": 101, "timestamp": fresh_ms},
+    ])
+
+    assert store.cleanup_market_ticks(30) == 1
+    rows = store.db.execute("SELECT symbol FROM market_ticks").fetchall()
+    assert rows == [("NEWUSDT",)]
+    store.db.close()
