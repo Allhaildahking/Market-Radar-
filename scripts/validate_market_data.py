@@ -217,7 +217,9 @@ def main():
             "age_hours": round(age_hours, 2) if age_hours is not None else None,
             "url": source.get("url"),
         }
-        if source.get("status") != "ok" or not source.get("events") or age_hours is None or age_hours > 24:
+        if source.get("status") == "fallback":
+            report["warnings"].append(f"Economic calendar source is using its fallback: {name}")
+        if source.get("status") not in {"ok", "fallback"} or not source.get("events") or age_hours is None or age_hours > 24:
             report["failures"].append(f"Economic calendar source unhealthy or stale: {name}")
     report["checks"]["calendar"] = {
         "status": calendar.get("status"),
