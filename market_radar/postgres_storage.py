@@ -120,6 +120,37 @@ class PostgresStore:
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
         return self._execute("DELETE FROM stream_events WHERE created_at < %s", (cutoff,))
 
+    def save_market_tick_batch(self, quotes):
+        """Persist one validated minute-bucketed quote per symbol/provider."""
+        from .market_ticks import normalize_market_ticks
+        rows = normalize_market_ticks(quotes)
+        if not rows:
+            return 0
+        sql = """INSERT INTO market_radar.market_ticks
+            (symbol,venue,source,quote_currency,event_ts_ms,ingested_at_ms,price_basis,bid,ask,mid)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+            ON CONFLICT(symbol,venue,source,quote_currency,event_ts_ms,price_basis)
+            DO NOTHING"""
+        batch_connection = getattr(self._batch_local, "connection", None)
+        if batch_connection is not None:
+            with batch_connection.cursor() as cur:
+                cur.executemany(sql, rows)
+        else:
+            with self.pool.connection() as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.executemany(sql, rows)
+        return len(rows)
+
+    def cleanup_market_ticks(self, retention_days=30):
+        """Retain minute-level market quote evidence for a bounded rolling window."""
+        days = max(1, int(retention_days))
+        cutoff_ms = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
+        return self._execute(
+            "DELETE FROM market_radar.market_ticks WHERE event_ts_ms < %s",
+            (cutoff_ms,),
+        )
+
     def stream_event_bounds(self):
         row = self._execute("SELECT COALESCE(MIN(event_id),0),COALESCE(MAX(event_id),0) FROM stream_events", fetch="one")
         return {"oldest": int(row[0]), "latest": int(row[1])}
@@ -558,7 +589,7 @@ class PostgresStore:
         return None
 
     async def write(self, operation, *args, **kwargs):
-        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "cleanup_stream_events", "enqueue_telegram_alert", "retry_telegram_alert", "claim_telegram_alert", "mark_telegram_alert_sent", "mark_telegram_alert_unknown", "mark_telegram_alert_filtered", "recover_inflight_telegram_alerts", "expire_stale_telegram_alerts"}
+        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "cleanup_stream_events", "enqueue_telegram_alert", "retry_telegram_alert", "claim_telegram_alert", "mark_telegram_alert_sent", "mark_telegram_alert_unknown", "mark_telegram_alert_filtered", "recover_inflight_telegram_alerts", "expire_stale_telegram_alerts", "save_market_tick_batch"}
         if operation not in allowed:
             raise ValueError(f"Unsupported queued PostgreSQL operation: {operation}")
         if not self._idle_mode:
@@ -568,7 +599,7 @@ class PostgresStore:
             return await loop.run_in_executor(self._writer_executor, lambda: getattr(self, operation)(*args, **kwargs))
         # Only explicit Telegram outbox actions are urgent. News and calendar
         # rows are immediately visible from cache, then durable in the 30m batch.
-        immediate = operation in {"save_item_and_enqueue_telegram_alert", "enqueue_telegram_alert", "claim_telegram_alert", "mark_telegram_alert_sent", "mark_telegram_alert_unknown", "mark_telegram_alert_filtered", "recover_inflight_telegram_alerts", "retry_telegram_alert", "expire_stale_telegram_alerts"}
+        immediate = operation in {"save_item_and_enqueue_telegram_alert", "enqueue_telegram_alert", "claim_telegram_alert", "mark_telegram_alert_sent", "mark_telegram_alert_unknown", "mark_telegram_alert_filtered", "recover_inflight_telegram_alerts", "retry_telegram_alert", "expire_stale_telegram_alerts", "save_market_tick_batch"}
         with self._lock:
             if operation == "expire_stale_telegram_alerts":
                 age_minutes = max(1, int(args[0] if args else kwargs.get("max_age_minutes", 10)))

@@ -39,7 +39,13 @@ async def storage_maintenance_cycle(store):
         deleted = await asyncio.to_thread(cleanup, retention_days)
     else:
         deleted = await store.write("cleanup_stream_events", retention_days)
-    return written or 0, deleted or 0
+    tick_cleanup = getattr(store, "cleanup_market_ticks", None)
+    tick_retention_days = max(1, int(os.getenv("MARKET_TICK_RETENTION_DAYS", "30")))
+    tick_deleted = (
+        await asyncio.to_thread(tick_cleanup, tick_retention_days)
+        if callable(tick_cleanup) else 0
+    )
+    return written or 0, deleted or 0, tick_deleted or 0
 
 
 async def storage_maintenance_worker(store):
@@ -48,16 +54,37 @@ async def storage_maintenance_worker(store):
     while True:
         await asyncio.sleep(1800 if callable(flush) else 3600)
         try:
-            written, deleted = await storage_maintenance_cycle(store)
+            written, deleted, tick_deleted = await storage_maintenance_cycle(store)
             if written:
                 log.info("Flushed %d queued PostgreSQL writes (30-minute batch)", written)
             if deleted:
                 retention_days = max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7")))
                 log.info("Stream retention removed %d expired events (retention=%d days)", deleted, retention_days)
+            if tick_deleted:
+                tick_retention_days = max(1, int(os.getenv("MARKET_TICK_RETENTION_DAYS", "30")))
+                log.info("Market tick retention removed %d snapshots (retention=%d days)", tick_deleted, tick_retention_days)
         except asyncio.CancelledError:
             raise
         except Exception:
             log.exception("Storage maintenance failed; queued writes remain pending")
+
+
+async def market_tick_snapshot_worker(hub, store, interval_seconds=60):
+    """Persist a bounded one-minute market quote sample for audit and reaction analysis."""
+    interval = max(30, int(interval_seconds))
+    while True:
+        await asyncio.sleep(interval)
+        quotes = list(getattr(hub, "latest_tickers", {}).values())
+        if not quotes:
+            continue
+        try:
+            saved = await store.write("save_market_tick_batch", quotes)
+            if saved:
+                log.info("Persisted %d minute-bucketed market quote snapshots", saved)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("Market quote snapshot persistence failed")
 
 
 async def supervise_worker(name, factory, hub):
@@ -170,6 +197,7 @@ async def run():
             ("binance-market-tickers", lambda: market_ticker_stream(session, hub)),
             ("cross-asset-market-context", lambda: market_context_stream(session, hub)),
             ("market-reaction-tracker", lambda: market_reaction_worker(hub, store)),
+            ("market-tick-audit", lambda: market_tick_snapshot_worker(hub, store)),
             ("market-event-writer", lambda: market_event_worker(market_event_queue, store, hub, telegram, config.MIN_ALERT_LEVEL)),
         ]
         tasks = [_supervised_task(name, factory, hub) for name, factory in task_specs]

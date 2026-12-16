@@ -32,10 +32,13 @@ jobs:
           python-version: "3.11"
       - run: pip install -r requirements.txt pytest pip-audit
       - run: python -m pytest -q
+      - name: Compile independent validation script
+        run: python -m py_compile scripts/validate_market_data.py
       - name: Apply and verify PostgreSQL migration ledger
         run: |
           python - <<'PY'
           import os
+          import uuid
           import psycopg
           from market_radar.intelligence_migrations import (
               POSTGRES_MIGRATION,
@@ -43,6 +46,26 @@ jobs:
           )
 
           with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True) as connection:
+              connection.execute("""CREATE TABLE IF NOT EXISTS public.seen (
+                  item_id TEXT PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL,
+                  link TEXT NOT NULL, published TEXT, detected TEXT NOT NULL,
+                  alert_level TEXT NOT NULL, payload JSONB, dedupe_key TEXT
+              )""")
+              connection.execute("""CREATE TABLE IF NOT EXISTS public.calendar_events (
+                  event_id TEXT PRIMARY KEY, starts_at TEXT NOT NULL,
+                  payload JSONB NOT NULL, updated_at TEXT NOT NULL
+              )""")
+              connection.execute("""CREATE TABLE IF NOT EXISTS public.source_state (
+                  source TEXT PRIMARY KEY, etag TEXT, modified TEXT,
+                  last_checked TEXT, last_success TEXT, last_error TEXT
+              )""")
+              connection.execute("""CREATE TABLE IF NOT EXISTS public.telegram_outbox (
+                  alert_id TEXT PRIMARY KEY, message TEXT NOT NULL,
+                  status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 0,
+                  next_attempt_at TEXT NOT NULL, last_error TEXT, created_at TEXT NOT NULL,
+                  sent_at TEXT
+              )""")
+
               apply_postgres_intelligence_migration(connection)
               assert apply_postgres_intelligence_migration(connection) is False
               row = connection.execute(
@@ -50,8 +73,139 @@ jobs:
                   (POSTGRES_MIGRATION,),
               ).fetchone()
               assert row and len(row[0]) == 64
-          print("PostgreSQL migration applied, recorded and verified.")
+
+              suffix = uuid.uuid4().hex
+              story_id = "ci-audit-" + suffix
+              connection.execute(
+                  """INSERT INTO public.seen
+                     (item_id,source,title,link,published,detected,alert_level,payload,dedupe_key)
+                     VALUES (%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)""",
+                  (story_id, "CI", "Audit trigger test", "https://example.com",
+                   "2026-12-16T00:00:00Z", "2026-12-16T00:00:01Z", "HIGH",
+                   '{"score":88,"importance_breakdown":{"severity":20},"verification_status":"VERIFIED"}',
+                   story_id),
+              )
+              evidence = connection.execute(
+                  """SELECT evidence_hash,evidence FROM market_radar.audit_events
+                     WHERE entity_type='story' AND entity_id=%s ORDER BY audit_id DESC LIMIT 1""",
+                  (story_id,),
+              ).fetchone()
+              assert evidence and len(evidence[0]) == 64 and evidence[1]["score"] == 88
+
+              source_id = "ci-source-" + suffix
+              connection.execute(
+                  "INSERT INTO public.source_state(source,last_error) VALUES (%s,%s)",
+                  (source_id, "CI source failure"),
+              )
+              source_audit = connection.execute(
+                  "SELECT count(*) FROM market_radar.audit_events WHERE entity_type='source' AND entity_id=%s",
+                  (source_id,),
+              ).fetchone()[0]
+              assert source_audit == 1
+
+              calendar_id = "ci-calendar-" + suffix
+              connection.execute(
+                  "INSERT INTO public.calendar_events(event_id,starts_at,payload,updated_at) VALUES (%s,%s,%s::jsonb,%s)",
+                  (calendar_id, "2026-12-16T13:30:00Z", '{"title":"CI calendar event"}', "2026-12-16T00:00:00Z"),
+              )
+              connection.execute(
+                  "UPDATE public.calendar_events SET payload=%s::jsonb WHERE event_id=%s",
+                  ('{"title":"CI calendar event corrected"}', calendar_id),
+              )
+              calendar_audit = connection.execute(
+                  "SELECT count(*) FROM market_radar.audit_events WHERE entity_type='calendar_event' AND entity_id=%s",
+                  (calendar_id,),
+              ).fetchone()[0]
+              assert calendar_audit == 2
+
+              alert_id = "ci-alert-" + suffix
+              connection.execute(
+                  """INSERT INTO public.telegram_outbox
+                     (alert_id,message,status,attempts,next_attempt_at,created_at)
+                     VALUES (%s,%s,'pending',0,%s,%s)""",
+                  (alert_id, "CI alert", "2026-12-16T00:00:00Z", "2026-12-16T00:00:00Z"),
+              )
+              connection.execute(
+                  "UPDATE public.telegram_outbox SET status='sent',sent_at=%s WHERE alert_id=%s",
+                  ("2026-12-16T00:00:01Z", alert_id),
+              )
+              delivery_audit = connection.execute(
+                  "SELECT count(*) FROM market_radar.audit_events WHERE entity_type='telegram_delivery' AND entity_id=%s",
+                  (alert_id,),
+              ).fetchone()[0]
+              assert delivery_audit == 2
+
+              connection.execute(
+                  """INSERT INTO market_radar.market_ticks
+                     (symbol,venue,source,quote_currency,event_ts_ms,ingested_at_ms,price_basis,mid)
+                     VALUES ('CI-TEST','CI','CI','USD',1797380400000,1797380401000,'LAST_TRADE',100)"""
+              )
+              tick = connection.execute(
+                  "SELECT mid FROM market_radar.market_ticks WHERE symbol='CI-TEST'"
+              ).fetchone()
+              assert tick and tick[0] == 100
+
+              try:
+                  connection.execute(
+                      "UPDATE market_radar.market_ticks SET mid=101 WHERE symbol='CI-TEST'"
+                  )
+              except psycopg.Error:
+                  pass
+              else:
+                  raise AssertionError("Market quote snapshot allowed an UPDATE")
+
+              try:
+                  connection.execute(
+                      "UPDATE market_radar.audit_events SET action='TAMPERED' WHERE entity_type='story' AND entity_id=%s",
+                      (story_id,),
+                  )
+              except psycopg.Error:
+                  pass
+              else:
+                  raise AssertionError("Audit ledger allowed an UPDATE")
+
+              try:
+                  connection.execute("TRUNCATE market_radar.audit_events")
+              except psycopg.Error:
+                  pass
+              else:
+                  raise AssertionError("Audit ledger allowed TRUNCATE")
+          print("PostgreSQL migrations, audit triggers, SHA-256 evidence and append-only guards verified.")
           PY
+      - name: Verify PostgreSQL backup and restore procedure
+        run: |
+          set -euo pipefail
+          mkdir -p .tmp-backups
+          docker run --rm --network host \
+            -e DATABASE_URL="$DATABASE_URL" \
+            -e BACKUP_FILE=/backup/market-radar-ci.dump \
+            -v "$PWD/.tmp-backups:/backup" postgres:17-alpine sh -euc '
+              pg_dump --format=custom --no-owner --no-acl "$DATABASE_URL" --file "$BACKUP_FILE"
+              pg_restore --list "$BACKUP_FILE" >/dev/null
+            '
+          docker run -d --name market-radar-restore-ci \
+            -e POSTGRES_PASSWORD=restore-check postgres:17-alpine
+          cleanup() { docker rm -f market-radar-restore-ci >/dev/null 2>&1 || true; }
+          trap cleanup EXIT
+          ready=0
+          for attempt in $(seq 1 30); do
+            if docker exec market-radar-restore-ci pg_isready -U postgres >/dev/null 2>&1; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "$ready" = "1"
+          docker cp .tmp-backups/market-radar-ci.dump market-radar-restore-ci:/tmp/market-radar.dump
+          docker exec market-radar-restore-ci pg_restore \
+            --no-owner --no-acl \
+            --dbname=postgresql://postgres:restore-check@localhost:5432/postgres \
+            /tmp/market-radar.dump
+          restored="$(docker exec market-radar-restore-ci psql -U postgres -d postgres -tAc \
+            "SELECT to_regclass('market_radar.audit_events') IS NOT NULL AND to_regclass('market_radar.schema_migrations') IS NOT NULL")"
+          test "$restored" = "t"
+          rm -rf .tmp-backups
+
       - name: Build API Docker image and verify migration packaging
         run: docker build -t market-radar-api:test .
       - name: Audit Python dependencies

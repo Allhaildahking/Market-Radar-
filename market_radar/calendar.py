@@ -405,19 +405,51 @@ async def attach_release_metrics_to_calendar(hub, release, store=None):
             published = published.replace(tzinfo=UTC)
     except (TypeError, ValueError):
         return 0
+    reference_month = str(metrics.get("reference_month") or "").strip()
+    reference_date = None
+    if reference_month:
+        for month_format in ("%B %Y", "%Y-%m"):
+            try:
+                reference_date = datetime.strptime(reference_month, month_format).replace(day=1, tzinfo=UTC)
+                break
+            except ValueError:
+                continue
+    timestamp_type = str(release.get("timestamp_type") or metrics.get("timestamp_type") or "")
     attached = 0
     for event in tuple(getattr(hub, "calendar_events", {}).values()):
         event_title = str(event.get("title") or "").lower()
         if not any(term in event_title for term in title_needles):
             continue
+        event_source = str(event.get("source") or "").lower()
+        is_bls_event = "labor statistics" in event_source or "bls" in event_source
         try:
             scheduled = datetime.fromisoformat(str(event.get("starts_at") or "").replace("Z", "+00:00"))
             if scheduled.tzinfo is None:
                 scheduled = scheduled.replace(tzinfo=UTC)
         except (TypeError, ValueError):
             continue
-        if abs((published - scheduled).total_seconds()) > 72 * 3600:
-            continue
+        if timestamp_type == "server_detection_time" and reference_date is not None:
+            # Delayed series values require an explicitly BLS-attributed event.
+            # This prevents US CPI values from attaching to Statistics Canada.
+            if not is_bls_event:
+                continue
+            # BLS monthly series are often detected days after release. Match by
+            # reference period, not the later fetch timestamp. NFP/CPI/PPI are
+            # released the following month; JOLTS is typically released two
+            # months after its reference month.
+            month_offset = 2 if indicator == "JOLTS" else 1
+            month_index = reference_date.year * 12 + reference_date.month - 1 + month_offset
+            expected_year, expected_month_zero = divmod(month_index, 12)
+            if (scheduled.year, scheduled.month) != (expected_year, expected_month_zero + 1):
+                continue
+        else:
+            # Timestamped first-release records retain the original tight
+            # time match. Older test/legacy event rows may not carry a source;
+            # when a source is present, it must still identify BLS.
+            if event_source and not is_bls_event:
+                continue
+            if abs((published - scheduled).total_seconds()) > 72 * 3600:
+                continue
         existing_metrics = event.get("release_metrics")
         if isinstance(existing_metrics, dict):
             if existing_metrics == metrics:
@@ -490,7 +522,21 @@ async def attach_existing_release_metrics(hub, store=None):
         for release in store.latest_release_items(500):
             releases[release.get("id") or release.get("link")] = release
     for release in releases.values():
-        await attach_release_metrics_to_calendar(hub, release, store)
+        metrics = release.get("release_metrics") if isinstance(release, dict) else None
+        if (
+            isinstance(metrics, dict)
+            and metrics.get("indicator") == "BLS_PRINCIPAL_INDICATORS"
+            and isinstance(metrics.get("indicators"), dict)
+        ):
+            # The compact persisted BLS snapshot is the durable source for
+            # CPI/PPI/JOLTS attachments after a restart or delayed calendar load.
+            from .bls_indicators import attach_principal_indicators_to_calendar
+            detected_at = release.get("published") or release.get("detected") or datetime.now(UTC).isoformat()
+            await attach_principal_indicators_to_calendar(
+                metrics["indicators"], hub, store, detected_at
+            )
+        else:
+            await attach_release_metrics_to_calendar(hub, release, store)
 
 
 async def _publish_events(hub, events, store=None):

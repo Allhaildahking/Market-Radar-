@@ -147,7 +147,10 @@ async def bls_employment_release_worker(session, hub, store=None, interval_secon
                     continue
                 reference_month = reference_month_from_title(title)
                 if not reference_month:
-                    continue
+                    # Official BLS calendar feeds often publish only the release
+                    # title. The Employment Situation released in a month refers
+                    # to the preceding month.
+                    reference_month = (scheduled.replace(day=1) - timedelta(days=1)).strftime("%B %Y")
                 log.info("Checking official BLS API series for %s", reference_month)
                 series_data = await _fetch_series_batch(session, SERIES.values())
                 metrics = build_employment_metrics(

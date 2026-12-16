@@ -6,6 +6,7 @@
 - API and collectors: Render web service `market-radar-api`.
 - Primary database: Neon PostgreSQL 17, Frankfurt region.
 - Live event transport: server-sent events from `/api/stream`.
+- Cross-asset quotes: Nasdaq/CNBC primary, Yahoo Finance fallback, and Gold-API for indicative XAU/USD spot. `GC=F` and `GLD` remain explicitly labelled futures/ETF proxies.
 - Operational endpoints:
   - `/health` — process uptime, source freshness, degraded components, stream state, supervised worker state, Telegram delivery counters and in-process latency metrics.
   - `/api/sources` — source adapter health.
@@ -17,15 +18,16 @@ The API uses PostgreSQL when `DATABASE_URL` is present. SQLite is a local fallba
 ## Retention
 
 - SSE replay history: seven days, configurable with `STREAM_EVENT_RETENTION_DAYS`.
-- The API enforces retention at startup and the storage maintenance worker repeats cleanup on a timer.
+- Market quote snapshots: one validated sample per symbol/provider per minute, retained for 30 days by `MARKET_TICK_RETENTION_DAYS`.
+- The API enforces both policies in its storage maintenance worker.
 - The database also caps the stream table at `STREAM_EVENT_MAX_ROWS` (default 100,000).
-- News records, calendar events, source state and Telegram delivery records are not deleted by the SSE retention job. They need separate reviewed retention policies because they are also used for deduplication, replay, and audit evidence.
+- Story records, calendar events, source state and the append-only audit ledger are retained separately. The audit ledger is not subject to the stream or market-tick cleanup jobs.
 
 ## Backups and recovery
 
 A manual Neon snapshot named `pre-production-hardening-2026-12-16` was created on 2026-12-16 before this hardening branch was prepared.
 
-The current Neon project does not permit creating an automatic Neon snapshot schedule through its API. Its configured point-in-time history window is six hours. A GitHub Actions workflow (`.github/workflows/database-backup.yml`) has been added to create a daily PostgreSQL 17 custom-format dump, verify it with `pg_restore --list`, and store it as a private-repository artifact for seven days. It requires the repository Actions secret `NEON_DIRECT_DATABASE_URL` containing the **direct**, non-pooled Neon connection string. The workflow cannot create a backup until that secret is configured. Do not treat a single manual snapshot or six-hour history as a full backup strategy.
+The current Neon project does not permit creating an automatic Neon snapshot schedule through its API. Its configured point-in-time history window is six hours. A GitHub Actions workflow (`.github/workflows/database-backup.yml`) has been added to create a daily PostgreSQL 17 custom-format dump, verify it with `pg_restore --list`, and store it as a private-repository artifact for seven days. It verifies the dump with `pg_restore --list`, restores it into an isolated PostgreSQL 17 container as a recovery smoke test, and stores the dump plus checksum as a private-repository artifact for 30 days. It requires the repository Actions secret `NEON_DIRECT_DATABASE_URL` containing the **direct**, non-pooled Neon connection string. The workflow cannot create a backup until that secret is configured. Do not treat a single manual snapshot or six-hour history as a full backup strategy.
 
 Before a risky migration or data repair:
 
@@ -41,10 +43,34 @@ If production data is damaged, restore to a new branch first. Do not finalize a 
 ## Schema migration policy
 
 - Never edit a migration that has already been applied. Add a new numbered migration.
-- The intelligence migration runner records the SHA-256 checksum in `market_radar.schema_migrations` (PostgreSQL) or `schema_migrations` (SQLite).
+- The migration runner applies ordered PostgreSQL migrations and records each SHA-256 checksum in `market_radar.schema_migrations` (SQLite records its local migration in `schema_migrations`).
 - Startup verifies the checksum and fails closed if an applied migration file has changed.
 - CI must run migration checks against a disposable PostgreSQL service before merge.
 - Keep migrations additive where possible. Destructive data changes require a snapshot and a separately reviewed rollback plan.
+
+## Economic release values
+
+The BLS employment, CPI, PPI and JOLTS workers read official BLS public time-series pages when the RSS/API endpoints are blocked. The latest values are attached to the matching BLS calendar event by reference month, not by the later time Market Radar happened to fetch them. Canadian CPI and other non-BLS events are excluded from BLS matching.
+
+These values are labelled as latest/preliminary series observations. They may include revisions and are **not** a preserved first-release vintage or a market-consensus surprise. Forecast values remain blank when no trustworthy consensus source is available. The calendar should show the actual value, previous period, release source and data-vintage label rather than inventing a forecast.
+
+## Independent validation
+
+The scheduled GitHub Actions workflow `.github/workflows/market-data-validation.yml` runs daily and can also be dispatched manually. It compares Binance BTC/USDT against Yahoo BTC/USD, checks Nasdaq/CNBC primary quotes against Yahoo when the primary provider is available, compares XAU/USD spot with the separately labelled COMEX gold-futures proxy, and checks the freshness and coverage of BLS, BEA, FOMC and Census calendar sources. It stores a seven-day JSON report artifact.
+
+A comparison is marked `single_provider` when Market Radar is already using Yahoo as its fallback; the workflow does not mislabel that as an independent pass. The gold spot/futures comparison is only a broad sanity check because the instruments have different bases. A failed comparison is a data-quality signal, not an automatic trading signal.
+
+## Audit evidence
+
+PostgreSQL migration `002_audit_events` creates a private append-only evidence ledger in `market_radar.audit_events`. SHA-256 hashes are calculated over canonical JSONB evidence. Database triggers capture:
+
+- Story creation and classification/scoring updates, including score breakdown, model version, verification state, source attribution and processing timestamps.
+- Economic-calendar event creation, updates and deletions.
+- Source failures and recovery transitions (not every successful poll).
+- Telegram outbox creation and delivery-state changes, including attempts and failure reasons.
+- Minute-level market quote observations in `market_radar.market_ticks`, with source, venue, quote currency and provider timestamp.
+
+Market quote snapshots are immutable within their minute bucket and retained for 30 days. Audit events are append-only; UPDATE and DELETE are blocked by a database trigger. The audit ledger is currently retained indefinitely. These records support traceability, not a claim that every upstream report has been independently verified.
 
 ## Security controls
 
@@ -66,4 +92,4 @@ If production data is damaged, restore to a new branch first. Do not finalize a 
 7. Check the Telegram outbox states (`pending`, `sending`, `sent`, `unknown`, `filtered`, `expired`) before retrying a notification. An `unknown` result is deliberately quarantined to avoid duplicate delivery.
 6. If the database is unavailable, avoid manual writes or destructive cleanup. Let the retry queue recover, then reconcile source and delivery state.
 
-Current limitations: Render health-check paths are not configured on the services; automatic Neon snapshot scheduling is unavailable on the current project; API latency samples and worker counters are process-local; and there is not yet an independent alert for monitoring failures. These remain production-hardening work, not completed controls.
+Current limitations: Render health-check paths are not configured on the services; automatic Neon snapshot scheduling is unavailable on the current project; API latency samples and worker counters are process-local; the independent validation workflow for cross-provider price deviations is not yet deployed; and there is not yet an independent alert for monitoring failures. Yahoo and Gold-API quotes are timestamped fallbacks, not guaranteed exchange-grade execution feeds. These remain production-hardening work, not completed controls.

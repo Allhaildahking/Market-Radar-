@@ -89,6 +89,18 @@ class Store:
         )
         self.db.execute("CREATE INDEX IF NOT EXISTS idx_stream_events_created ON stream_events(created_at)")
         self.db.execute(
+            """CREATE TABLE IF NOT EXISTS market_ticks (
+                symbol TEXT NOT NULL, venue TEXT NOT NULL, source TEXT NOT NULL,
+                quote_currency TEXT NOT NULL, event_ts_ms INTEGER NOT NULL,
+                ingested_at_ms INTEGER NOT NULL, price_basis TEXT NOT NULL,
+                bid REAL, ask REAL, mid REAL NOT NULL CHECK (mid > 0),
+                PRIMARY KEY(symbol, venue, source, quote_currency, event_ts_ms, price_basis)
+            )"""
+        )
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_market_ticks_lookup ON market_ticks(symbol, venue, quote_currency, event_ts_ms)"
+        )
+        self.db.execute(
             """CREATE TABLE IF NOT EXISTS telegram_outbox (
                 alert_id TEXT PRIMARY KEY,
                 message TEXT NOT NULL,
@@ -125,6 +137,33 @@ class Store:
         cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
         with self._lock:
             cursor = self.db.execute("DELETE FROM stream_events WHERE created_at < ?", (cutoff,))
+            self.db.commit()
+            return int(cursor.rowcount)
+
+    def save_market_tick_batch(self, quotes):
+        """Persist one validated minute-bucketed quote per symbol/provider."""
+        from .market_ticks import normalize_market_ticks
+        rows = normalize_market_ticks(quotes)
+        if not rows:
+            return 0
+        with self._lock:
+            self.db.executemany(
+                """INSERT INTO market_ticks
+                    (symbol,venue,source,quote_currency,event_ts_ms,ingested_at_ms,price_basis,bid,ask,mid)
+                    VALUES (?,?,?,?,?,?,?,?,?,?)
+                    ON CONFLICT(symbol,venue,source,quote_currency,event_ts_ms,price_basis)
+                    DO NOTHING""",
+                rows,
+            )
+            self.db.commit()
+        return len(rows)
+
+    def cleanup_market_ticks(self, retention_days=30):
+        """Retain minute-level market quote evidence for a bounded rolling window."""
+        days = max(1, int(retention_days))
+        cutoff_ms = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
+        with self._lock:
+            cursor = self.db.execute("DELETE FROM market_ticks WHERE event_ts_ms < ?", (cutoff_ms,))
             self.db.commit()
             return int(cursor.rowcount)
 
@@ -300,7 +339,7 @@ class Store:
 
     async def write(self, operation, *args, **kwargs):
         """Queue a supported database mutation and await its committed result."""
-        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "cleanup_stream_events", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent", "expire_stale_telegram_alerts"}
+        allowed = {"save_item", "save_item_and_enqueue_telegram_alert", "update_item", "update_source", "save_calendar_event", "delete_calendar_event", "save_stream_event", "cleanup_stream_events", "enqueue_telegram_alert", "retry_telegram_alert", "mark_telegram_alert_sent", "expire_stale_telegram_alerts", "save_market_tick_batch"}
         if operation not in allowed:
             raise ValueError(f"Unsupported queued SQLite operation: {operation}")
         queue = getattr(self, "_write_queue", None)

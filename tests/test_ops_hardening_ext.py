@@ -60,9 +60,9 @@ def test_storage_maintenance_flushes_and_applies_retention(tmp_path, monkeypatch
 
     monkeypatch.setenv("STREAM_EVENT_RETENTION_DAYS", "9")
     store = FakeStore()
-    written, deleted = asyncio.run(storage_maintenance_cycle(store))
+    written, deleted, tick_deleted = asyncio.run(storage_maintenance_cycle(store))
 
-    assert (written, deleted) == (4, 12)
+    assert (written, deleted, tick_deleted) == (4, 12, 0)
     assert store.flushed == 1
     assert store.retention_days == 9
 
