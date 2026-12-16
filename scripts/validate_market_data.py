@@ -58,6 +58,16 @@ def yahoo_quote(symbol: str):
     }
 
 
+def coinbase_btc_quote():
+    payload = fetch_json("https://api.exchange.coinbase.com/products/BTC-USD/ticker")
+    price = float(payload.get("price") or 0)
+    timestamp_text = str(payload.get("time") or "")
+    timestamp = datetime.fromisoformat(timestamp_text.replace("Z", "+00:00")).timestamp()
+    if price <= 0 or timestamp <= 0:
+        raise ValueError("Coinbase BTC/USD quote invalid")
+    return {"symbol": "BTC-USD", "price": price, "timestamp": timestamp}
+
+
 def compare_prices(label, left, right, tolerance_pct, max_skew_seconds):
     if not left or not right:
         return {"label": label, "status": "missing"}
@@ -105,15 +115,15 @@ def main():
 
     tickers = market.get("tickers") or {}
     btc = tickers.get("BTCUSDT")
-    yahoo_btc = yahoo_quote("BTC-USD")
+    coinbase_btc = coinbase_btc_quote()
     btc_reference = {
         "price": (btc or {}).get("price"),
         "timestamp": (btc or {}).get("timestamp", 0) / 1000,
     }
     btc_check = compare_prices(
-        "BTCUSDT Binance vs Yahoo BTC-USD",
+        "BTCUSDT Binance vs Coinbase BTC-USD",
         btc_reference,
-        yahoo_btc,
+        coinbase_btc,
         tolerance_pct=0.5,
         max_skew_seconds=180,
     )
@@ -142,7 +152,16 @@ def main():
         if "Yahoo Finance" in provider:
             cross_asset[radar_symbol] = {"status": "single_provider", "provider": provider}
             continue
-        benchmark = yahoo_quote(benchmark_symbol)
+        try:
+            benchmark = yahoo_quote(benchmark_symbol)
+        except Exception as exc:
+            cross_asset[radar_symbol] = {
+                "status": "benchmark_unavailable",
+                "provider": "Yahoo Finance",
+                "error_type": type(exc).__name__,
+            }
+            report["warnings"].append(f"Independent Yahoo benchmark unavailable for {radar_symbol}")
+            continue
         if radar_symbol == "US10Y":
             left = {"price": radar_quote.get("price"), "timestamp": (radar_quote.get("timestamp") or 0) / 1000}
             right = benchmark
@@ -174,10 +193,10 @@ def main():
     xau = tickers.get("XAUUSD")
     gold_futures = tickers.get("GOLD_FUTURES")
     if xau and gold_futures:
-        # Spot XAU and COMEX futures are different instruments; this is only a
-        # broad sanity check, not a parity or execution-price assertion.
+        # Spot XAU and the CNBC front-month COMEX future are different
+        # instruments; this is a broad sanity check, not exact price parity.
         report["checks"]["gold_proxy"] = compare_prices(
-            "XAU/USD spot vs COMEX GC=F futures proxy",
+            "Gold-API XAU/USD spot vs CNBC COMEX front-month future",
             {"price": xau.get("price"), "timestamp": (xau.get("timestamp") or 0) / 1000},
             {"price": gold_futures.get("price"), "timestamp": (gold_futures.get("timestamp") or 0) / 1000},
             tolerance_pct=2.0,
@@ -185,7 +204,7 @@ def main():
         )
     else:
         report["checks"]["gold_proxy"] = {"status": "missing_proxy"}
-        report["warnings"].append("Spot gold/futures proxy comparison unavailable")
+        report["warnings"].append("Spot gold/front-month futures comparison unavailable")
 
     events = calendar.get("events") or []
     sources = calendar.get("sources") or {}
