@@ -425,12 +425,11 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
                 status=422,
             )
         platform = clean_ingest_text(payload.get("platform"), 32).lower() or None
-        category = clean_ingest_text(
-            payload.get("category") or ("Social" if platform in {"x", "bluesky"} else "Finance"),
-            48,
+        category = clean_ingest_text(payload.get("category"), 48) or (
+            "Social" if platform in {"x", "bluesky"} else "Finance"
         )
         author = clean_ingest_text(payload.get("author"), 160) or None
-        source_type = clean_ingest_text(payload.get("source_type") or "push_webhook", 48)
+        source_type = clean_ingest_text(payload.get("source_type"), 48) or "push_webhook"
         priority_source = payload.get("priority_source", False)
         if not isinstance(priority_source, bool):
             return web.json_response({"error": "priority_source must be a boolean"}, status=400)
