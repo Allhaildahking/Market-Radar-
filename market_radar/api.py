@@ -135,6 +135,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
             response.headers["Access-Control-Allow-Headers"] = "Content-Type, Last-Event-ID, Cache-Control, Authorization"
             response.headers["Access-Control-Max-Age"] = "600"
+        _add_security_headers(response, request)
 
     app.on_response_prepare.append(cors_prepare)
 
@@ -411,9 +412,6 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             return web.json_response({"error": "expected JSON"}, status=400)
         if not isinstance(payload, dict):
             return web.json_response({"error": "JSON body must be an object"}, status=400)
-        title = str(payload.get("title") or payload.get("text") or "").strip()[:500]
-        source = str(payload.get("source") or "").strip()[:160]
-        link = str(payload.get("link") or payload.get("url") or "").strip()[:2048]
         title = clean_ingest_text(payload.get("title") or payload.get("text"), 500)
         source = clean_ingest_text(payload.get("source"), 160)
         link = str(payload.get("link") or payload.get("url") or "").strip()[:2048]
