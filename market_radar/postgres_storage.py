@@ -130,8 +130,7 @@ class PostgresStore:
             (symbol,venue,source,quote_currency,event_ts_ms,ingested_at_ms,price_basis,bid,ask,mid)
             VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
             ON CONFLICT(symbol,venue,source,quote_currency,event_ts_ms,price_basis)
-            DO UPDATE SET ingested_at_ms=EXCLUDED.ingested_at_ms,
-                bid=EXCLUDED.bid,ask=EXCLUDED.ask,mid=EXCLUDED.mid"""
+            DO NOTHING"""
         batch_connection = getattr(self._batch_local, "connection", None)
         if batch_connection is not None:
             with batch_connection.cursor() as cur:
@@ -142,6 +141,15 @@ class PostgresStore:
                     with conn.cursor() as cur:
                         cur.executemany(sql, rows)
         return len(rows)
+
+    def cleanup_market_ticks(self, retention_days=30):
+        """Retain minute-level market quote evidence for a bounded rolling window."""
+        days = max(1, int(retention_days))
+        cutoff_ms = int((datetime.now(timezone.utc) - timedelta(days=days)).timestamp() * 1000)
+        return self._execute(
+            "DELETE FROM market_radar.market_ticks WHERE event_ts_ms < %s",
+            (cutoff_ms,),
+        )
 
     def stream_event_bounds(self):
         row = self._execute("SELECT COALESCE(MIN(event_id),0),COALESCE(MAX(event_id),0) FROM stream_events", fetch="one")
