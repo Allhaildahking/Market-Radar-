@@ -217,42 +217,21 @@ CREATE TRIGGER telegram_outbox_audit_change
 AFTER INSERT OR UPDATE ON public.telegram_outbox
 FOR EACH ROW EXECUTE FUNCTION market_radar.audit_telegram_outbox_change();
 
-CREATE OR REPLACE FUNCTION market_radar.audit_market_tick_change()
+CREATE INDEX IF NOT EXISTS idx_market_ticks_event_ts
+    ON market_radar.market_ticks(event_ts_ms);
+
+CREATE OR REPLACE FUNCTION market_radar.prevent_market_tick_update()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
-DECLARE
-    evidence JSONB;
 BEGIN
-    IF TG_OP = 'UPDATE'
-       AND NEW.mid IS NOT DISTINCT FROM OLD.mid
-       AND NEW.bid IS NOT DISTINCT FROM OLD.bid
-       AND NEW.ask IS NOT DISTINCT FROM OLD.ask THEN
-        RETURN NEW;
-    END IF;
-
-    evidence := jsonb_build_object(
-        'symbol', NEW.symbol,
-        'venue', NEW.venue,
-        'source', NEW.source,
-        'quote_currency', NEW.quote_currency,
-        'event_ts_ms', NEW.event_ts_ms,
-        'ingested_at_ms', NEW.ingested_at_ms,
-        'price_basis', NEW.price_basis,
-        'bid', NEW.bid,
-        'ask', NEW.ask,
-        'mid', NEW.mid
-    );
-    PERFORM market_radar.append_audit_event(
-        'market_tick', NEW.symbol, TG_OP, NEW.source, evidence
-    );
-    RETURN NEW;
+    RAISE EXCEPTION 'market_radar.market_ticks snapshots are immutable';
 END;
 $$;
 
-DROP TRIGGER IF EXISTS market_ticks_audit_change ON market_radar.market_ticks;
-CREATE TRIGGER market_ticks_audit_change
-AFTER INSERT OR UPDATE ON market_radar.market_ticks
-FOR EACH ROW EXECUTE FUNCTION market_radar.audit_market_tick_change();
+DROP TRIGGER IF EXISTS market_ticks_immutable ON market_radar.market_ticks;
+CREATE TRIGGER market_ticks_immutable
+BEFORE UPDATE ON market_radar.market_ticks
+FOR EACH ROW EXECUTE FUNCTION market_radar.prevent_market_tick_update();
 
 REVOKE UPDATE, DELETE, TRUNCATE ON market_radar.audit_events FROM PUBLIC;
