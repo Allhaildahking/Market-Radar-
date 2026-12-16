@@ -62,9 +62,9 @@ Open `http://localhost:3000`.
 
 ## Storage and deployment
 
-SQLite is available as a local fallback. PostgreSQL support is present, but a production service is only using PostgreSQL when its `DATABASE_URL` is explicitly configured and the connection has been verified. Do not infer the production database from the presence of migration files or a Supabase project.
+SQLite is available as a local fallback. The production API uses Neon PostgreSQL 17 through `DATABASE_URL`. The local SQLite backend is a development fallback only. The API startup verifies and applies the versioned intelligence migration; applied migration checksums are recorded so edited historical migrations fail closed.
 
-Render free services may sleep and use ephemeral filesystems. Local SQLite data on an ephemeral filesystem is not durable across instance replacement or redeploy. Production snapshots require durable object storage; the intelligence foundation's local snapshot adapter is for development and tests only.
+Render free services may sleep and use ephemeral filesystems. Local SQLite data on an ephemeral filesystem is not durable across instance replacement or redeploy. The production database has a rolling seven-day retention policy for SSE replay events; news, calendar, and alert records are retained separately. A manual Neon snapshot was created during the December 16, 2026 hardening work. Automatic Neon snapshot scheduling is not enabled for the current project, so a manual snapshot is still required before risky schema changes until an automated offsite backup path is configured. Neon point-in-time history currently covers six hours.
 
 ## Data integrity and limitations
 
