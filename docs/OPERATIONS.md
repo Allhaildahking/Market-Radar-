@@ -6,7 +6,7 @@
 - API and collectors: Render web service `market-radar-api`.
 - Primary database: Neon PostgreSQL 17, Frankfurt region.
 - Live event transport: server-sent events from `/api/stream`.
-- Cross-asset quotes: Nasdaq/CNBC primary, Yahoo Finance fallback, and Gold-API for indicative XAU/USD spot. `GC=F` and `GLD` remain explicitly labelled futures/ETF proxies.
+- Cross-asset quotes: Nasdaq/CNBC primary, CNBC quick-quote fallback, and Gold-API for indicative XAU/USD spot. `@GC.1` is the CNBC front-month COMEX gold future; `GLD` and `UUP` remain explicitly labelled ETF proxies.
 - Operational endpoints:
   - `/health` — process uptime, source freshness, degraded components, stream state, supervised worker state, Telegram delivery counters and in-process latency metrics.
   - `/api/sources` — source adapter health.
@@ -56,7 +56,7 @@ These values are labelled as latest/preliminary series observations. They may in
 
 ## Independent validation
 
-The scheduled GitHub Actions workflow `.github/workflows/market-data-validation.yml` runs daily and can also be dispatched manually. It compares Binance BTC/USDT against Yahoo BTC/USD, checks Nasdaq/CNBC primary quotes against Yahoo when the primary provider is available, compares XAU/USD spot with the separately labelled COMEX gold-futures proxy, and checks the freshness and coverage of BLS, BEA, FOMC and Census calendar sources. It stores a seven-day JSON report artifact.
+The scheduled GitHub Actions workflow `.github/workflows/market-data-validation.yml` runs daily and can also be dispatched manually. It compares Binance BTC/USDT against Coinbase BTC/USD, checks Nasdaq/CNBC ETF quotes against Yahoo where the independent benchmark is available, compares Gold-API XAU/USD spot with CNBC's front-month COMEX future, and checks the freshness and coverage of BLS, BEA, FOMC and Census calendar sources. For BLS releases, it checks attached calendar actuals while the scheduled row remains in the calendar; once a past row ages out, it validates the latest official-series observation from the BLS source-health snapshot instead. It stores a seven-day JSON report artifact.
 
 A comparison is marked `single_provider` when Market Radar is already using Yahoo as its fallback; the workflow does not mislabel that as an independent pass. The gold spot/futures comparison is only a broad sanity check because the instruments have different bases. A failed comparison is a data-quality signal, not an automatic trading signal.
 
@@ -92,4 +92,4 @@ Market quote snapshots are immutable within their minute bucket and retained for
 7. Check the Telegram outbox states (`pending`, `sending`, `sent`, `unknown`, `filtered`, `expired`) before retrying a notification. An `unknown` result is deliberately quarantined to avoid duplicate delivery.
 6. If the database is unavailable, avoid manual writes or destructive cleanup. Let the retry queue recover, then reconcile source and delivery state.
 
-Current limitations: Render health-check paths are not configured on the services; automatic Neon snapshot scheduling is unavailable on the current project; API latency samples and worker counters are process-local; the independent validation workflow for cross-provider price deviations is not yet deployed; and there is not yet an independent alert for monitoring failures. Yahoo and Gold-API quotes are timestamped fallbacks, not guaranteed exchange-grade execution feeds. These remain production-hardening work, not completed controls.
+Current limitations: Render health-check paths are not configured on the services; automatic Neon snapshot scheduling is unavailable on the current project; API latency samples and worker counters are process-local; the independent validation workflow for cross-provider price deviations is not yet deployed; and there is not yet an independent alert for monitoring failures. CNBC quick quotes and Gold-API spot quotes are timestamped public fallbacks, not guaranteed exchange-grade execution feeds. These remain production-hardening work, not completed controls.
