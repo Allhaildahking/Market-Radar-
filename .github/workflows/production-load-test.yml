@@ -1,0 +1,50 @@
+name: Market Radar Production Load Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_seconds:
+        description: "Test duration (60–900 seconds)"
+        required: true
+        type: number
+        default: 300
+      concurrency:
+        description: "Concurrent read-only clients (1–12)"
+        required: true
+        type: number
+        default: 5
+      interval_seconds:
+        description: "Seconds between requests per client (1–30)"
+        required: true
+        type: number
+        default: 5
+
+permissions:
+  contents: read
+
+jobs:
+  load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install HTTP client
+        run: python -m pip install aiohttp
+      - name: Run read-only production load test
+        env:
+          DURATION_SECONDS: ${{ inputs.duration_seconds }}
+          CONCURRENCY: ${{ inputs.concurrency }}
+          INTERVAL_SECONDS: ${{ inputs.interval_seconds }}
+          MARKET_RADAR_BASE_URL: https://market-radar-api-240q.onrender.com
+        run: python scripts/load_test.py --output load_test_report.json
+      - name: Upload load test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: market-radar-load-test-${{ github.run_id }}
+          path: load_test_report.json
+          if-no-files-found: warn
+          retention-days: 30
