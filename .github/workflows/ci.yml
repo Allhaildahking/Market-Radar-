@@ -201,7 +201,7 @@ jobs:
             --no-owner --no-acl \
             --username=postgres --dbname=postgres \
             /tmp/market-radar.dump
-          restored="$(docker exec market-radar-restore-ci psql -U postgres -d postgres -tAc \
+          restored="$(docker exec market-radar-restore-ci psql -h /var/run/postgresql -U postgres -d postgres -tAc \
             "SELECT to_regclass('market_radar.audit_events') IS NOT NULL AND to_regclass('market_radar.schema_migrations') IS NOT NULL")"
           test "$restored" = "t"
           rm -rf .tmp-backups
