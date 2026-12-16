@@ -110,6 +110,16 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             bls_employment_state.get("status") == "error" or fred_state.get("status") == "error"
         ):
             degraded_components.append("employment_data_fallback")
+        worker_health = getattr(hub, "worker_health", {}) or {}
+        degraded_workers = [
+            name for name, state in worker_health.items()
+            if state.get("status") in {"degraded", "restarting", "stopped"}
+        ]
+        if degraded_workers:
+            degraded_components.append("background_workers")
+        telegram_delivery = getattr(hub, "telegram_health", {"status": "not_started"})
+        if telegram_delivery.get("status") == "degraded":
+            degraded_components.append("telegram_delivery")
         degraded = bool(degraded_components)
         return web.json_response({
             "status": "degraded" if degraded else "ok", "service": "market-radar",
@@ -121,8 +131,9 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
             "calendar": {"status": "ok" if calendar_healthy else "degraded",
                          "events": len(getattr(hub, "calendar_events", {})), "sources": calendar_sources},
             "stream": hub.status(), "active_sse_clients": len(hub.clients),
-            "workers": getattr(hub, "worker_health", {}),
-            "telegram_delivery": getattr(hub, "telegram_health", {"status": "not_started"}),
+            "workers": worker_health,
+            "degraded_workers": degraded_workers,
+            "telegram_delivery": telegram_delivery,
             "source_freshness": {name: {key: state.get(key) for key in ("status","last_success","last_checked","last_error","consecutive_failures","lag_ms","last_ms") if key in state}
                                  for name,state in collector.source_health.items()},
             "bluesky": bluesky_state,
