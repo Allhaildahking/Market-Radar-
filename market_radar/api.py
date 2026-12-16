@@ -43,9 +43,7 @@ async def cors_middleware(request, handler):
         token=os.getenv("MARKET_RADAR_READ_TOKEN","").strip()
         if token and request.method=="GET" and request.path.startswith("/api/"):
             auth=request.headers.get("Authorization","")
-            query=request.query.get("token","")
-            if not (secrets.compare_digest(auth,"Bearer "+token) or
-                    (query and secrets.compare_digest(query,token))):
+            if not secrets.compare_digest(auth,"Bearer "+token):
                 return web.json_response({"error":"unauthorized"},status=401)
         response=await handler(request)
     if origin:
