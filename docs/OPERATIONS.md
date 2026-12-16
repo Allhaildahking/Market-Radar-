@@ -6,6 +6,7 @@
 - API and collectors: Render web service `market-radar-api`.
 - Primary database: Neon PostgreSQL 17, Frankfurt region.
 - Live event transport: server-sent events from `/api/stream`.
+- Cross-asset quotes: Nasdaq/CNBC primary, Yahoo Finance fallback, and Gold-API for indicative XAU/USD spot. `GC=F` and `GLD` remain explicitly labelled futures/ETF proxies.
 - Operational endpoints:
   - `/health` — process uptime, source freshness, degraded components, stream state, supervised worker state, Telegram delivery counters and in-process latency metrics.
   - `/api/sources` — source adapter health.
@@ -79,4 +80,4 @@ Market quote snapshots are immutable within their minute bucket and retained for
 7. Check the Telegram outbox states (`pending`, `sending`, `sent`, `unknown`, `filtered`, `expired`) before retrying a notification. An `unknown` result is deliberately quarantined to avoid duplicate delivery.
 6. If the database is unavailable, avoid manual writes or destructive cleanup. Let the retry queue recover, then reconcile source and delivery state.
 
-Current limitations: Render health-check paths are not configured on the services; automatic Neon snapshot scheduling is unavailable on the current project; API latency samples and worker counters are process-local; and there is not yet an independent alert for monitoring failures. These remain production-hardening work, not completed controls.
+Current limitations: Render health-check paths are not configured on the services; automatic Neon snapshot scheduling is unavailable on the current project; API latency samples and worker counters are process-local; the independent validation workflow for cross-provider price deviations is not yet deployed; and there is not yet an independent alert for monitoring failures. Yahoo and Gold-API quotes are timestamped fallbacks, not guaranteed exchange-grade execution feeds. These remain production-hardening work, not completed controls.
