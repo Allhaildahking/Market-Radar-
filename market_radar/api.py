@@ -49,7 +49,7 @@ def _add_security_headers(response, request=None):
 def clean_ingest_text(value, max_length, multiline=False):
     """Strip control characters and bound untrusted webhook text."""
     raw = value if isinstance(value, str) else ""
-    allowed = "\\n\\t" if multiline else ""
+    allowed = "\n\t" if multiline else ""
     cleaned = "".join(
         char for char in raw
         if char in allowed or (ord(char) >= 32 and ord(char) != 127)
