@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+from datetime import datetime, timezone
 from aiohttp import web, ClientSession, TCPConnector
 from . import config
 from .collector import Collector
@@ -59,6 +60,45 @@ async def storage_maintenance_worker(store):
             log.exception("Storage maintenance failed; queued writes remain pending")
 
 
+async def supervise_worker(name, factory, hub):
+    """Keep long-running workers alive and expose restart/failure state to /health."""
+    state = hub.worker_health.setdefault(name, {
+        "status": "starting", "restart_count": 0, "consecutive_failures": 0,
+    })
+    while True:
+        state["status"] = "running"
+        state["last_started_at"] = datetime.now(timezone.utc).isoformat()
+        try:
+            await factory()
+        except asyncio.CancelledError:
+            state["status"] = "stopped"
+            state["stopped_at"] = datetime.now(timezone.utc).isoformat()
+            raise
+        except Exception as exc:
+            state["status"] = "degraded"
+            state["restart_count"] = int(state.get("restart_count", 0)) + 1
+            state["consecutive_failures"] = int(state.get("consecutive_failures", 0)) + 1
+            state["last_failure_at"] = datetime.now(timezone.utc).isoformat()
+            state["last_error_type"] = type(exc).__name__
+            log.exception("Worker %s failed; restarting with bounded backoff", name)
+            delay = min(300, 2 ** min(state["consecutive_failures"], 8))
+            state["retry_in_seconds"] = delay
+            await asyncio.sleep(delay)
+        else:
+            # These workers are designed to run forever. A clean return is still
+            # unexpected, so restart it rather than silently losing coverage.
+            state["status"] = "restarting"
+            state["restart_count"] = int(state.get("restart_count", 0)) + 1
+            state["consecutive_failures"] = int(state.get("consecutive_failures", 0)) + 1
+            state["last_failure_at"] = datetime.now(timezone.utc).isoformat()
+            state["last_error_type"] = "UnexpectedWorkerExit"
+            await asyncio.sleep(min(60, 2 ** min(state["consecutive_failures"], 6)))
+
+
+def _supervised_task(name, factory, hub):
+    return asyncio.create_task(supervise_worker(name, factory, hub), name=name)
+
+
 async def run():
     store = PostgresStore(config.DATABASE_URL) if config.DATABASE_URL else Store(config.DATABASE_PATH)
     log.info("Using %s storage backend", "PostgreSQL" if config.DATABASE_URL else "SQLite (local fallback)")
@@ -70,6 +110,12 @@ async def run():
     expired = await store.write("cleanup_stream_events", max(1, int(os.getenv("STREAM_EVENT_RETENTION_DAYS", "7"))))
     log.info("Startup stream retention cleanup removed %d expired events", expired)
     hub = EventHub(store=store)
+    hub.worker_health = {}
+    hub.telegram_health = {
+        "status": "starting", "sent_total": 0, "rejected_total": 0,
+        "unknown_total": 0, "filtered_total": 0, "outbox_read_failures": 0,
+        "consecutive_failures": 0,
+    }
     hub.calendar_events = {
         event["id"]: event for event in store.latest_calendar_events(20000)
         if is_valid_calendar_event(event)
@@ -107,34 +153,31 @@ async def run():
         await site.start()
         log.info("Market Radar API/SSE listening on %s:%s", config.HOST, config.PORT)
 
-        tasks = [
-            asyncio.create_task(storage_maintenance_worker(store), name="storage-maintenance"),
-            asyncio.create_task(collector.run_forever(), name="rss-collector"),
-            asyncio.create_task(telegram_outbox_worker(store, telegram), name="telegram-outbox"),
-            asyncio.create_task(social_intel.run(), name="bluesky-market-intelligence"),
-            asyncio.create_task(gdelt.run(), name="gdelt-discovery"),
-            asyncio.create_task(scraper.run(), name="official-public-scraper"),
-            asyncio.create_task(economic_calendar(session, hub, store), name="economic-calendar"),
-            asyncio.create_task(bls_employment_release_worker(session, hub, store), name="bls-employment-release"),
-            asyncio.create_task(run_bls_principal_indicators(session, store, hub, collector), name="bls-principal-indicators"),
-            asyncio.create_task(run_fred_csv_fallback(session, store, hub, collector), name="fred-employment-csv-fallback"),
-            asyncio.create_task(liquidation_stream(session, hub, liquidation_tracker), name="binance-liquidations"),
-            asyncio.create_task(bybit_liquidation_stream(session, hub, liquidation_tracker), name="bybit-liquidations"),
-            asyncio.create_task(liquidation_tracker.run(hub), name="liquidation-health-snapshot"),
-            asyncio.create_task(market_ticker_stream(session, hub), name="binance-market-tickers"),
-            asyncio.create_task(market_context_stream(session, hub), name="cross-asset-market-context"),
-            asyncio.create_task(market_reaction_worker(hub, store), name="market-reaction-tracker"),
+        task_specs = [
+            ("storage-maintenance", lambda: storage_maintenance_worker(store)),
+            ("rss-collector", lambda: collector.run_forever()),
+            ("telegram-outbox", lambda: telegram_outbox_worker(store, telegram, hub=hub)),
+            ("bluesky-market-intelligence", lambda: social_intel.run()),
+            ("gdelt-discovery", lambda: gdelt.run()),
+            ("official-public-scraper", lambda: scraper.run()),
+            ("economic-calendar", lambda: economic_calendar(session, hub, store)),
+            ("bls-employment-release", lambda: bls_employment_release_worker(session, hub, store)),
+            ("bls-principal-indicators", lambda: run_bls_principal_indicators(session, store, hub, collector)),
+            ("fred-employment-csv-fallback", lambda: run_fred_csv_fallback(session, store, hub, collector)),
+            ("binance-liquidations", lambda: liquidation_stream(session, hub, liquidation_tracker)),
+            ("bybit-liquidations", lambda: bybit_liquidation_stream(session, hub, liquidation_tracker)),
+            ("liquidation-health-snapshot", lambda: liquidation_tracker.run(hub)),
+            ("binance-market-tickers", lambda: market_ticker_stream(session, hub)),
+            ("cross-asset-market-context", lambda: market_context_stream(session, hub)),
+            ("market-reaction-tracker", lambda: market_reaction_worker(hub, store)),
+            ("market-event-writer", lambda: market_event_worker(market_event_queue, store, hub, telegram, config.MIN_ALERT_LEVEL)),
         ]
-        tasks.append(asyncio.create_task(
-            market_event_worker(market_event_queue, store, hub, telegram, config.MIN_ALERT_LEVEL),
-            name="market-event-writer",
-        ))
+        tasks = [_supervised_task(name, factory, hub) for name, factory in task_specs]
         websocket_feeds = load_websocket_feeds()
         if websocket_feeds:
             for feed in websocket_feeds:
-                tasks.append(asyncio.create_task(
-                    run_ws_adapter(feed, market_event_queue), name=f"websocket-{feed['name']}"
-                ))
+                name = f"websocket-{feed['name']}"
+                tasks.append(_supervised_task(name, lambda feed=feed: run_ws_adapter(feed, market_event_queue), hub))
             log.info("Started %d configurable WebSocket news adapters", len(websocket_feeds))
         else:
             log.info("No WebSocket news feeds configured; RSS remains active")
