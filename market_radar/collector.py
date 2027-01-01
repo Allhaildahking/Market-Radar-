@@ -249,6 +249,10 @@ class Collector:
                                 parsed_mirror = feedparser.parse(mirror_body)
                             for entry in reversed(parsed_mirror.entries):
                                 candidate = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")), fetched_at=fetched_at)
+                                if candidate and feed.get("preserve_source_copy"):
+                                    candidate["preserve_source_copy"] = True
+                                if candidate and feed.get("discovery_layer"):
+                                    candidate["discovery_layer"] = feed["discovery_layer"]
                                 if candidate and published_is_fresh(candidate.get("published"), max_age_hours=72):
                                     candidate["release_metrics"] = parse_bls_release_metrics(candidate["title"], clean_text(entry.get("summary", ""), 5000))
                                     candidate["source_fallback"] = "publisher_rss_fallback"
@@ -323,6 +327,10 @@ class Collector:
                 archived = 0
                 for entry in reversed(entries):
                     item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")), fetched_at=fetched_at)
+                    if item and feed.get("preserve_source_copy"):
+                        item["preserve_source_copy"] = True
+                    if item and feed.get("discovery_layer"):
+                        item["discovery_layer"] = feed["discovery_layer"]
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
@@ -348,6 +356,10 @@ class Collector:
                 self.bootstrapped.add(name)
                 for entry in reversed(entries):
                     item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")), fetched_at=fetched_at)
+                    if item and feed.get("preserve_source_copy"):
+                        item["preserve_source_copy"] = True
+                    if item and feed.get("discovery_layer"):
+                        item["discovery_layer"] = feed["discovery_layer"]
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
