@@ -43,7 +43,7 @@ def _news_publication_epoch(item):
             return parsed.timestamp()
         except (TypeError, ValueError, OverflowError):
             continue
-    return float("-inf')
+    return float("-inf")
 
 
 def _origin_allowed(origin):
