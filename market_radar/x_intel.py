@@ -44,6 +44,16 @@ def rewrite_x_headline(title, summary=""):
     return raw[:220] if raw else (summary or "Market update")[:220]
 
 
+def attributed_statement_title(handle, text, platform="social"):
+    """Keep a social post verbatim and attach its account attribution."""
+    author = str(handle or "").strip().lstrip("@")
+    statement = str(text or "").strip()
+    if not statement:
+        return f"@{author} posted an update" if author else "Social post"
+    speaker = "Elon Musk" if platform == "x" and author.casefold() == "elonmusk" else ("@" + author if author else "The account")
+    return f"“{statement}” — {speaker} says"
+
+
 def _original_x_url(value):
     """Convert known Nitter mirror links to the corresponding X URL."""
     parts = urlsplit((value or "").strip())
@@ -140,7 +150,8 @@ class XIntel:
                             continue
                         item["link"] = _original_x_url(item.get("link"))
                         item["original_x_text"] = item.get("title", "")
-                        item["title"] = rewrite_x_headline(item.get("title", ""), item.get("summary", ""))
+                        item["title"] = attributed_statement_title(handle, item["original_x_text"], "x")
+                        item["summary"] = item["original_x_text"]
                         item.update({
                             "category": "Social",
                             "platform": "x",
