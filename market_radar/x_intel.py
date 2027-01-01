@@ -149,7 +149,7 @@ class XIntel:
                         if self.store.has_seen(item["id"]):
                             continue
                         item["link"] = _original_x_url(item.get("link"))
-                        item["original_x_text"] = item.get("title", "")
+                        item["original_x_text"] = (item.get("summary") or item.get("title") or "").strip()
                         is_official = False
                         item["title"] = attributed_statement_title(handle, item["original_x_text"], "x")
                         item.update({
@@ -158,7 +158,7 @@ class XIntel:
                             "author": handle,
                             "source_url": item["link"],
                             "source_timestamp": published,
-                            "source_freshness": "original_timestamp_verified",
+                            "source_freshness": "timestamped_feed_entry",
                         })
                         event = source_event(item, "configured_official_x_account" if is_official else "x_watchlist_account")
                         event["account_class"] = "configured_official" if is_official else "watchlist"
