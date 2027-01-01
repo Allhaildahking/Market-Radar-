@@ -40,3 +40,11 @@ def test_discovery_index_time_is_not_used_as_publisher_time():
 def test_provider_reported_publication_time_is_usable():
     item = {"source_timestamp": "2027-01-01T12:00:00Z", "publication_time_type": "provider_reported"}
     assert _timestamp(item) == datetime(2027, 1, 1, 12, 0, tzinfo=timezone.utc)
+
+
+def test_gnews_quota_backoff_targets_next_utc_midnight():
+    from market_radar.news_providers import seconds_until_utc_quota_reset
+
+    now = datetime(2027, 1, 1, 23, 59, 30, tzinfo=timezone.utc)
+    assert seconds_until_utc_quota_reset(now) == 60
+
