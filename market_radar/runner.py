@@ -149,8 +149,8 @@ async def run():
     }
     connector = TCPConnector(limit=60, ttl_dns_cache=300, keepalive_timeout=30)
     async with ClientSession(connector=connector) as session:
-        telegram = Telegram(session, config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_CHAT_ID)
-        if config.TELEGRAM_BOT_TOKEN and config.TELEGRAM_CHAT_ID and config.SEND_STARTUP_MESSAGE:
+        telegram = Telegram(session, config.TELEGRAM_BOT_TOKEN, config.TELEGRAM_CHAT_ID, enabled=config.TELEGRAM_ENABLED)
+        if config.TELEGRAM_ENABLED and config.SEND_STARTUP_MESSAGE:
             try:
                 await telegram.startup()
             except Exception:
