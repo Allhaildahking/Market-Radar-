@@ -34,8 +34,6 @@ def test_federal_reserve_primary_feed_uses_https():
 
 def test_additional_global_publishers_and_discovery_feeds_are_configured():
     feeds = {feed["name"]: feed for feed in FEEDS}
-    assert feeds["Fox News World"]["category"] == "world_news"
-    assert feeds["Fox News World"]["preserve_source_copy"] is True
-    assert feeds["Fox News Latest"]["preserve_source_copy"] is True
     assert feeds["Daily Mail World & News"]["category"] == "world_news"
     assert feeds["CNN (Google News discovery)"]["discovery_layer"] == "secondary"
+    assert feeds["Fox News (Google News discovery)"]["discovery_layer"] == "secondary"
