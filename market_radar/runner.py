@@ -22,6 +22,7 @@ from .market_context import market_context_stream
 from .market_reactions import market_reaction_worker
 from .gdelt import GDELTDiscovery
 from .api import build_app
+from .editorial_rewriter import editorial_rewrite_worker, enabled as editorial_rewrite_enabled
 from .websocket import load_websocket_feeds, run_ws_adapter, market_event_worker
 from .public_scraper import PublicAnnouncementScraper
 from .intelligence_migrations import apply_postgres_intelligence_migration
@@ -202,6 +203,8 @@ async def run():
             ("market-tick-audit", lambda: market_tick_snapshot_worker(hub, store)),
             ("market-event-writer", lambda: market_event_worker(market_event_queue, store, hub, telegram, config.MIN_ALERT_LEVEL)),
         ]
+        if editorial_rewrite_enabled():
+            task_specs.append(("editorial-copy-desk", lambda: editorial_rewrite_worker(session, store, hub)))
         if x_intel.enabled:
             task_specs.append(("x-watchlist-intelligence", lambda: x_intel.run()))
             log.info("X watchlist ingestion enabled for %d configured handles", len(x_intel.handles))
