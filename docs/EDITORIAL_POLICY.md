@@ -35,3 +35,11 @@
 ## Operational boundary
 
 Provider health, connection state, latency metrics, and ingestion diagnostics belong in operator tooling and are not displayed as public newsroom status labels.
+
+
+## API provider policy
+- GNews is an optional secondary discovery provider. It is disabled until `GNEWS_API_KEY` is configured.
+- The safe default polls every 15 minutes to stay within the free plan's 100-request/day ceiling. The free plan is delayed by 12 hours and non-commercial; it is not a live-news solution.
+- For paid real-time use, the Essential plan currently lists 1,000 requests/day. Set `GNEWS_POLL_INTERVAL_SECONDS=100` and `GNEWS_MAX_ARTICLES=25` to stay below that request budget with a small margin.
+- Keep provider API keys on the backend only. Never place them in `NEXT_PUBLIC_*` variables or frontend code.
+- Third-party API stories retain the publisher name and original article URL. They are discovery results, not primary-source verification.
