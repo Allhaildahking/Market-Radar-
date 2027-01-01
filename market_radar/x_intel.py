@@ -151,7 +151,6 @@ class XIntel:
                         item["link"] = _original_x_url(item.get("link"))
                         item["original_x_text"] = item.get("title", "")
                         item["title"] = attributed_statement_title(handle, item["original_x_text"], "x")
-                        item["summary"] = item["original_x_text"]
                         item.update({
                             "category": "Social",
                             "platform": "x",
