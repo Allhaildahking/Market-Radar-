@@ -4,7 +4,7 @@
 
 - Every report remains a distinct publication with its own publisher, author/account, original URL, and original publication timestamp.
 - Direct statements and social posts are quoted and attributed. Do not rewrite the speaker's words.
-- For X posts from the configured `elonmusk` handle, the display attribution is "Elon Musk says". Other social accounts retain their handle attribution.
+- X RSS bridge posts are attributed to the supplied `@handle`; a configured handle is not treated as identity authentication. Bluesky posts retain their published handle attribution.
 - Publisher reports may be rewritten only when a configured editorial model is available. The rewrite must preserve meaning, numbers, names, uncertainty, and attribution; direct quotations remain verbatim.
 - Do not add public-facing labels such as "unverified", "not independently confirmed", or "source confidence" as a routine disclaimer.
 - A source's identity establishes who made a statement; it does not establish that every factual claim in the statement is true.
@@ -14,13 +14,13 @@
 - Competing statements are published separately with clear attribution.
 - Market Radar does not automatically decide which speaker is correct, suppress one side, or rewrite the disagreement into a consensus.
 - Similar reports may be linked as related coverage, but each source item remains independently visible.
-- Do not attach a warning badge merely because two sources disagree. Escalate editorial decisions to the operator when a manual decision is needed.
+- Opposing-claim detection is a heuristic triage signal, not a truth classifier. When it fires, both items remain separate and the story detail shows both sources for operator review. No side is selected automatically.
 
 ## Chronology and speed
 
-- The main feed sorts by original publisher publication time, newest first.
+- The main feed sorts by publisher publication time when supplied. Secondary discovery feeds use their index timestamp as a fallback and record it separately; it must not be represented internally as the publisher timestamp.
 - Discovery, first-seen, update, and processing times remain separate from publication time.
-- RSS collection runs on a 20-second default cycle with a 15-second safety minimum. Provider backoff and retry-after headers always take precedence.
+- RSS collection runs on a 15-second default cycle with a 15-second safety minimum. Provider backoff and retry-after headers always take precedence. The REST recovery snapshot refreshes every 10 seconds by default; SSE remains the immediate delivery path.
 - SSE publishes new events immediately; the REST snapshot is a recovery path, not the live delivery mechanism.
 
 ## Sources and reuse
@@ -29,7 +29,7 @@
 - Secondary aggregators are discovery-only and must preserve the publisher identity when supplied by the feed.
 - CNN's legacy public RSS endpoints are stale; the CNN feed uses site-filtered Google News RSS as a secondary discovery route.
 - Fox News RSS terms prohibit editing RSS content and limit its use. Market Radar therefore uses site-filtered secondary discovery instead of directly ingesting Fox's RSS feed.
-- Daily Mail is ingested through its public news RSS feed. Original article links remain attached.
+- Daily Mail and NPR are ingested through their public RSS feeds. Reuters, Associated Press, CNN, Fox News, Axios and Politico are included through site-filtered Google News discovery; these are secondary discovery feeds, not direct publisher feeds. Original publisher names and article links are retained where supplied.
 - No source is guaranteed real-time delivery. Polling frequency cannot force a publisher or index to publish faster.
 
 ## Operational boundary
