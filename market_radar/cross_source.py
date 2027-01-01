@@ -46,8 +46,8 @@ def _timestamp(item):
     return None
 
 
-_NEGATIVE_CLAIM = re.compile(r"\b(denies?|denied|rejects?|rejected|disputes?|disputed|not|no|never|false|won't|wouldn't|did not|has not|isn't|doesn't|failed to)\\b", re.I)
-_POSITIVE_CLAIM = re.compile(r"\b(confirms?|confirmed|approves?|approved|accepts?|accepted|agrees?|agreed|will|has|is|true|succeeded|signed|completed)\\b", re.I)
+_NEGATIVE_CLAIM = re.compile(r"\b(denies?|denied|rejects?|rejected|disputes?|disputed|not|no|never|false|won't|wouldn't|did not|has not|isn't|doesn't|failed to)\b", re.I)
+_POSITIVE_CLAIM = re.compile(r"\b(confirms?|confirmed|approves?|approved|accepts?|accepted|agrees?|agreed|will|has|is|true|succeeded|signed|completed)\b", re.I)
 _STOPWORDS = {"the", "and", "for", "with", "from", "that", "this", "says", "said", "after", "before", "into", "over", "under", "about", "officials", "report", "reports"}
 
 
