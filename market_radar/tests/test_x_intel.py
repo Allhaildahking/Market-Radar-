@@ -46,3 +46,4 @@ def test_social_statement_headline_preserves_words_and_adds_attribution():
     headline = attributed_statement_title("elonmusk", statement, "x-official")
     assert headline == "“JUST IN: Jupiter has life 🚀” — Elon Musk says"
     assert attributed_statement_title("example.bsky.social", statement, "bluesky").endswith("— @example.bsky.social says")
+    assert attributed_statement_title("elonmusk", statement, "x").endswith("— @elonmusk says")
