@@ -47,7 +47,7 @@ def _timestamp(item):
 
 
 _NEGATIVE_CLAIM = re.compile(r"\b(denies?|denied|rejects?|rejected|disputes?|disputed|not|no|never|false|won't|wouldn't|did not|has not|isn't|doesn't|failed to)\b", re.I)
-_POSITIVE_CLAIM = re.compile(r"\b(confirms?|confirmed|approves?|approved|accepts?|accepted|agrees?|agreed|will|has|is|true|succeeded|signed|completed)\b", re.I)
+_POSITIVE_CLAIM = re.compile(r"\b(confirms?|confirmed|approves?|approved|accepts?|accepted|agrees?|agreed|signs?|signed|completes?|completed|reaches?|reached|passes?|passed|backs?|backed|supports?|supported|succeeds?|succeeded|wins?|won|launches?|launched|opens?|opened)\b", re.I)
 _STOPWORDS = {"the", "and", "for", "with", "from", "that", "this", "says", "said", "after", "before", "into", "over", "under", "about", "officials", "report", "reports"}
 
 
@@ -60,7 +60,7 @@ def find_conflicting_reports(item, store, max_age_hours=24, limit=5):
         return []
     own_tokens = _tokens(title) - _STOPWORDS
     own_negative = bool(_NEGATIVE_CLAIM.search(title))
-    own_positive = bool(_POSITIVE_CLAIM.search(title))
+    own_positive = bool(_POSITIVE_CLAIM.search(title)) and not own_negative
     if not own_tokens or not (own_negative or own_positive):
         return []
     matches = []
@@ -76,7 +76,7 @@ def find_conflicting_reports(item, store, max_age_hours=24, limit=5):
         if len(shared) < 2:
             continue
         candidate_negative = bool(_NEGATIVE_CLAIM.search(candidate_title))
-        candidate_positive = bool(_POSITIVE_CLAIM.search(candidate_title))
+        candidate_positive = bool(_POSITIVE_CLAIM.search(candidate_title)) and not candidate_negative
         opposite = (own_negative and candidate_positive and not candidate_negative) or (own_positive and candidate_negative and not candidate_positive)
         if not opposite:
             continue
