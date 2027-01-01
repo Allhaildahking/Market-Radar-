@@ -7,11 +7,11 @@ import asyncio
 import logging
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import aiohttp
 
-from .collector import normalize, published_is_fresh, display_category
+from .collector import normalize, published_is_fresh, display_category, retry_after_seconds
 from .intelligence import source_event
 from .cross_source import publish_source_event
 from .latency import metrics
@@ -23,6 +23,12 @@ DEFAULT_QUERY = (
     "markets OR economy OR central bank OR inflation OR oil OR sanctions "
     "OR bitcoin OR crypto OR stocks OR tariffs OR war"
 )
+
+
+def seconds_until_utc_quota_reset(now=None):
+    current = now or datetime.now(timezone.utc)
+    next_reset = (current + timedelta(days=1)).replace(hour=0, minute=0, second=30, microsecond=0)
+    return max(60, int((next_reset - current).total_seconds()))
 
 
 def normalize_gnews_article(article):
@@ -93,14 +99,14 @@ async def gnews_worker(session, store, hub):
                 if response.status == 403:
                     # GNews uses 403 for exhausted daily quota on its free plan.
                     failures = min(failures + 1, 6)
-                    delay = min(21600, max(interval, 900 * (2 ** (failures - 1))))
-                    log.warning("GNews quota/access limit returned HTTP 403; pausing for %ss", delay)
+                    delay = seconds_until_utc_quota_reset()
+                    log.warning("GNews quota/access limit returned HTTP 403; pausing until the next UTC quota reset (%ss)", delay)
                     response.release()
                     await asyncio.sleep(delay)
                     continue
                 if response.status == 429:
                     failures = min(failures + 1, 6)
-                    delay = min(3600, max(120, 60 * (2 ** (failures - 1))))
+                    delay = retry_after_seconds(response.headers.get("Retry-After"), fallback=120, minimum=60, maximum=3600)
                     log.warning("GNews rate limit returned HTTP 429; pausing for %ss", delay)
                     response.release()
                     await asyncio.sleep(delay)
@@ -125,11 +131,12 @@ async def gnews_worker(session, store, hub):
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, TypeError) as exc:
             failures = min(failures + 1, 6)
             delay = min(1800, max(60, interval * (2 ** min(failures - 1, 3))))
-            log.warning("GNews request failed (%s); retrying in %ss", str(exc)[:180], delay)
+            safe_error = f"HTTP {exc.status}" if isinstance(exc, aiohttp.ClientResponseError) else type(exc).__name__
+            log.warning("GNews request failed (%s); retrying in %ss", safe_error, delay)
             await asyncio.sleep(delay)
             continue
-        except Exception:
-            log.exception("Unexpected GNews provider failure")
+        except Exception as exc:
+            log.error("Unexpected GNews provider failure (%s)", type(exc).__name__)
             failures = min(failures + 1, 6)
             await asyncio.sleep(min(1800, interval * (2 ** min(failures - 1, 3))))
             continue
