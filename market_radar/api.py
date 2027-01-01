@@ -282,7 +282,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
                 "id", "source", "title", "summary", "link", "published", "detected", "source_timestamp",
                 "source_url", "author", "source_author", "category", "feed_category", "platform",
                 "transport", "verification_status", "publication_status", "first_seen_at", "timestamps",
-                "updated_at", "source_fallback", "is_original_source", "related_coverage", "coverage_count",
+                "updated_at", "source_fallback", "is_original_source", "related_coverage", "coverage_count", "conflicting_reports", "editorial_review_required", "editorial_review_reason",
                 "historical_seed", "stale_archive", "bootstrap_snapshot", "release_metrics", "event_type",
                 "event_key", "dedupe_key", "priority_source", "priority_reason", "source_type",
             }}
