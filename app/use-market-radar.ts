@@ -78,14 +78,22 @@ export function useMarketRadar({
    const time=validTimestamp?parsedTimestamp.toLocaleString("en-GB",{timeZone:browserTimeZone,dateStyle:"medium",timeStyle:"short"}):"DATE UNAVAILABLE";
    return {id:stableStoryId(String(x.id||x.link||Date.now())),time,timestamp:validTimestamp?timestamp:undefined,isHistorical:historical,source:x.source||"Market Radar",category:x.category||"Finance",score:mapScore(x),headline:x.title||"Untitled headline",summary:x.summary||"",tickers:x.assets||[],breaking:x.level==="CRITICAL",source_url:x.source_url||x.link,author:x.author||x.source_author,platform:x.platform,verification_status:x.verification_status,related_coverage:x.related_coverage||[],coverage_count:x.coverage_count||0,conflicting_reports:x.conflicting_reports||[],editorial_review_required:Boolean(x.editorial_review_required),editorial_review_reason:x.editorial_review_reason,source_title:x.source_title,source_summary:x.source_summary,importance_breakdown:x.importance_breakdown,topics:x.topics,release_metrics:x.release_metrics,source_role:x.source_role,source_status:x.source_status,publisher:x.publisher,additional_reporting_count:x.additional_reporting_count,analysis_version:x.analysis_version,story_status:x.story_status,event_evolution:x.event_evolution,why_it_matters:x.why_it_matters,what_to_watch:x.what_to_watch,analysis_disclaimer:x.analysis_disclaimer,analysis_is_conditional:x.analysis_is_conditional,editorial_topics:x.editorial_topics,market_exposure:x.market_exposure,currency_pairs:x.currency_pairs,market_relevance:x.market_relevance};
   };
+  let snapshotLoading=false;
+  let snapshotLoaded=false;
   const refreshSnapshots=()=>{
-   fetchJson(base+"/api/news?limit=200").then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
-   fetchJson(base+"/api/market-state").then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar.filter(isValidCalendarEvent));if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...Object.fromEntries(Object.entries(data.tickers).map(([symbol,quote])=>[symbol,mapTicker(quote)]))}));}}).catch(()=>{});
-   fetchJson(base+"/api/calendar").then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events.filter(isValidCalendarEvent));}).catch(()=>{});
+   if(snapshotLoading)return;
+   snapshotLoading=true;
+   const requests=[
+    fetchJson(base+"/api/news?limit=200").then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));return true;}).catch(()=>false),
+    fetchJson(base+"/api/market-state").then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar.filter(isValidCalendarEvent));if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...Object.fromEntries(Object.entries(data.tickers).map(([symbol,quote])=>[symbol,mapTicker(quote)]))}));}return true;}).catch(()=>false),
+    fetchJson(base+"/api/calendar").then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events.filter(isValidCalendarEvent));return true;}).catch(()=>false),
+   ];
+   void Promise.all(requests).then(results=>{snapshotLoaded=results.some(Boolean);}).finally(()=>{snapshotLoading=false;});
   };
+  refreshSnapshots();
   const es=new EventSource(base+"/api/stream");
   es.addEventListener("replay_gap",()=>{if(alive)refreshSnapshots();});
-  es.onopen=()=>{if(alive)refreshSnapshots();};
+  es.onopen=()=>{if(alive&&!snapshotLoaded&&!snapshotLoading)refreshSnapshots();};
   es.addEventListener("news",(event:any)=>{try{const item=mapStory(JSON.parse(event.data));if(alive)setLiveStories(v=>[item,...v.filter(x=>x.id!==item.id)].sort((a,b)=>(Date.parse(String(b.timestamp||""))||0)-(Date.parse(String(a.timestamp||""))||0)).slice(0,200));}catch{}});
   es.addEventListener("story_update",(event:any)=>{try{const item=mapStory(JSON.parse(event.data));if(alive)setLiveStories(v=>v.map(x=>x.id===item.id?item:x));}catch{}});
   es.addEventListener("calendar",(event:any)=>{try{const item=JSON.parse(event.data);if(alive&&isValidCalendarEvent(item))setLiveCalendar(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,100));}catch{}});
