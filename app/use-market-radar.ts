@@ -19,8 +19,6 @@ type HookArgs = {
   setLiveLiquidations: Dispatch<SetStateAction<any[]>>;
   setLivePrices: Dispatch<SetStateAction<Record<string, any>>>;
   setLiquidationSummary: Dispatch<SetStateAction<any>>;
-  setXStatus: Dispatch<SetStateAction<any>>;
-  setSourceHealth: Dispatch<SetStateAction<any>>;
 };
 
 export function useMarketRadar({
@@ -32,8 +30,6 @@ export function useMarketRadar({
   setLiveLiquidations,
   setLivePrices,
   setLiquidationSummary,
-  setXStatus,
-  setSourceHealth,
 }: HookArgs) {
   useEffect(()=>{
   let alive=true;
@@ -90,8 +86,6 @@ export function useMarketRadar({
   fetchJson(base+"/api/news?limit=200").then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
   fetchJson(base+"/api/market-state").then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar.filter(isValidCalendarEvent));if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...Object.fromEntries(Object.entries(data.tickers).map(([symbol,quote])=>[symbol,mapTicker(quote)]))}));}}).catch(()=>{});
   fetchJson(base+"/api/calendar").then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events.filter(isValidCalendarEvent));}).catch(()=>{});
-  const loadSourceHealth=()=>fetchJson(base+"/api/sources").then(data=>{if(alive){setSourceHealth(data);setXStatus(data.bluesky||null);}}).catch(()=>{});
-  loadSourceHealth(); const sourceHealthTimer=window.setInterval(loadSourceHealth,30000);
   const refreshSnapshots=()=>{
    fetchJson(base+"/api/news?limit=200").then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
    fetchJson(base+"/api/market-state").then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar.filter(isValidCalendarEvent));if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...Object.fromEntries(Object.entries(data.tickers).map(([symbol,quote])=>[symbol,mapTicker(quote)]))}));}}).catch(()=>{});
@@ -106,6 +100,6 @@ export function useMarketRadar({
   es.addEventListener("story_update",(event:any)=>{try{const item=mapStory(JSON.parse(event.data));if(alive)setLiveStories(v=>v.map(x=>x.id===item.id?item:x));}catch{}});
   es.addEventListener("calendar",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive&&isValidCalendarEvent(item))setLiveCalendar(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,100));}catch{}});
   es.addEventListener("liquidation",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive)setLiveLiquidations(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,100));}catch{}}); es.addEventListener("ticker",(event:any)=>{try{const item=mapTicker(measureEvent(JSON.parse(event.data)));if(alive)setLivePrices(v=>({...v,[item.symbol]:item}));}catch{}}); es.addEventListener("liquidation_summary",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive)setLiquidationSummary(item);}catch{}});
-  return ()=>{alive=false;window.clearInterval(goldQuoteTimer);window.clearInterval(sourceHealthTimer);es.close();};
+  return ()=>{alive=false;window.clearInterval(goldQuoteTimer);es.close();};
  },[browserTimeZone]);
 }
