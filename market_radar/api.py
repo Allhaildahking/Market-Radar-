@@ -32,16 +32,18 @@ _NEWS_ENRICHMENT_CACHE_MAX = 2500
 
 def _news_publication_epoch(item):
     """Sort by the publisher's original publication time, not arrival/update time."""
-    value = item.get("source_timestamp") or item.get("published")
-    if not value:
-        return float("-inf")
-    try:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-        if parsed.tzinfo is None:
-            parsed = parsed.replace(tzinfo=timezone.utc)
-        return parsed.timestamp()
-    except (TypeError, ValueError, OverflowError):
-        return float("-inf")
+    # Prefer the publisher timestamp, but fall back if it is malformed.
+    for value in (item.get("source_timestamp"), item.get("published")):
+        if not value:
+            continue
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.timestamp()
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return float("-inf')
 
 
 def _origin_allowed(origin):
@@ -304,10 +306,10 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
 
     async def news_cache_worker():
         while True:
-            # SSE delivers new stories immediately. This REST snapshot is only
-            # the reconnect/replay-gap fallback; a 60-second refresh avoids
-            # repeatedly competing with requests for the single Render CPU.
-            await asyncio.sleep(60)
+            # SSE delivers stories immediately. Keep the REST recovery snapshot
+            # fresh without rebuilding it on every request.
+            refresh_seconds = max(5, int(os.getenv("NEWS_CACHE_REFRESH_SECONDS", "10")))
+            await asyncio.sleep(refresh_seconds)
             try:
                 await refresh_news_cache()
             except asyncio.CancelledError:
