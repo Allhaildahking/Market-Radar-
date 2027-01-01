@@ -102,7 +102,7 @@ export function useMarketRadar({
   es.onopen=()=>{if(alive){setConnection("LIVE");refreshSnapshots();}};
   es.onerror=()=>{if(alive)setConnection("RECONNECTING");};
   es.addEventListener("heartbeat",(event:any)=>{try{measureEvent(JSON.parse(event.data));}catch{}});
-  es.addEventListener("news",(event:any)=>{try{const item=mapStory(measureEvent(JSON.parse(event.data)));if(alive)setLiveStories(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,200));}catch{}});
+  es.addEventListener("news",(event:any)=>{try{const item=mapStory(measureEvent(JSON.parse(event.data)));if(alive)setLiveStories(v=>[item,...v.filter(x=>x.id!==item.id)].sort((a,b)=>(Date.parse(String(b.timestamp||""))||0)-(Date.parse(String(a.timestamp||""))||0)).slice(0,200));}catch{}});
   es.addEventListener("story_update",(event:any)=>{try{const item=mapStory(JSON.parse(event.data));if(alive)setLiveStories(v=>v.map(x=>x.id===item.id?item:x));}catch{}});
   es.addEventListener("calendar",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive&&isValidCalendarEvent(item))setLiveCalendar(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,100));}catch{}});
   es.addEventListener("liquidation",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive)setLiveLiquidations(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,100));}catch{}}); es.addEventListener("ticker",(event:any)=>{try{const item=mapTicker(measureEvent(JSON.parse(event.data)));if(alive)setLivePrices(v=>({...v,[item.symbol]:item}));}catch{}}); es.addEventListener("liquidation_summary",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive)setLiquidationSummary(item);}catch{}});
