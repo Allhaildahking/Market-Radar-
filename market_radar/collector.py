@@ -109,7 +109,7 @@ def normalize(source: str, entry: dict, transport="rss", is_original_source=Fals
     event = market_event(
         source=source, transport=transport, title=title, url=link or None,
         published_at=published_dt, detected_at=now,
-        payload={"summary": summary, "delay": f"{delay:.1f}s" if delay is not None else None,
+        payload={"summary": summary, "author": clean_text(entry.get("author") or entry.get("dc_creator") or "", 120) or None, "delay": f"{delay:.1f}s" if delay is not None else None,
                  "timestamps": {"published": published_dt.isoformat() if published_dt else None,
                                 "first_seen": now.isoformat(), "fetched": fetched_stamp,
                                 "classified": datetime.now(timezone.utc).isoformat()},
