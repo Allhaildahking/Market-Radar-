@@ -107,9 +107,9 @@ def telegram_alert_eligibility(item, now=None):
 
 
 class Telegram:
-    def __init__(self, session: aiohttp.ClientSession, token: str, chat_id: str):
+    def __init__(self, session: aiohttp.ClientSession, token: str, chat_id: str, enabled: bool = False):
         self.session = session
-        self.enabled = bool(token and chat_id)
+        self.enabled = bool(enabled and token and chat_id)
         self.base = f"https://api.telegram.org/bot{token}" if token else ""
         self.chat_id = chat_id
 
