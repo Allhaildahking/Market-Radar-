@@ -253,6 +253,10 @@ class Collector:
                                     candidate["preserve_source_copy"] = True
                                 if candidate and feed.get("discovery_layer"):
                                     candidate["discovery_layer"] = feed["discovery_layer"]
+                                if candidate and feed.get("publisher_from_entry"):
+                                    publisher = clean_text((entry.get("source") or {}).get("title") or "", 100)
+                                    if publisher:
+                                        candidate["source"] = publisher
                                 if candidate and published_is_fresh(candidate.get("published"), max_age_hours=72):
                                     candidate["release_metrics"] = parse_bls_release_metrics(candidate["title"], clean_text(entry.get("summary", ""), 5000))
                                     candidate["source_fallback"] = "publisher_rss_fallback"
@@ -331,6 +335,10 @@ class Collector:
                         item["preserve_source_copy"] = True
                     if item and feed.get("discovery_layer"):
                         item["discovery_layer"] = feed["discovery_layer"]
+                    if item and feed.get("publisher_from_entry"):
+                        publisher = clean_text((entry.get("source") or {}).get("title") or "", 100)
+                        if publisher:
+                            item["source"] = publisher
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
@@ -360,6 +368,10 @@ class Collector:
                         item["preserve_source_copy"] = True
                     if item and feed.get("discovery_layer"):
                         item["discovery_layer"] = feed["discovery_layer"]
+                    if item and feed.get("publisher_from_entry"):
+                        publisher = clean_text((entry.get("source") or {}).get("title") or "", 100)
+                        if publisher:
+                            item["source"] = publisher
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
