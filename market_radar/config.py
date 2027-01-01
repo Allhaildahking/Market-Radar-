@@ -13,7 +13,7 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 # Telegram delivery is opt-in; market collection and terminal publishing stay active.
 TELEGRAM_ENABLED = env_bool("TELEGRAM_ENABLED", False)
-POLL_INTERVAL_SECONDS = max(15, int(os.getenv("POLL_INTERVAL_SECONDS", "20")))
+POLL_INTERVAL_SECONDS = max(15, int(os.getenv("POLL_INTERVAL_SECONDS", "15")))
 REQUEST_TIMEOUT_SECONDS = max(3, int(os.getenv("REQUEST_TIMEOUT_SECONDS", "8")))
 MIN_ALERT_LEVEL = os.getenv("MIN_ALERT_LEVEL", "MEDIUM").upper()
 BOOTSTRAP_SILENT = env_bool("BOOTSTRAP_SILENT", True)
