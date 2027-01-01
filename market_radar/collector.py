@@ -337,9 +337,6 @@ class Collector:
                         item["discovery_timestamp"] = item.get("published")
                         item["source_timestamp"] = None
                         item["publication_time_type"] = "discovery_indexed_at"
-                        item["discovery_timestamp"] = item.get("published")
-                        item["source_timestamp"] = None
-                        item["publication_time_type"] = "discovery_indexed_at"
                     if item and feed.get("publisher_from_entry"):
                         publisher = clean_text((entry.get("source") or {}).get("title") or "", 100)
                         if publisher:
@@ -373,6 +370,9 @@ class Collector:
                         item["preserve_source_copy"] = True
                     if item and feed.get("discovery_layer"):
                         item["discovery_layer"] = feed["discovery_layer"]
+                        item["discovery_timestamp"] = item.get("published")
+                        item["source_timestamp"] = None
+                        item["publication_time_type"] = "discovery_indexed_at"
                     if item and feed.get("publisher_from_entry"):
                         publisher = clean_text((entry.get("source") or {}).get("title") or "", 100)
                         if publisher:
