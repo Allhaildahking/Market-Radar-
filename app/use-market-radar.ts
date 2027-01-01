@@ -88,7 +88,7 @@ export function useMarketRadar({
     fetchJson(base+"/api/market-state").then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar.filter(isValidCalendarEvent));if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...Object.fromEntries(Object.entries(data.tickers).map(([symbol,quote])=>[symbol,mapTicker(quote)]))}));}return true;}).catch(()=>false),
     fetchJson(base+"/api/calendar").then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events.filter(isValidCalendarEvent));return true;}).catch(()=>false),
    ];
-   void Promise.all(requests).then(results=>{snapshotLoaded=results.some(Boolean);}).finally(()=>{snapshotLoading=false;});
+   void Promise.all(requests).then(results=>{snapshotLoaded=results.every(Boolean);}).finally(()=>{snapshotLoading=false;});
   };
   refreshSnapshots();
   const es=new EventSource(base+"/api/stream");
