@@ -50,7 +50,7 @@ def attributed_statement_title(handle, text, platform="social"):
     statement = str(text or "").strip()
     if not statement:
         return f"@{author} posted an update" if author else "Social post"
-    speaker = "Elon Musk" if platform == "x" and author.casefold() == "elonmusk" else ("@" + author if author else "The account")
+    speaker = "Elon Musk" if platform == "x-official" and author.casefold() == "elonmusk" else ("@" + author if author else "The account")
     return f"“{statement}” — {speaker} says"
 
 
@@ -150,7 +150,10 @@ class XIntel:
                             continue
                         item["link"] = _original_x_url(item.get("link"))
                         item["original_x_text"] = item.get("title", "")
-                        item["title"] = attributed_statement_title(handle, item["original_x_text"], "x")
+                        is_official = handle.lower() in self.official_handles
+                        item["title"] = attributed_statement_title(
+                            handle, item["original_x_text"], "x-official" if is_official else "x"
+                        )
                         item.update({
                             "category": "Social",
                             "platform": "x",
@@ -159,7 +162,6 @@ class XIntel:
                             "source_timestamp": published,
                             "source_freshness": "original_timestamp_verified",
                         })
-                        is_official = handle.lower() in self.official_handles
                         event = source_event(item, "configured_official_x_account" if is_official else "x_watchlist_account")
                         event["account_class"] = "configured_official" if is_official else "watchlist"
                         event["verification_status"] = "ACCOUNT_CONFIGURED_AS_OFFICIAL_SOURCE" if is_official else "SOURCE_ATTRIBUTED_COMMENTARY"
