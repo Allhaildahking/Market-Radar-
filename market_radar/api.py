@@ -30,6 +30,20 @@ _NEWS_ENRICHMENT_CACHE = OrderedDict()
 _NEWS_ENRICHMENT_CACHE_LOCK = RLock()
 _NEWS_ENRICHMENT_CACHE_MAX = 2500
 
+def _news_publication_epoch(item):
+    """Sort by the publisher's original publication time, not arrival/update time."""
+    value = item.get("source_timestamp") or item.get("published")
+    if not value:
+        return float("-inf")
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.timestamp()
+    except (TypeError, ValueError, OverflowError):
+        return float("-inf")
+
+
 def _origin_allowed(origin):
     return not origin or origin.rstrip("/") in _ALLOWED
 
@@ -224,7 +238,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
                  if item.get("event_type") != "macro_release_snapshot"]
         # Publisher time is the only chronology suitable for the public feed.
         # Undated bootstrap records deliberately sort behind every dated story.
-        items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or "", reverse=True)
+        items.sort(key=_news_publication_epoch, reverse=True)
         capped = items[:min(200, max(1, limit))]
         # Keep the rich story drawer data, but only enrich the rows returned.
         for item in capped:
