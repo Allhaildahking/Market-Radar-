@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+from .storage import write_store
 
 log = logging.getLogger("market_radar.editorial")
 _QUEUE = asyncio.Queue(maxsize=300)
@@ -86,7 +87,7 @@ async def editorial_rewrite_worker(session, store, hub):
             current["summary"] = summary
             current["editorial_rewrite_status"] = "complete"
             current["editorial_rewrite_model"] = model
-            await store.write("update_item", current)
+            await write_store(store, "update_item", current)
             await hub.publish("story_update", current)
         except asyncio.CancelledError:
             raise
