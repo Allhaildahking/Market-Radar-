@@ -36,3 +36,13 @@ def test_x_bridge_429_uses_long_bounded_retry_after():
 def test_x_bridge_blocked_endpoint_uses_six_hour_cooldown():
     assert _bridge_retry_delay(403) == 21600
     assert _bridge_retry_delay(404) == 21600
+
+
+
+def test_social_statement_headline_preserves_words_and_adds_attribution():
+    from market_radar.x_intel import attributed_statement_title
+
+    statement = "JUST IN: Jupiter has life 🚀"
+    headline = attributed_statement_title("elonmusk", statement, "x")
+    assert headline == "“JUST IN: Jupiter has life 🚀” — Elon Musk says"
+    assert attributed_statement_title("example.bsky.social", statement, "bluesky").endswith("— @example.bsky.social says")
