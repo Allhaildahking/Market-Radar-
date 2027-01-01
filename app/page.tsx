@@ -40,7 +40,7 @@ export default function Home(){
  const filtered=useMemo(()=>allStories.filter(s=>(category==="All"||s.category===category)&&s.score>=importance&&(!query||[s.headline,s.source,...s.tickers].join(" ").toLowerCase().includes(query.toLowerCase()))&&(!activeFeedQuery||matchesFeedQuery(s,activeFeedQuery))),[category,importance,query,activeFeedQuery,liveStories]);
 
  useMarketRadar({
-  browserTimeZone, setConnection, setDeliveryMs, setLiveStories, setLiveCalendar,
+  browserTimeZone, setLiveStories, setLiveCalendar,
   setLiveLiquidations, setLivePrices, setLiquidationSummary,
  });
 
