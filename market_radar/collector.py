@@ -251,6 +251,9 @@ class Collector:
                                 candidate = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")), fetched_at=fetched_at)
                                 if candidate and feed.get("discovery_layer"):
                                     candidate["discovery_layer"] = feed["discovery_layer"]
+                                    candidate["discovery_timestamp"] = candidate.get("published")
+                                    candidate["source_timestamp"] = None
+                                    candidate["publication_time_type"] = "discovery_indexed_at"
                                 if candidate and feed.get("publisher_from_entry"):
                                     publisher = clean_text((entry.get("source") or {}).get("title") or "", 100)
                                     if publisher:
@@ -331,6 +334,12 @@ class Collector:
                     item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")), fetched_at=fetched_at)
                     if item and feed.get("discovery_layer"):
                         item["discovery_layer"] = feed["discovery_layer"]
+                        item["discovery_timestamp"] = item.get("published")
+                        item["source_timestamp"] = None
+                        item["publication_time_type"] = "discovery_indexed_at"
+                        item["discovery_timestamp"] = item.get("published")
+                        item["source_timestamp"] = None
+                        item["publication_time_type"] = "discovery_indexed_at"
                     if item and feed.get("publisher_from_entry"):
                         publisher = clean_text((entry.get("source") or {}).get("title") or "", 100)
                         if publisher:
