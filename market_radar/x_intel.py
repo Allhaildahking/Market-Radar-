@@ -50,7 +50,7 @@ def attributed_statement_title(handle, text, platform="social"):
     statement = str(text or "").strip()
     if not statement:
         return f"@{author} posted an update" if author else "Social post"
-    speaker = "Elon Musk" if platform == "x-official" and author.casefold() == "elonmusk" else ("@" + author if author else "The account")
+    speaker = "@" + author if author else "The account"
     return f"“{statement}” — {speaker} says"
 
 
@@ -150,7 +150,6 @@ class XIntel:
                             continue
                         item["link"] = _original_x_url(item.get("link"))
                         item["original_x_text"] = (item.get("summary") or item.get("title") or "").strip()
-                        is_official = False
                         item["title"] = attributed_statement_title(handle, item["original_x_text"], "x")
                         item.update({
                             "category": "Social",
@@ -160,12 +159,10 @@ class XIntel:
                             "source_timestamp": published,
                             "source_freshness": "timestamped_feed_entry",
                         })
-                        event = source_event(item, "configured_official_x_account" if is_official else "x_watchlist_account")
-                        event["account_class"] = "configured_official" if is_official else "watchlist"
-                        event["verification_status"] = "ACCOUNT_CONFIGURED_AS_OFFICIAL_SOURCE" if is_official else "SOURCE_ATTRIBUTED_COMMENTARY"
-                        event["priority_source"] = is_official
-                        if is_official:
-                            event["priority_reason"] = "Configured official primary-source account"
+                        event = source_event(item, "x_watchlist_account")
+                        event["account_class"] = "watchlist"
+                        event["verification_status"] = "SOURCE_ATTRIBUTED_COMMENTARY"
+                        event["priority_source"] = False
                         await publish_source_event(event, self.store, self.hub)
                         if self.discovery:
                             self.discovery.enqueue(event)
@@ -223,7 +220,6 @@ class XIntel:
             "watchlist_configured": bool(self.handles),
             "configuration_message": message,
             "handles": self.handles if self.enabled else [],
-            "configured_official_handles": [],
             "interval_seconds": self.interval,
             "max_age_hours": self.max_age_hours,
             "last_success": self.last_success,
