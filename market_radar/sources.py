@@ -24,13 +24,11 @@ FEEDS = [
     {"name": "Al Jazeera English", "url": "https://www.aljazeera.com/xml/rss/all.xml", "category": "world_news"},
     {"name": "The Guardian World", "url": "https://www.theguardian.com/world/rss", "category": "world_news"},
     {"name": "Deutsche Welle", "url": "https://rss.dw.com/xml/rss-en-all", "category": "world_news"},
-    # Additional high-volume publisher feeds. Fox RSS terms require direct article links
-    # and prohibit editing its RSS content, so preserve its supplied headline/summary.
-    {"name": "Fox News World", "url": "https://moxie.foxnews.com/google-publisher/world.xml", "category": "world_news", "preserve_source_copy": True},
-    {"name": "Fox News Latest", "url": "https://moxie.foxnews.com/google-publisher/latest.xml", "category": "world_news", "preserve_source_copy": True},
+    # High-volume publisher and secondary discovery feeds.
     {"name": "Daily Mail World & News", "url": "https://www.dailymail.co.uk/news/index.rss", "category": "world_news"},
-    # CNN's legacy RSS feeds are stale; use site-filtered Google News discovery instead.
-    {"name": "CNN (Google News discovery)", "url": "https://news.google.com/rss/search?q=site%3Acnn.com+when%3A1d&hl=en-US&gl=US&ceid=US:en", "category": "world_news", "discovery_layer": "secondary"},
+    # CNN's legacy RSS feeds are stale. Google News is a secondary discovery layer.
+    {"name": "CNN (Google News discovery)", "url": "https://news.google.com/rss/search?q=site%3Acnn.com+when%3A1d&hl=en-US&gl=US&ceid=US:en", "category": "world_news", "discovery_layer": "secondary", "publisher_from_entry": True},
+    {"name": "Fox News (Google News discovery)", "url": "https://news.google.com/rss/search?q=site%3Afoxnews.com+when%3A1d&hl=en-US&gl=US&ceid=US:en", "category": "world_news", "discovery_layer": "secondary", "publisher_from_entry": True},
     {"name": "CNBC Markets", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069", "category": "markets_news"},
     {"name": "CNBC Economy", "url": "https://www.cnbc.com/id/20910258/device/rss/rss.html", "category": "markets_news"},
     {"name": "FXStreet", "url": "https://www.fxstreet.com/rss/news", "category": "markets_news"},
