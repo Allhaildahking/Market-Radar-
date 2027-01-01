@@ -11,6 +11,7 @@ from .postgres_storage import PostgresStore
 from .telegram import Telegram, telegram_outbox_worker
 from .stream import EventHub
 from .bluesky_intel import BlueskyIntel
+from .x_intel import XIntel
 from .calendar import economic_calendar, is_valid_calendar_event
 from .bls_release import bls_employment_release_worker
 from .bls_indicators import run_bls_principal_indicators
@@ -163,6 +164,7 @@ async def run():
                               user_agent=config.USER_AGENT)
         gdelt = GDELTDiscovery(session, store, hub)
         social_intel = BlueskyIntel(session, store, hub, gdelt)
+        x_intel = XIntel(session, store, hub, gdelt)
         scraper = PublicAnnouncementScraper(session, store, hub)
         liquidation_tracker = LiquidationTracker()
         restored_liquidations = liquidation_tracker.restore(
@@ -200,6 +202,9 @@ async def run():
             ("market-tick-audit", lambda: market_tick_snapshot_worker(hub, store)),
             ("market-event-writer", lambda: market_event_worker(market_event_queue, store, hub, telegram, config.MIN_ALERT_LEVEL)),
         ]
+        if x_intel.enabled:
+            task_specs.append(("x-watchlist-intelligence", lambda: x_intel.run()))
+            log.info("X watchlist ingestion enabled for %d configured handles", len(x_intel.handles))
         tasks = [_supervised_task(name, factory, hub) for name, factory in task_specs]
         websocket_feeds = load_websocket_feeds()
         if websocket_feeds:
