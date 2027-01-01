@@ -79,7 +79,7 @@ async def gnews_worker(session, store, hub):
     if not api_key:
         log.info("GNews provider is not configured")
         return
-    interval = max(90, int(os.getenv("GNEWS_POLL_INTERVAL_SECONDS", "900")))
+    interval = max(90, int(os.getenv("GNEWS_POLL_INTERVAL_SECONDS", "1000")))
     max_articles = max(1, min(25, int(os.getenv("GNEWS_MAX_ARTICLES", "10"))))
     category = os.getenv("GNEWS_CATEGORY", "general").strip() or "general"
     query = os.getenv("GNEWS_QUERY", DEFAULT_QUERY).strip()[:200]
