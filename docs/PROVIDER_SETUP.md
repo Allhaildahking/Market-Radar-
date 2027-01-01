@@ -29,7 +29,7 @@ Optional: set `GNEWS_QUERY` to adjust the search terms. The default query covers
 
 A 100-second interval uses about 864 requests/day, below the Essential plan's 1,000-request daily limit. Do not lower it without checking your plan quota.
 
-For a Free-plan integration test only, use `GNEWS_POLL_INTERVAL_SECONDS=900` and `GNEWS_MAX_ARTICLES=10`. That stays below 100 requests/day, but the 12-hour delay makes it unsuitable for live news.
+For a Free-plan integration test only, use `GNEWS_POLL_INTERVAL_SECONDS=1000` and `GNEWS_MAX_ARTICLES=10`. That stays below 100 requests/day, but the 12-hour delay makes it unsuitable for live news.
 
 ### 3. Keep the key private
 
