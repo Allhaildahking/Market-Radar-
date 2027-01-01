@@ -30,3 +30,10 @@ def test_open_source_discovered_official_and_fx_feeds_are_configured():
 def test_federal_reserve_primary_feed_uses_https():
     feeds = {feed["name"]: feed for feed in FEEDS}
     assert feeds["Federal Reserve"]["url"].startswith("https://")
+
+
+def test_additional_global_publishers_and_discovery_feeds_are_configured():
+    feeds = {feed["name"]: feed for feed in FEEDS}
+    assert feeds["Daily Mail World & News"]["category"] == "world_news"
+    assert feeds["CNN (Google News discovery)"]["discovery_layer"] == "secondary"
+    assert feeds["Fox News (Google News discovery)"]["discovery_layer"] == "secondary"

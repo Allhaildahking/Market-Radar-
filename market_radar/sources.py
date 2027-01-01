@@ -24,6 +24,16 @@ FEEDS = [
     {"name": "Al Jazeera English", "url": "https://www.aljazeera.com/xml/rss/all.xml", "category": "world_news"},
     {"name": "The Guardian World", "url": "https://www.theguardian.com/world/rss", "category": "world_news"},
     {"name": "Deutsche Welle", "url": "https://rss.dw.com/xml/rss-en-all", "category": "world_news"},
+    # High-volume publisher and secondary discovery feeds.
+    {"name": "Daily Mail World & News", "url": "https://www.dailymail.co.uk/news/index.rss", "category": "world_news"},
+    # CNN's legacy RSS feeds are stale. Google News is a secondary discovery layer.
+    {"name": "CNN (Google News discovery)", "url": "https://news.google.com/rss/search?q=site%3Acnn.com+when%3A1d&hl=en-US&gl=US&ceid=US:en", "category": "world_news", "discovery_layer": "secondary", "publisher_from_entry": True, "poll_interval_seconds": 60},
+    {"name": "Fox News (Google News discovery)", "url": "https://news.google.com/rss/search?q=site%3Afoxnews.com+when%3A1d&hl=en-US&gl=US&ceid=US:en", "category": "world_news", "discovery_layer": "secondary", "publisher_from_entry": True, "poll_interval_seconds": 60},
+    {"name": "Reuters (Google News discovery)", "url": "https://news.google.com/rss/search?q=site%3Areuters.com+when%3A1d&hl=en-US&gl=US&ceid=US:en", "category": "world_news", "discovery_layer": "secondary", "publisher_from_entry": True, "poll_interval_seconds": 60},
+    {"name": "Associated Press (Google News discovery)", "url": "https://news.google.com/rss/search?q=site%3Aapnews.com+when%3A1d&hl=en-US&gl=US&ceid=US:en", "category": "world_news", "discovery_layer": "secondary", "publisher_from_entry": True, "poll_interval_seconds": 60},
+    {"name": "Axios (Google News discovery)", "url": "https://news.google.com/rss/search?q=site%3Aaxios.com+when%3A1d&hl=en-US&gl=US&ceid=US:en", "category": "world_news", "discovery_layer": "secondary", "publisher_from_entry": True, "poll_interval_seconds": 60},
+    {"name": "Politico (Google News discovery)", "url": "https://news.google.com/rss/search?q=site%3Apolitico.com+when%3A1d&hl=en-US&gl=US&ceid=US:en", "category": "world_news", "discovery_layer": "secondary", "publisher_from_entry": True, "poll_interval_seconds": 60},
+    {"name": "NPR News", "url": "https://feeds.npr.org/1001/rss.xml", "category": "world_news"},
     {"name": "CNBC Markets", "url": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=15839069", "category": "markets_news"},
     {"name": "CNBC Economy", "url": "https://www.cnbc.com/id/20910258/device/rss/rss.html", "category": "markets_news"},
     {"name": "FXStreet", "url": "https://www.fxstreet.com/rss/news", "category": "markets_news"},

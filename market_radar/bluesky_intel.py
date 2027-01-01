@@ -18,7 +18,7 @@ from .classifier import is_market_relevant
 from .cross_source import publish_source_event
 from .intelligence import source_event
 from .latency import metrics
-from .x_intel import rewrite_x_headline
+from .x_intel import attributed_statement_title
 
 log = logging.getLogger("market_radar.bluesky")
 API_HOSTS = ("https://api.bsky.app/xrpc/app.bsky.feed.searchPosts", "https://public.api.bsky.app/xrpc/app.bsky.feed.searchPosts")
@@ -63,7 +63,7 @@ def normalize_bluesky_post(post):
     return {
         "id": "bluesky:" + digest,
         "source": "Bluesky @" + handle,
-        "title": rewrite_x_headline(text),
+        "title": attributed_statement_title(handle, text, "bluesky"),
         "summary": text[:2000],
         "link": url,
         "source_url": url,

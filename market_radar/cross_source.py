@@ -5,6 +5,7 @@ from .storage import write_store
 from .latency import metrics
 from .classifier import classify, apply_event_evolution_score, LEVELS
 from .story_analysis import analyze_story
+from .editorial_rewriter import enqueue as enqueue_editorial_rewrite
 from .telegram import telegram_alert_eligibility
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -31,6 +32,10 @@ def _similarity(left, right):
 
 def _timestamp(item):
     """Return publisher-supplied chronology only; ingestion time is not publication time."""
+    if item.get("publication_time_type") == "discovery_indexed_at" and not (
+        item.get("source_timestamp") or item.get("source_published_at")
+    ):
+        return None
     for field in ("source_timestamp", "source_published_at", "published"):
         value = item.get(field)
         if not value:
@@ -43,6 +48,49 @@ def _timestamp(item):
         except (TypeError, ValueError):
             continue
     return None
+
+
+_NEGATIVE_CLAIM = re.compile(r"\b(denies?|denied|rejects?|rejected|disputes?|disputed|not|no|never|false|won't|wouldn't|did not|has not|isn't|doesn't|failed to)\b", re.I)
+_POSITIVE_CLAIM = re.compile(r"\b(confirms?|confirmed|approves?|approved|accepts?|accepted|agrees?|agreed|signs?|signed|completes?|completed|reaches?|reached|passes?|passed|backs?|backed|supports?|supported|succeeds?|succeeded|wins?|won|launches?|launched|opens?|opened)\b", re.I)
+_STOPWORDS = {"the", "and", "for", "with", "from", "that", "this", "says", "said", "after", "before", "into", "over", "under", "about", "officials", "report", "reports"}
+
+
+def find_conflicting_reports(item, store, max_age_hours=24, limit=5):
+    """Flag plausible opposite claims for human review; never choose a winner."""
+    title = str(item.get("title") or "")
+    own_source = item.get("source")
+    own_time = _timestamp(item)
+    if own_time is None:
+        return []
+    own_tokens = _tokens(title) - _STOPWORDS
+    own_negative = bool(_NEGATIVE_CLAIM.search(title))
+    own_positive = bool(_POSITIVE_CLAIM.search(title)) and not own_negative
+    if not own_tokens or not (own_negative or own_positive):
+        return []
+    matches = []
+    for candidate in store.latest_items(250):
+        if candidate.get("id") == item.get("id") or candidate.get("source") == own_source:
+            continue
+        candidate_time = _timestamp(candidate)
+        if candidate_time is None or abs((own_time - candidate_time).total_seconds()) > max_age_hours * 3600:
+            continue
+        candidate_title = str(candidate.get("title") or "")
+        candidate_tokens = _tokens(candidate_title) - _STOPWORDS
+        shared = own_tokens & candidate_tokens
+        if len(shared) < 2:
+            continue
+        candidate_negative = bool(_NEGATIVE_CLAIM.search(candidate_title))
+        candidate_positive = bool(_POSITIVE_CLAIM.search(candidate_title)) and not candidate_negative
+        opposite = (own_negative and candidate_positive and not candidate_negative) or (own_positive and candidate_negative and not candidate_positive)
+        if not opposite:
+            continue
+        matches.append({
+            "id": candidate.get("id"), "source": candidate.get("source"),
+            "title": candidate_title, "url": candidate.get("source_url") or candidate.get("link"),
+            "timestamp": candidate.get("source_timestamp") or candidate.get("published"),
+            "shared_terms": sorted(shared)[:8],
+        })
+    return matches[:limit]
 
 
 def find_related(item, store, threshold=0.42, limit=5, max_age_hours=72):
@@ -119,6 +167,11 @@ async def publish_source_event(item, store, hub):
     # A failed outbox write therefore rolls back the story insert too; a duplicate
     # delivery cannot strand a story without its notification.
     related = find_related(item, store)
+    conflicts = find_conflicting_reports(item, store)
+    if conflicts:
+        item["editorial_review_required"] = True
+        item["editorial_review_reason"] = "Sources published opposing claims about a shared event."
+        item["conflicting_reports"] = conflicts
     cross_source_duplicate = any(float(row.get("similarity") or 0) >= 0.65 for row in related)
     alert_allowed, alert_reason, official_release = telegram_alert_eligibility(item)
     item["telegram_alert_policy"] = {"eligible": alert_allowed, "reason": alert_reason, "official_release": official_release}
@@ -158,10 +211,28 @@ async def publish_source_event(item, store, hub):
         inserted = await write_store(store, "save_item", item)
     if inserted is False:
         return None
+    enqueue_editorial_rewrite(item)
     await hub.publish("news", item)
     if item.get("release_metrics"):
         from .calendar import attach_release_metrics_to_calendar
         await attach_release_metrics_to_calendar(hub, item)
+    if conflicts:
+        for conflict in conflicts:
+            prior = next((row for row in store.latest_items(250) if row.get("id") == conflict.get("id")), None)
+            if not prior:
+                continue
+            existing = list(prior.get("conflicting_reports") or [])
+            if not any(row.get("id") == item.get("id") for row in existing):
+                existing.append({
+                    "id": item.get("id"), "source": item.get("source"), "title": item.get("title"),
+                    "url": item.get("source_url") or item.get("link"),
+                    "timestamp": item.get("source_timestamp") or item.get("published"),
+                })
+                prior["conflicting_reports"] = existing[-5:]
+                prior["editorial_review_required"] = True
+                prior["editorial_review_reason"] = "Sources published opposing claims about a shared event."
+                await write_store(store, "update_item", prior)
+                await hub.publish("story_update", prior)
     if not related:
         return item
     def development_type(title):

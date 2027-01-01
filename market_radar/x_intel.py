@@ -44,6 +44,16 @@ def rewrite_x_headline(title, summary=""):
     return raw[:220] if raw else (summary or "Market update")[:220]
 
 
+def attributed_statement_title(handle, text, platform="social"):
+    """Keep a social post verbatim and attach its account attribution."""
+    author = str(handle or "").strip().lstrip("@")
+    statement = str(text or "").strip()
+    if not statement:
+        return f"@{author} posted an update" if author else "Social post"
+    speaker = "@" + author if author else "The account"
+    return f"“{statement}” — {speaker} says"
+
+
 def _original_x_url(value):
     """Convert known Nitter mirror links to the corresponding X URL."""
     parts = urlsplit((value or "").strip())
@@ -70,7 +80,7 @@ class XIntel:
         self.discovery = discovery
         self.template = os.getenv("X_RSS_BRIDGE_URL", "").strip()
         self.handles = [x.strip().lstrip("@") for x in os.getenv("X_WATCHLIST", "").split(",") if x.strip()]
-        self.official_handles = {x.strip().lstrip("@").lower() for x in os.getenv("X_OFFICIAL_HANDLES", "").split(",") if x.strip()}
+        # RSS bridge account labels are not identity proof; never promote a handle to a named public figure.
         self.interval = max(5, int(os.getenv("X_POLL_INTERVAL_SECONDS", "15")))
         self.max_age_hours = max(1, int(os.getenv("X_MAX_AGE_HOURS", "24")))
         self.enabled = bool(
@@ -139,23 +149,20 @@ class XIntel:
                         if self.store.has_seen(item["id"]):
                             continue
                         item["link"] = _original_x_url(item.get("link"))
-                        item["original_x_text"] = item.get("title", "")
-                        item["title"] = rewrite_x_headline(item.get("title", ""), item.get("summary", ""))
+                        item["original_x_text"] = (item.get("summary") or item.get("title") or "").strip()
+                        item["title"] = attributed_statement_title(handle, item["original_x_text"], "x")
                         item.update({
                             "category": "Social",
                             "platform": "x",
                             "author": handle,
                             "source_url": item["link"],
                             "source_timestamp": published,
-                            "source_freshness": "original_timestamp_verified",
+                            "source_freshness": "timestamped_feed_entry",
                         })
-                        is_official = handle.lower() in self.official_handles
-                        event = source_event(item, "configured_official_x_account" if is_official else "x_watchlist_account")
-                        event["account_class"] = "configured_official" if is_official else "watchlist"
-                        event["verification_status"] = "ACCOUNT_CONFIGURED_AS_OFFICIAL_SOURCE" if is_official else "SOURCE_ATTRIBUTED_COMMENTARY"
-                        event["priority_source"] = is_official
-                        if is_official:
-                            event["priority_reason"] = "Configured official primary-source account"
+                        event = source_event(item, "x_watchlist_account")
+                        event["account_class"] = "watchlist"
+                        event["verification_status"] = "SOURCE_ATTRIBUTED_COMMENTARY"
+                        event["priority_source"] = False
                         await publish_source_event(event, self.store, self.hub)
                         if self.discovery:
                             self.discovery.enqueue(event)
@@ -213,7 +220,6 @@ class XIntel:
             "watchlist_configured": bool(self.handles),
             "configuration_message": message,
             "handles": self.handles if self.enabled else [],
-            "configured_official_handles": sorted(self.official_handles),
             "interval_seconds": self.interval,
             "max_age_hours": self.max_age_hours,
             "last_success": self.last_success,

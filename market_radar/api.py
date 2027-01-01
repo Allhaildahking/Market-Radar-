@@ -30,6 +30,22 @@ _NEWS_ENRICHMENT_CACHE = OrderedDict()
 _NEWS_ENRICHMENT_CACHE_LOCK = RLock()
 _NEWS_ENRICHMENT_CACHE_MAX = 2500
 
+def _news_publication_epoch(item):
+    """Sort by the publisher's original publication time, not arrival/update time."""
+    # Prefer the publisher timestamp, but fall back if it is malformed.
+    for value in (item.get("source_timestamp"), item.get("published")):
+        if not value:
+            continue
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.timestamp()
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return float("-inf")
+
+
 def _origin_allowed(origin):
     return not origin or origin.rstrip("/") in _ALLOWED
 
@@ -224,7 +240,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
                  if item.get("event_type") != "macro_release_snapshot"]
         # Publisher time is the only chronology suitable for the public feed.
         # Undated bootstrap records deliberately sort behind every dated story.
-        items.sort(key=lambda item: item.get("source_timestamp") or item.get("published") or "", reverse=True)
+        items.sort(key=_news_publication_epoch, reverse=True)
         capped = items[:min(200, max(1, limit))]
         # Keep the rich story drawer data, but only enrich the rows returned.
         for item in capped:
@@ -266,7 +282,7 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
                 "id", "source", "title", "summary", "link", "published", "detected", "source_timestamp",
                 "source_url", "author", "source_author", "category", "feed_category", "platform",
                 "transport", "verification_status", "publication_status", "first_seen_at", "timestamps",
-                "updated_at", "source_fallback", "is_original_source", "related_coverage", "coverage_count",
+                "updated_at", "source_title", "source_summary", "editorial_rewrite_status", "editorial_rewrite_model", "source_fallback", "is_original_source", "discovery_layer", "discovery_timestamp", "publication_time_type", "related_coverage", "coverage_count", "conflicting_reports", "editorial_review_required", "editorial_review_reason",
                 "historical_seed", "stale_archive", "bootstrap_snapshot", "release_metrics", "event_type",
                 "event_key", "dedupe_key", "priority_source", "priority_reason", "source_type",
             }}
@@ -290,10 +306,10 @@ def build_app(hub, store, collector, xintel, gdelt=None, scraper=None):
 
     async def news_cache_worker():
         while True:
-            # SSE delivers new stories immediately. This REST snapshot is only
-            # the reconnect/replay-gap fallback; a 60-second refresh avoids
-            # repeatedly competing with requests for the single Render CPU.
-            await asyncio.sleep(60)
+            # SSE delivers stories immediately. Keep the REST recovery snapshot
+            # fresh without rebuilding it on every request.
+            refresh_seconds = max(5, int(os.getenv("NEWS_CACHE_REFRESH_SECONDS", "10")))
+            await asyncio.sleep(refresh_seconds)
             try:
                 await refresh_news_cache()
             except asyncio.CancelledError:

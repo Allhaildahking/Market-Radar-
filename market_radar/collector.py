@@ -109,7 +109,7 @@ def normalize(source: str, entry: dict, transport="rss", is_original_source=Fals
     event = market_event(
         source=source, transport=transport, title=title, url=link or None,
         published_at=published_dt, detected_at=now,
-        payload={"summary": summary, "delay": f"{delay:.1f}s" if delay is not None else None,
+        payload={"summary": summary, "author": clean_text(entry.get("author") or entry.get("dc_creator") or "", 120) or None, "delay": f"{delay:.1f}s" if delay is not None else None,
                  "timestamps": {"published": published_dt.isoformat() if published_dt else None,
                                 "first_seen": now.isoformat(), "fetched": fetched_stamp,
                                 "classified": datetime.now(timezone.utc).isoformat()},
@@ -249,6 +249,14 @@ class Collector:
                                 parsed_mirror = feedparser.parse(mirror_body)
                             for entry in reversed(parsed_mirror.entries):
                                 candidate = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")), fetched_at=fetched_at)
+                                if candidate and feed.get("discovery_layer"):
+                                    candidate["discovery_layer"] = feed["discovery_layer"]
+                                    candidate["discovery_timestamp"] = candidate.get("published")
+                                    candidate["source_timestamp"] = None
+                                    candidate["publication_time_type"] = "discovery_indexed_at"
+                                if candidate and feed.get("publisher_from_entry"):
+                                    publisher = clean_text((entry.get("source") or {}).get("title") or "", 100)
+                                    candidate["source"] = publisher or "Google News discovery"
                                 if candidate and published_is_fresh(candidate.get("published"), max_age_hours=72):
                                     candidate["release_metrics"] = parse_bls_release_metrics(candidate["title"], clean_text(entry.get("summary", ""), 5000))
                                     candidate["source_fallback"] = "publisher_rss_fallback"
@@ -323,6 +331,14 @@ class Collector:
                 archived = 0
                 for entry in reversed(entries):
                     item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")), fetched_at=fetched_at)
+                    if item and feed.get("discovery_layer"):
+                        item["discovery_layer"] = feed["discovery_layer"]
+                        item["discovery_timestamp"] = item.get("published")
+                        item["source_timestamp"] = None
+                        item["publication_time_type"] = "discovery_indexed_at"
+                    if item and feed.get("publisher_from_entry"):
+                        publisher = clean_text((entry.get("source") or {}).get("title") or "", 100)
+                        item["source"] = publisher or "Google News discovery"
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
@@ -348,6 +364,17 @@ class Collector:
                 self.bootstrapped.add(name)
                 for entry in reversed(entries):
                     item = normalize(name, entry, is_original_source=bool(feed.get("is_original_source")), fetched_at=fetched_at)
+                    if item and feed.get("preserve_source_copy"):
+                        item["preserve_source_copy"] = True
+                    if item and feed.get("discovery_layer"):
+                        item["discovery_layer"] = feed["discovery_layer"]
+                        item["discovery_timestamp"] = item.get("published")
+                        item["source_timestamp"] = None
+                        item["publication_time_type"] = "discovery_indexed_at"
+                    if item and feed.get("publisher_from_entry"):
+                        publisher = clean_text((entry.get("source") or {}).get("title") or "", 100)
+                        if publisher:
+                            item["source"] = publisher
                     if not item or self.store.has_seen(item["id"]):
                         continue
                     if name.startswith("US BLS"):
@@ -364,8 +391,7 @@ class Collector:
             elapsed = (time.perf_counter() - started) * 1000
             metrics.record("rss_fetch_parse_publish", elapsed)
             self._set_source_health(name, "ok", last_success=datetime.now(timezone.utc).isoformat(),
-                last_ms=round(elapsed, 2), entries=len(entries),
-                published_or_seeded=sum(1 for entry in entries if normalize(name, entry, is_original_source=bool(feed.get("is_original_source"))) is not None))
+                last_ms=round(elapsed, 2), entries=len(entries))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -380,8 +406,15 @@ class Collector:
                 last_success=self.source_health.get(name, {}).get("last_success"))
 
     async def run_forever(self):
-        log.info("Starting %d feeds; interval=%ss", len(self.feeds), self.interval)
-        while True:
-            started = time.perf_counter()
-            await asyncio.gather(*(self.poll_one(feed) for feed in self.feeds))
-            await asyncio.sleep(max(0.5, self.interval - (time.perf_counter() - started)))
+        log.info("Starting %d independent feeds; interval=%ss", len(self.feeds), self.interval)
+
+        async def poll_loop(feed):
+            # A slow or rate-limited publisher must not delay every other feed.
+            while True:
+                interval = max(self.interval, float(feed.get("poll_interval_seconds", self.interval)))
+                started = time.monotonic()
+                await self.poll_one(feed)
+                elapsed = time.monotonic() - started
+                await asyncio.sleep(max(0.5, interval - elapsed))
+
+        await asyncio.gather(*(poll_loop(feed) for feed in self.feeds))
