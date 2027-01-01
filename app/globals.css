@@ -881,3 +881,7 @@ button, input, textarea, select { color-scheme: light; }
 .end-stream {
   color: var(--muted, #737373);
 }
+
+.liquidation-live {
+  display: none !important;
+}
