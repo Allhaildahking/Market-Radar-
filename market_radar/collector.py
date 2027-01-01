@@ -393,8 +393,7 @@ class Collector:
             elapsed = (time.perf_counter() - started) * 1000
             metrics.record("rss_fetch_parse_publish", elapsed)
             self._set_source_health(name, "ok", last_success=datetime.now(timezone.utc).isoformat(),
-                last_ms=round(elapsed, 2), entries=len(entries),
-                published_or_seeded=sum(1 for entry in entries if normalize(name, entry, is_original_source=bool(feed.get("is_original_source"))) is not None))
+                last_ms=round(elapsed, 2), entries=len(entries))
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -414,9 +413,10 @@ class Collector:
         async def poll_loop(feed):
             # A slow or rate-limited publisher must not delay every other feed.
             while True:
+                interval = max(self.interval, float(feed.get("poll_interval_seconds", self.interval)))
                 started = time.monotonic()
                 await self.poll_one(feed)
                 elapsed = time.monotonic() - started
-                await asyncio.sleep(max(0.5, self.interval - elapsed))
+                await asyncio.sleep(max(0.5, interval - elapsed))
 
         await asyncio.gather(*(poll_loop(feed) for feed in self.feeds))
