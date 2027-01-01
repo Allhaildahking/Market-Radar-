@@ -5,6 +5,7 @@ from .storage import write_store
 from .latency import metrics
 from .classifier import classify, apply_event_evolution_score, LEVELS
 from .story_analysis import analyze_story
+from .editorial_rewriter import enqueue as enqueue_editorial_rewrite
 from .telegram import telegram_alert_eligibility
 from datetime import datetime, timezone
 from urllib.parse import urlparse
@@ -206,6 +207,7 @@ async def publish_source_event(item, store, hub):
         inserted = await write_store(store, "save_item", item)
     if inserted is False:
         return None
+    enqueue_editorial_rewrite(item)
     await hub.publish("news", item)
     if item.get("release_metrics"):
         from .calendar import attach_release_metrics_to_calendar
