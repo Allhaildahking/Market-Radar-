@@ -95,12 +95,14 @@ async def gnews_worker(session, store, hub):
                     failures = min(failures + 1, 6)
                     delay = min(21600, max(interval, 900 * (2 ** (failures - 1))))
                     log.warning("GNews quota/access limit returned HTTP 403; pausing for %ss", delay)
+                    response.release()
                     await asyncio.sleep(delay)
                     continue
                 if response.status == 429:
                     failures = min(failures + 1, 6)
                     delay = min(3600, max(120, 60 * (2 ** (failures - 1))))
                     log.warning("GNews rate limit returned HTTP 429; pausing for %ss", delay)
+                    response.release()
                     await asyncio.sleep(delay)
                     continue
                 response.raise_for_status()
