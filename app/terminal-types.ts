@@ -13,11 +13,17 @@ export type Story = {
   breaking?: boolean;
   grouped?: number;
   source_url?: string;
+  source_title?: string;
+  source_summary?: string;
+  editorial_review_required?: boolean;
+  editorial_review_reason?: string;
+  conflicting_reports?: { id: string; source: string; title: string; url?: string; timestamp?: string; shared_terms?: string[] }[];
   author?: string;
   platform?: string;
   verification_status?: string;
   related_coverage?: { id: string; source: string; title: string; url: string; timestamp?: string; development_type?: string }[];
   coverage_count?: number;
+  editorial_rewrite_status?: string;
   importance_breakdown?: Record<string, number>;
   topics?: string[];
   source_role?: string;
