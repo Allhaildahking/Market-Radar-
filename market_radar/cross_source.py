@@ -32,6 +32,10 @@ def _similarity(left, right):
 
 def _timestamp(item):
     """Return publisher-supplied chronology only; ingestion time is not publication time."""
+    if item.get("publication_time_type") == "discovery_indexed_at" and not (
+        item.get("source_timestamp") or item.get("source_published_at")
+    ):
+        return None
     for field in ("source_timestamp", "source_published_at", "published"):
         value = item.get(field)
         if not value:
