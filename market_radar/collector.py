@@ -409,8 +409,14 @@ class Collector:
                 last_success=self.source_health.get(name, {}).get("last_success"))
 
     async def run_forever(self):
-        log.info("Starting %d feeds; interval=%ss", len(self.feeds), self.interval)
-        while True:
-            started = time.perf_counter()
-            await asyncio.gather(*(self.poll_one(feed) for feed in self.feeds))
-            await asyncio.sleep(max(0.5, self.interval - (time.perf_counter() - started)))
+        log.info("Starting %d independent feeds; interval=%ss", len(self.feeds), self.interval)
+
+        async def poll_loop(feed):
+            # A slow or rate-limited publisher must not delay every other feed.
+            while True:
+                started = time.monotonic()
+                await self.poll_one(feed)
+                elapsed = time.monotonic() - started
+                await asyncio.sleep(max(0.5, self.interval - elapsed))
+
+        await asyncio.gather(*(poll_loop(feed) for feed in self.feeds))
