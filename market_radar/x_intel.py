@@ -80,7 +80,7 @@ class XIntel:
         self.discovery = discovery
         self.template = os.getenv("X_RSS_BRIDGE_URL", "").strip()
         self.handles = [x.strip().lstrip("@") for x in os.getenv("X_WATCHLIST", "").split(",") if x.strip()]
-        self.official_handles = {x.strip().lstrip("@").lower() for x in os.getenv("X_OFFICIAL_HANDLES", "").split(",") if x.strip()}
+        # RSS bridge account labels are not identity proof; never promote a handle to a named public figure.
         self.interval = max(5, int(os.getenv("X_POLL_INTERVAL_SECONDS", "15")))
         self.max_age_hours = max(1, int(os.getenv("X_MAX_AGE_HOURS", "24")))
         self.enabled = bool(
@@ -150,10 +150,8 @@ class XIntel:
                             continue
                         item["link"] = _original_x_url(item.get("link"))
                         item["original_x_text"] = item.get("title", "")
-                        is_official = handle.lower() in self.official_handles
-                        item["title"] = attributed_statement_title(
-                            handle, item["original_x_text"], "x-official" if is_official else "x"
-                        )
+                        is_official = False
+                        item["title"] = attributed_statement_title(handle, item["original_x_text"], "x")
                         item.update({
                             "category": "Social",
                             "platform": "x",
@@ -225,7 +223,7 @@ class XIntel:
             "watchlist_configured": bool(self.handles),
             "configuration_message": message,
             "handles": self.handles if self.enabled else [],
-            "configured_official_handles": sorted(self.official_handles),
+            "configured_official_handles": [],
             "interval_seconds": self.interval,
             "max_age_hours": self.max_age_hours,
             "last_success": self.last_success,
