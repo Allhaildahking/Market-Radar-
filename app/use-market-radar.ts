@@ -12,8 +12,6 @@ async function fetchJson(url: string) {
 
 type HookArgs = {
   browserTimeZone: string;
-  setConnection: Dispatch<SetStateAction<string>>;
-  setDeliveryMs: Dispatch<SetStateAction<number | null>>;
   setLiveStories: Dispatch<SetStateAction<Story[]>>;
   setLiveCalendar: Dispatch<SetStateAction<any[]>>;
   setLiveLiquidations: Dispatch<SetStateAction<any[]>>;
@@ -23,8 +21,6 @@ type HookArgs = {
 
 export function useMarketRadar({
   browserTimeZone,
-  setConnection,
-  setDeliveryMs,
   setLiveStories,
   setLiveCalendar,
   setLiveLiquidations,
@@ -54,7 +50,7 @@ export function useMarketRadar({
   void loadGoldQuote();
   const goldQuoteTimer=window.setInterval(()=>{void loadGoldQuote();},30000);
   const base=process.env.NEXT_PUBLIC_MARKET_RADAR_API_URL;
-  if(!base){setConnection("DEMO MODE");return ()=>{alive=false;window.clearInterval(goldQuoteTimer);};}
+  if(!base){return ()=>{alive=false;window.clearInterval(goldQuoteTimer);};}
   const mapScore=(x:any)=>{if(x.scoring_model==="weighted_v2"&&Number.isFinite(Number(x.score)))return Math.max(0,Math.min(100,Number(x.score)));return ({CRITICAL:95,HIGH:80,MEDIUM:55,LOW:30} as Record<string,number>)[String(x.level)]??50;};
   const isValidCalendarEvent=(event:any)=>{
    const title=String(event?.title||"").trim();
@@ -73,7 +69,6 @@ export function useMarketRadar({
    const status = raw?.status === "closed" ? "closed" : age===null?"unverified":age>maxAge?"stale":"live";
    return {...raw,quoteAgeSeconds:age,quoteReceivedAt:Date.now(),status};
   };
-  const measureEvent=(raw:any)=>{if(raw?._radar_emitted_at){const ms=Math.max(0,Date.now()-Number(raw._radar_emitted_at)*1000);if(alive)setDeliveryMs(ms);}return raw;};
   const mapStory=(x:any):Story=>{
    const historical=Boolean(x.is_historical||x.historical_seed||x.stale_archive);
    // Always display the publisher timestamp; detection time is internal metadata, not publication time.
@@ -84,15 +79,12 @@ export function useMarketRadar({
    return {id:stableStoryId(String(x.id||x.link||Date.now())),time,timestamp:validTimestamp?timestamp:undefined,isHistorical:historical,source:x.source||"Market Radar",category:x.category||"Finance",score:mapScore(x),headline:x.title||"Untitled headline",summary:x.summary||"",tickers:x.assets||[],breaking:x.level==="CRITICAL",source_url:x.source_url||x.link,author:x.author||x.source_author,platform:x.platform,verification_status:x.verification_status,related_coverage:x.related_coverage||[],coverage_count:x.coverage_count||0,conflicting_reports:x.conflicting_reports||[],editorial_review_required:Boolean(x.editorial_review_required),editorial_review_reason:x.editorial_review_reason,source_title:x.source_title,source_summary:x.source_summary,importance_breakdown:x.importance_breakdown,topics:x.topics,release_metrics:x.release_metrics,source_role:x.source_role,source_status:x.source_status,publisher:x.publisher,additional_reporting_count:x.additional_reporting_count,analysis_version:x.analysis_version,story_status:x.story_status,event_evolution:x.event_evolution,why_it_matters:x.why_it_matters,what_to_watch:x.what_to_watch,analysis_disclaimer:x.analysis_disclaimer,analysis_is_conditional:x.analysis_is_conditional,editorial_topics:x.editorial_topics,market_exposure:x.market_exposure,currency_pairs:x.currency_pairs,market_relevance:x.market_relevance};
   };
   const refreshSnapshots=()=>{
-   fetchJson(base+"/api/news?limit=200").then(data=>{if(alive&&Array.isArray(data.items))setLiveStories(data.items.map(mapStory));}).catch(()=>{});
-   fetchJson(base+"/api/market-state").then(data=>{if(alive){if(Array.isArray(data.calendar))setLiveCalendar(data.calendar.filter(isValidCalendarEvent));if(Array.isArray(data.liquidations))setLiveLiquidations(data.liquidations);if(data.liquidation_summary)setLiquidationSummary(data.liquidation_summary);if(data.tickers)setLivePrices(previous=>({...previous,...Object.fromEntries(Object.entries(data.tickers).map(([symbol,quote])=>[symbol,mapTicker(quote)]))}));}}).catch(()=>{});
-   fetchJson(base+"/api/calendar").then(data=>{if(alive&&Array.isArray(data.events))setLiveCalendar(data.events.filter(isValidCalendarEvent));}).catch(()=>{});
   };
   const es=new EventSource(base+"/api/stream");
   es.addEventListener("replay_gap",()=>{if(alive)refreshSnapshots();});
-  es.onopen=()=>{if(alive){setConnection("LIVE");refreshSnapshots();}};
-  es.onerror=()=>{if(alive)setConnection("RECONNECTING");};
-  es.addEventListener("heartbeat",(event:any)=>{try{measureEvent(JSON.parse(event.data));}catch{}});
+  es.onopen=()=>{if(alive)refreshSnapshots();};
+  es.onerror=()=>{};
+  es.addEventListener("heartbeat",(event:any)=>{try{JSON.parse(event.data);}catch{}});
   es.addEventListener("news",(event:any)=>{try{const item=mapStory(measureEvent(JSON.parse(event.data)));if(alive)setLiveStories(v=>[item,...v.filter(x=>x.id!==item.id)].sort((a,b)=>(Date.parse(String(b.timestamp||""))||0)-(Date.parse(String(a.timestamp||""))||0)).slice(0,200));}catch{}});
   es.addEventListener("story_update",(event:any)=>{try{const item=mapStory(JSON.parse(event.data));if(alive)setLiveStories(v=>v.map(x=>x.id===item.id?item:x));}catch{}});
   es.addEventListener("calendar",(event:any)=>{try{const item=measureEvent(JSON.parse(event.data));if(alive&&isValidCalendarEvent(item))setLiveCalendar(v=>[item,...v.filter(x=>x.id!==item.id)].slice(0,100));}catch{}});
